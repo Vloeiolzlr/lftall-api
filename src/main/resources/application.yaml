@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: lftall-api
+
+  # 앱 → PgBouncer(6432, transaction 모드)
+  datasource:
+    url: jdbc:postgresql://localhost:6432/lftall?prepareThreshold=0
+    username: ${DB_USERNAME:lftall}
+    password: ${DB_PASSWORD:lftall}
+    hikari:
+      pool-name: lftall-hikari
+      maximum-pool-size: 10      # 앱 1대당. 실제 DB 연결은 PgBouncer가 20개로 묶음
+      minimum-idle: 10
+      connection-timeout: 3000   # 3초 안에 못 받으면 에러
+      max-lifetime: 1800000      # 30분
+
+  # Flyway → PostgreSQL(5432) 직접 (잠금 때문에 PgBouncer 안 거침)
+  flyway:
+    url: jdbc:postgresql://localhost:5432/lftall
+    user: ${DB_USERNAME:lftall}
+    password: ${DB_PASSWORD:lftall}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate         # 테이블은 Flyway만 만듦
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
