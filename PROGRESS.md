@@ -47,7 +47,7 @@
   - [x] 제안 확인 (패키지 12개 · 표 33개 · 인덱스 · 파티션 · autovacuum)
   - [x] 조각 1: `V1__common.sql` (확장 · 공통 함수 · ShedLock) · `V2__auth_upload.sql` (users · user_identities · alert_prefs · uploads) · `FlywayMigrationTest`
   - [x] 조각 2: `V3__player_org_posting.sql` (player_profiles · orgs · org_verifications · org_verification_docs · postings · applications · application_notices)
-  - [ ] 조각 3: `V4__clan_war_board.sql`
+  - [x] 조각 3: `V4__clan_war_board.sql` (clans · clan_reviews · clan_teams · clan_members · clan_team_members · clan_recruits · board_posts · clan_wars · clan_war_lineups · clan_war_requests · clan_war_evidence · clan_war_disputes · clan_team_league_changes)
   - [ ] 조각 4: `V5__inbox_notification.sql` (알림 월별 파티션)
   - [ ] 조각 5: `V6__admin.sql` (처리 기록 월별 파티션 · 수정 · 삭제 막기)
 
@@ -65,6 +65,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-10
-- 한 일: 1단계 조각 2 — V3 (선수 · 구단 · 구단 인증 · 공고 · 지원) + 테스트 2개 추가 (`./gradlew test` 9개 통과)
-- 다음에 할 첫 파일: `src/main/resources/db/migration/V4__clan_war_board.sql`
+- 한 일: 1단계 조각 3 — V4 (클랜 · 게임 팀 · 모집 글 · 대전 게시판 · 클랜대전) + 테스트 2개 추가 (`./gradlew test` 11개 통과)
+- 다음에 할 첫 파일: `src/main/resources/db/migration/V5__inbox_notification.sql`
 - 참고: Windows 에서 Docker Desktop 이 "Virtualization support not detected" 로 안 켜지면 관리자 PowerShell 에서 `VirtualMachinePlatform` · `Microsoft-Windows-Subsystem-Linux` 기능을 켜고 `bcdedit /set hypervisorlaunchtype auto` 후 재부팅

@@ -28,7 +28,7 @@ class FlywayMigrationTest {
 	void 마이그레이션이_모두_성공한다() {
 		List<String> versions = jdbc.queryForList(
 				"SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-		assertThat(versions).contains("1", "2", "3");
+		assertThat(versions).contains("1", "2", "3", "4");
 	}
 
 	@Test
@@ -87,6 +87,48 @@ class FlywayMigrationTest {
 
 		jdbc.update("DELETE FROM postings WHERE id = ?::uuid", posting);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM applications", Integer.class)).isZero();
+	}
+
+	@Test
+	void 한_사람은_게임마다_클랜_1곳() {
+		String player = user("player@test.com", "PLAYER");
+		joinTeam(team(clan("BSB", "lead1@test.com"), "OW2"), player);
+
+		String otherOwTeam = team(clan("SLD", "lead2@test.com"), "OW2");
+		assertThatThrownBy(() -> joinTeam(otherOwTeam, player))
+				.isInstanceOf(DuplicateKeyException.class);
+	}
+
+	@Test
+	void 클랜에서_내보내면_팀_명단에서도_빠진다() {
+		String player = user("player@test.com", "PLAYER");
+		joinTeam(team(clan("BSB", "lead1@test.com"), "OW2"), player);
+
+		jdbc.update("DELETE FROM clan_members WHERE user_id = ?::uuid", player);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM clan_team_members", Integer.class)).isZero();
+	}
+
+	private String clan(String tag, String leaderEmail) {
+		return jdbc.queryForObject("""
+				INSERT INTO clans (tag, name, discord_server_id, leader_user_id)
+				VALUES (?, ?, ?, ?::uuid) RETURNING id::text""",
+				String.class, tag, tag + " clan", tag + "-server", user(leaderEmail, "PLAYER"));
+	}
+
+	private String team(String clan, String game) {
+		return jdbc.queryForObject("""
+				INSERT INTO clan_teams (clan_id, game, server, lead_user_id)
+				SELECT id, ?, 'KR', leader_user_id FROM clans WHERE id = ?::uuid RETURNING id::text""",
+				String.class, game, clan);
+	}
+
+	private void joinTeam(String team, String player) {
+		jdbc.update("""
+				INSERT INTO clan_members (clan_id, user_id)
+				SELECT clan_id, ?::uuid FROM clan_teams WHERE id = ?::uuid ON CONFLICT DO NOTHING""", player, team);
+		jdbc.update("""
+				INSERT INTO clan_team_members (team_id, clan_id, game, user_id, position, tier)
+				SELECT id, clan_id, game, ?::uuid, '탱커', '마스터' FROM clan_teams WHERE id = ?::uuid""", player, team);
 	}
 
 	private String user(String email, String role) {
