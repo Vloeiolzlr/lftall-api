@@ -2,7 +2,7 @@
 name: 버그
 about: 동작이 문서 · 프론트와 다를 때
 title: "[버그] "
-labels: bug
+labels: 버그
 ---
 
 ## 무엇이 잘못됐나

@@ -2,7 +2,7 @@
 name: 기능
 about: 새 API · 기능 하나 (PROGRESS.md 의 조각 하나 = 이슈 하나)
 title: "[기능] "
-labels: feature
+labels: 기능
 ---
 
 ## 무엇을

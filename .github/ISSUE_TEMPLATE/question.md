@@ -2,7 +2,7 @@
 name: 정책 질문
 about: 문서에 없는 규칙 — 추측하지 말고 여기 남기기
 title: "[질문] "
-labels: question
+labels: 질문
 ---
 
 ## 궁금한 것
