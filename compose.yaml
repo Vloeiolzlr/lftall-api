@@ -1,0 +1,42 @@
+# 로컬 개발용 (비밀번호는 로컬 전용)
+services:
+  postgres:
+    image: postgres:18
+    container_name: lftall-postgres
+    environment:
+      POSTGRES_DB: lftall
+      POSTGRES_USER: lftall
+      POSTGRES_PASSWORD: lftall
+      TZ: UTC
+    command: ["postgres", "-c", "max_connections=100", "-c", "timezone=UTC"]
+    ports:
+      - "5432:5432"          # Flyway · 관리용 (직접 연결)
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lftall -d lftall"]
+      interval: 5s
+      retries: 10
+
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    container_name: lftall-pgbouncer
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: lftall
+      DB_USER: lftall
+      DB_PASSWORD: lftall
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      LISTEN_PORT: 6432
+      MAX_CLIENT_CONN: 500     # 앱 쪽에서 붙을 수 있는 최대 연결
+      DEFAULT_POOL_SIZE: 20    # 실제 DB 연결 수 (max_connections 100 안에서)
+    ports:
+      - "6432:6432"          # 앱 (Spring) 연결
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
