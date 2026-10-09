@@ -28,7 +28,7 @@ class FlywayMigrationTest {
 	void 마이그레이션이_모두_성공한다() {
 		List<String> versions = jdbc.queryForList(
 				"SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-		assertThat(versions).contains("1", "2", "3", "4", "5");
+		assertThat(versions).contains("1", "2", "3", "4", "5", "6");
 	}
 
 	@Test
@@ -176,6 +176,38 @@ class FlywayMigrationTest {
 	private void apply(String posting, String player) {
 		jdbc.update("INSERT INTO applications (posting_id, player_user_id, snapshot) VALUES (?::uuid, ?::uuid, '{}')",
 				posting, player);
+	}
+
+	@Test
+	void 처리_기록은_수정할_수_없다() {
+		audit();
+		assertThatThrownBy(() -> jdbc.update("UPDATE audit_log SET note = '고침'"))
+				.isInstanceOf(DataAccessException.class)
+				.rootCause().hasMessageContaining("append-only");
+	}
+
+	@Test
+	void 처리_기록은_삭제할_수_없다() {
+		audit();
+		assertThatThrownBy(() -> jdbc.update("DELETE FROM audit_log"))
+				.isInstanceOf(DataAccessException.class)
+				.rootCause().hasMessageContaining("append-only");
+	}
+
+	@Test
+	void 처리_기록_파티션은_비울_수_없다() {
+		String part = jdbc.queryForObject("""
+				SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+				WHERE i.inhparent = 'audit_log'::regclass ORDER BY 1 LIMIT 1""", String.class);
+		assertThatThrownBy(() -> jdbc.execute("TRUNCATE " + part))
+				.isInstanceOf(DataAccessException.class)
+				.rootCause().hasMessageContaining("append-only");
+	}
+
+	private void audit() {
+		jdbc.update("""
+				INSERT INTO audit_log (actor_name, action, category, tone, target_label, note)
+				VALUES ('운영자 민지', '승인', 'REVIEW', 'approve', 'T1 Overwatch', '서류 확인')""");
 	}
 
 	// 에러가 나면 그 트랜잭션은 더 못 쓰므로, 에러는 테스트마다 마지막에 한 번만 냅니다.

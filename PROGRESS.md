@@ -50,7 +50,8 @@
   - [x] 조각 2: `V3__player_org_posting.sql` (player_profiles · orgs · org_verifications · org_verification_docs · postings · applications · application_notices)
   - [x] 조각 3: `V4__clan_war_board.sql` (clans · clan_reviews · clan_teams · clan_members · clan_team_members · clan_recruits · board_posts · clan_wars · clan_war_lineups · clan_war_requests · clan_war_evidence · clan_war_disputes · clan_team_league_changes)
   - [x] 조각 4: `V5__inbox_notification.sql` (requests 신청함 · notifications 월별 파티션)
-  - [ ] 조각 5: `V6__admin.sql` (처리 기록 월별 파티션 · 수정 · 삭제 막기)
+  - [x] 조각 5: `V6__admin.sql` (admin_accounts · report_cases · reports · member_sanctions · banners · notices · audit_log 월별 파티션 · 수정 · 삭제 · 비우기 막기)
+  - [ ] PR 올리고 머지
 
 ## 다음
 1. 인증 · 세션 · 권한 (이메일 + 구글 + 디스코드 OAuth)
@@ -66,6 +67,7 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-10
-- 한 일: 1단계 조각 4 — V5 (신청함 · 알림 월별 파티션) + 테스트 2개 추가 (`./gradlew test` 13개 통과)
-- 다음에 할 첫 파일: `src/main/resources/db/migration/V6__admin.sql`
+- 한 일: 1단계 조각 5 — V6 (관리자 · 신고 · 제재 · 배너 · 공지 · 처리 기록) + 테스트 3개 추가 (`./gradlew test` 16개 통과). 1단계 마이그레이션 끝
+- 다음에 할 첫 파일: 2단계(인증) — 이슈를 새로 만들고 세션 방식부터 정하기
+- 나중에 꼭: 알림 · 처리 기록 파티션은 앱이 매일 `ensure_monthly_partitions('notifications', 3, …)` · `ensure_audit_partitions(3)` · `drop_old_partitions('notifications', '90 days')` 를 불러야 함 (5단계 알림 / 6단계 관리자에서 `@Scheduled` + ShedLock)
 - 참고: Windows 에서 Docker Desktop 이 "Virtualization support not detected" 로 안 켜지면 관리자 PowerShell 에서 `VirtualMachinePlatform` · `Microsoft-Windows-Subsystem-Linux` 기능을 켜고 `bcdedit /set hypervisorlaunchtype auto` 후 재부팅
