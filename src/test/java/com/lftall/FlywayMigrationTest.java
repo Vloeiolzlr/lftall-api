@@ -28,7 +28,7 @@ class FlywayMigrationTest {
 	void 마이그레이션이_모두_성공한다() {
 		List<String> versions = jdbc.queryForList(
 				"SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-		assertThat(versions).contains("1", "2");
+		assertThat(versions).contains("1", "2", "3");
 	}
 
 	@Test
@@ -68,6 +68,44 @@ class FlywayMigrationTest {
 				"SELECT drop_old_partitions('audit_log', interval '1 day')", Integer.class))
 				.isInstanceOf(DataAccessException.class)
 				.rootCause().hasMessageContaining("must never be dropped");
+	}
+
+	@Test
+	void 같은_공고에_두_번_지원할_수_없다() {
+		String posting = posting();
+		String player = user("player@test.com", "PLAYER");
+		apply(posting, player);
+
+		assertThatThrownBy(() -> apply(posting, player))
+				.isInstanceOf(DuplicateKeyException.class);
+	}
+
+	@Test
+	void 공고를_지우면_지원도_같이_지워진다() {
+		String posting = posting();
+		apply(posting, user("player@test.com", "PLAYER"));
+
+		jdbc.update("DELETE FROM postings WHERE id = ?::uuid", posting);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM applications", Integer.class)).isZero();
+	}
+
+	private String user(String email, String role) {
+		return jdbc.queryForObject("INSERT INTO users (email, role, display_name) VALUES (?, ?, 'test') RETURNING id::text",
+				String.class, email, role);
+	}
+
+	private String posting() {
+		String org = jdbc.queryForObject("INSERT INTO orgs (owner_user_id, name) VALUES (?::uuid, 'T1') RETURNING id::text",
+				String.class, user("org@test.com", "ORG"));
+		return jdbc.queryForObject("""
+				INSERT INTO postings (org_id, title, game, position, employment_type, level, region)
+				VALUES (?::uuid, '메인탱커 영입', 'OW2', '탱커', '정규', 'PRO', 'KR') RETURNING id::text""",
+				String.class, org);
+	}
+
+	private void apply(String posting, String player) {
+		jdbc.update("INSERT INTO applications (posting_id, player_user_id, snapshot) VALUES (?::uuid, ?::uuid, '{}')",
+				posting, player);
 	}
 
 	// 에러가 나면 그 트랜잭션은 더 못 쓰므로, 에러는 테스트마다 마지막에 한 번만 냅니다.

@@ -31,6 +31,7 @@
 - 지원자 목록 연락처(이메일 · 디스코드): 지원 시점 스냅샷이 아니라 **지금 값**
 - 월별 파티션: `ensure_monthly_partitions()` · `drop_old_partitions()` (V1) 을 앱이 매일 `@Scheduled` 로 부름 · `pg_partman` 안 씀 · 처리 기록은 지우지 않음
 - 세션 표: 2단계(인증)에서 방식 정하고 추가
+- 관리자 id 컬럼(`decided_by` 등)의 FK 는 `admin_accounts` 를 만드는 V6 에서 붙임
 - 스키마 제안서: 프로젝트 파일 `issue-3/schema-proposal.md`
 - (작업하면서 정한 것을 여기에 추가)
 
@@ -45,7 +46,7 @@
 - [ ] 1단계: 패키지 구조 · DB 스키마 · Flyway (#3, 브랜치 `db/3-schema`)
   - [x] 제안 확인 (패키지 12개 · 표 33개 · 인덱스 · 파티션 · autovacuum)
   - [x] 조각 1: `V1__common.sql` (확장 · 공통 함수 · ShedLock) · `V2__auth_upload.sql` (users · user_identities · alert_prefs · uploads) · `FlywayMigrationTest`
-  - [ ] 조각 2: `V3__player_org_posting.sql`
+  - [x] 조각 2: `V3__player_org_posting.sql` (player_profiles · orgs · org_verifications · org_verification_docs · postings · applications · application_notices)
   - [ ] 조각 3: `V4__clan_war_board.sql`
   - [ ] 조각 4: `V5__inbox_notification.sql` (알림 월별 파티션)
   - [ ] 조각 5: `V6__admin.sql` (처리 기록 월별 파티션 · 수정 · 삭제 막기)
@@ -64,6 +65,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-10
-- 한 일: 1단계 조각 1 — V1 · V2 마이그레이션 + `FlywayMigrationTest` (`./gradlew test` 7개 통과)
-- 다음에 할 첫 파일: `src/main/resources/db/migration/V3__player_org_posting.sql`
+- 한 일: 1단계 조각 2 — V3 (선수 · 구단 · 구단 인증 · 공고 · 지원) + 테스트 2개 추가 (`./gradlew test` 9개 통과)
+- 다음에 할 첫 파일: `src/main/resources/db/migration/V4__clan_war_board.sql`
 - 참고: Windows 에서 Docker Desktop 이 "Virtualization support not detected" 로 안 켜지면 관리자 PowerShell 에서 `VirtualMachinePlatform` · `Microsoft-Windows-Subsystem-Linux` 기능을 켜고 `bcdedit /set hypervisorlaunchtype auto` 후 재부팅
