@@ -28,7 +28,7 @@ class FlywayMigrationTest {
 	void 마이그레이션이_모두_성공한다() {
 		List<String> versions = jdbc.queryForList(
 				"SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-		assertThat(versions).contains("1", "2", "3", "4");
+		assertThat(versions).contains("1", "2", "3", "4", "5");
 	}
 
 	@Test
@@ -106,6 +106,34 @@ class FlywayMigrationTest {
 
 		jdbc.update("DELETE FROM clan_members WHERE user_id = ?::uuid", player);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM clan_team_members", Integer.class)).isZero();
+	}
+
+	@Test
+	void 알림은_이번_달부터_월별_파티션에_들어간다() {
+		List<String> parts = jdbc.queryForList("""
+				SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+				WHERE i.inhparent = 'notifications'::regclass ORDER BY 1""", String.class);
+		assertThat(parts).hasSizeGreaterThanOrEqualTo(4);
+
+		jdbc.update("""
+				INSERT INTO notifications (user_id, kind, title, href, cta)
+				VALUES (?::uuid, 'APPLY', '새 신청', '/inbox?id=r1', '신청함에서 보기')""",
+				user("player@test.com", "PLAYER"));
+		String part = jdbc.queryForObject("SELECT tableoid::regclass::text FROM notifications", String.class);
+		assertThat(part).isEqualTo(parts.getFirst());
+	}
+
+	@Test
+	void 같은_팀에_대기_중인_가입_신청은_하나() {
+		String team = team(clan("BSB", "lead1@test.com"), "OW2");
+		String player = user("player@test.com", "PLAYER");
+		String join = """
+				INSERT INTO requests (kind, from_user_id, to_clan_id, clan_team_id)
+				SELECT 'JOIN', ?::uuid, clan_id, id FROM clan_teams WHERE id = ?::uuid""";
+		jdbc.update(join, player, team);
+
+		assertThatThrownBy(() -> jdbc.update(join, player, team))
+				.isInstanceOf(DuplicateKeyException.class);
 	}
 
 	private String clan(String tag, String leaderEmail) {
