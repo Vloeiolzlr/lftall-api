@@ -38,7 +38,7 @@
 - `lftall_role` 쿠키는 서명 없이 `PLAYER`·`ORG`·`ADMIN` 그대로 (프론트 middleware 가 값 그대로 비교 · httpOnly · 실제 권한은 서버가 세션으로 확인) — 2026-10-11 결정
 - 에러 code: `INVALID_CREDENTIALS`(401) · `EMAIL_TAKEN`(409) · `TERMS_REQUIRED` · `INVALID_ROLE` · `VALIDATION_FAILED`(400) · `ACCOUNT_SUSPENDED` · `ACCOUNT_WITHDRAWING`(403) · `UNAUTHORIZED`(401) · `NOT_FOUND`(404)
 - 탈퇴 대기(30일) 중인 회원은 로그인 막음 (`ACCOUNT_WITHDRAWING` 403, 로그인으로 탈퇴 취소 안 됨) — 2026-10-11 결정
-- 가입의 `mainGameTitle` · `gameTitles` 는 아직 저장 안 함 → 선수 프로필(2-2) · 구단(3) 단계에서
+- 가입하면 PLAYER 는 선수 프로필 줄(닉네임 · `mainGameTitle`), ORG 는 `orgs` 줄(`orgName` · `gameTitles`)을 바로 만듦 (구글 · 디스코드 첫 로그인도 프로필 만듦) — 2026-10-11 결정
 - 비밀번호 8자 이상 · 가입 이메일 인증은 나중 · 관리자 2단계 인증(TOTP)은 6단계에서
 - 권한: `/api/admin/**` ADMIN 만 (아니면 404) · GET `/api/**` 열림 · 나머지 로그인 필요 · "내 것" GET(…/me)은 컨트롤러에 `@PreAuthorize("isAuthenticated()")` · 로그인한 사람은 `@AuthenticationPrincipal AuthSession`
 - 에러: `common.error.ApiException` 을 던지면 `GlobalExceptionHandler` 가 `{ code, message }` 로 바꿈
@@ -50,6 +50,13 @@
 - 인증 서류 url = `{API_URL}/api/admin/uploads/{id}` → 관리자만 302 서명 URL(5분), 아니면 404 · 배너 업로드 `POST /api/admin/uploads` 는 6단계
 - 업로드는 로그인한 누구나 가능 · 역할 · 소유자 확인은 그 주소를 저장하는 API(프로필 · 구단 · 공고)에서 `uploads.owner_user_id` 로
 - 업로드 에러 code: `INVALID_PURPOSE` · `FILE_REQUIRED` · `FILE_TOO_LARGE` · `UNSUPPORTED_FILE_TYPE` · `INVALID_FILE`(400)
+- 선수 프로필: `GET /api/players/{id}` · `PATCH /api/players/{id}` (본인 PLAYER 만) · `PATCH /api/players/{id}/offers` · `{id}` 자리에 `me` = 내 프로필 (`GET /api/players/me` 는 API.md 에 없던 주소) — 2026-10-11 결정
+- isNew = 한 번도 PATCH 안 함 (V8 `first_saved_at`) · 조회수는 본인 아닌 사람이 열 때마다 +1 (조회수만 오를 땐 `updated_at` 안 바뀜, V8 트리거)
+- 닉네임: 대소문자 무시하고 하나 · 가입 · 수정 때 겹치면 409 `NICKNAME_TAKEN` · 구글 · 디스코드 첫 로그인은 뒤에 숫자 4자리 · 닉네임을 바꾸면 `users.display_name` 도 같이
+- 프로필 `discord` = 연결한 디스코드 아이디 (PATCH 로 못 바꿈) · 비로그인 → 뺌 · 로그인 → `openToOffers` 켜졌을 때만 · 본인 → 항상
+- 신고로 숨긴 프로필(`hidden_at`)은 본인 말고 404 · 필수 항목(게임 · 지역 · 레벨 + 선수면 포지션 · 티어, 스태프면 직무)이 차면 `listed = true` (선수 찾기 노출)
+- 프로필 사진 · 하이라이트 url 은 내가 그 용도(AVATAR · HIGHLIGHT)로 올린 공개 파일만 · 아니면 400 `INVALID_UPLOAD` · 남의 프로필 수정은 403 `NOT_PROFILE_OWNER`
+- 게임 · 지역은 `common.Codes` 로 코드 ↔ 표시값 (요청은 둘 다 받고 응답은 표시값)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -60,18 +67,20 @@
   - [x] 로컬 실행 확인 (`./gradlew test` 통과 · `bootRun` 후 `GET /actuator/health` → 401, 아직 Security 기본값)
 - [x] 1단계: 패키지 구조 · DB 스키마 · Flyway V1~V6 (#3 · PR #4)
 - [x] 2단계-1: 인증 · 세션 · 권한 (#5 · PR #6)
+- [x] 2단계-2: 공용 파일 업로드 (#7 · PR #8)
 
 ## 진행 중
-- [ ] 2단계-2: 공용 파일 업로드 (#7, 브랜치 `feat/7-upload`)
-  - [x] 조각 1: `compose.yaml` RustFS · `build.gradle.kts` AWS SDK v2 S3 · `application.yaml` (multipart 10MB · `lftall.storage`)
-  - [x] 조각 2: `upload/FileType` (매직 바이트 · 이미지 가로세로) · `UploadPurpose` (용도별 크기 · 형식 · 비공개)
-  - [x] 조각 3: `upload/FileStorage` (S3 연결 · 버킷 만들기 · 서명 URL) · `TestcontainersConfiguration` (테스트용 RustFS)
-  - [x] 조각 4: `UploadService` · `UploadController` · `GlobalExceptionHandler` (업로드 크기 초과 400)
-  - [x] 조각 5: `UploadFlowTest` (공개 이미지 · 인증 서류 관리자만 · 크기 · 형식 · 용도 · 로그인 에러)
+- [ ] 2단계-3: 선수 프로필 (#9, 브랜치 `feat/9-player`)
+  - [x] 조각 1: V8 (`first_saved_at` · 조회수 트리거) · `common/Codes` · `player/PlayerDtos`
+  - [x] 조각 2: `player/PlayerRepository` · `PlayerService` (조회 · 수정 · 연락처 · 업로드 확인 규칙)
+  - [x] 조각 3: `PlayerController` · `AuthService` (가입 때 프로필 · 구단 줄) · `UploadFlowTest` 닉네임
+  - [x] 조각 4: `OAuthLoginHandler` · `SecurityConfig` · `OAuthLoginTest` (구글 · 디스코드 첫 로그인 프로필)
+  - [x] 조각 5: `PlayerFlowTest` · `FlywayMigrationTest` (V8) · PROGRESS.md
   - [ ] PR
+  - `GET /api/players/{id}/matches` 는 공고 단계로 미룸 · `clan` 은 클랜 단계에서
 
 ## 다음
-2. 선수 프로필 → 공고 → 지원 → 지원자 처리
+2. 공고 → 지원 → 지원자 처리 (선수 프로필 `matches` 포함)
 3. 구단 인증 · 구단 관리
 4. 클랜 → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
