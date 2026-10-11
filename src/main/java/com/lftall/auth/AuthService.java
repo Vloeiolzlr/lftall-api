@@ -13,7 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.AuthDtos.AuthUser;
 import com.lftall.auth.AuthDtos.SignupBody;
+import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
+import com.lftall.player.PlayerService;
 
 /** 이메일 가입 · 로그인. 세션 발급은 SessionService, 쿠키는 컨트롤러가 씀 */
 @Service
@@ -27,14 +29,17 @@ public class AuthService {
 	private final SessionService sessions;
 	private final PasswordEncoder encoder;
 	private final JdbcTemplate jdbc;
+	private final PlayerService players;
 	/** 없는 이메일도 비밀번호 비교 시간을 똑같이 써서, 응답 시간으로 가입 여부를 못 알아내게 */
 	private final String dummyHash;
 
-	public AuthService(UserRepository users, SessionService sessions, PasswordEncoder encoder, JdbcTemplate jdbc) {
+	public AuthService(UserRepository users, SessionService sessions, PasswordEncoder encoder, JdbcTemplate jdbc,
+			PlayerService players) {
 		this.users = users;
 		this.sessions = sessions;
 		this.encoder = encoder;
 		this.jdbc = jdbc;
+		this.players = players;
 		this.dummyHash = encoder.encode("dummy-password-for-timing");
 	}
 
@@ -58,7 +63,14 @@ public class AuthService {
 		catch (DataIntegrityViolationException e) { // 동시에 같은 이메일로 가입한 경우
 			throw new ApiException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "이미 가입된 이메일입니다");
 		}
-		// mainGameTitle · gameTitles 는 선수 프로필 · 구단 단계(2-2 · 3)에서 저장
+		if (user.getRole() == User.Role.PLAYER) {
+			// 선수 프로필 줄 (닉네임 · 대표 게임). 닉네임을 직접 적었으면 겹칠 때 409, 이메일 앞부분이면 숫자를 붙임
+			boolean typed = body.nickname() != null && !body.nickname().isBlank();
+			players.createForSignup(user.getId(), user.getDisplayName(), body.mainGameTitle(), !typed);
+		}
+		else {
+			createOrg(user, body.gameTitles());
+		}
 		return new LoggedIn(sessions.create(user.getId(), userAgent, ip), user);
 	}
 
@@ -105,6 +117,17 @@ public class AuthService {
 	@Transactional(readOnly = true)
 	public User get(UUID userId) {
 		return users.findById(userId).orElseThrow(ApiException::unauthorized);
+	}
+
+	/** 구단 계정 = 구단 하나. 가입 때 이름 · 게임만, 나머지는 구단 단계(3)에서 */
+	private void createOrg(User user, List<String> gameTitles) {
+		var games = new java.util.LinkedHashSet<String>();
+		for (String g : gameTitles == null ? List.<String>of() : gameTitles) {
+			games.add(Game.parse(g).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+					"게임(gameTitles)을 확인해 주세요")).name());
+		}
+		jdbc.update("INSERT INTO orgs (owner_user_id, name, games) VALUES (?, ?, string_to_array(?, ','))",
+				user.getId(), user.getDisplayName(), String.join(",", games));
 	}
 
 	private static String displayName(SignupBody b, String email) {

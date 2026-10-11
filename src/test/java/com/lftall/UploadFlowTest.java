@@ -138,8 +138,8 @@ class UploadFlowTest {
 
 	private Cookie signup(String email) throws Exception {
 		String json = """
-				{"email":"%s","password":"password123","role":"PLAYER","nickname":"업로드","agreedToTerms":true}
-				""".formatted(email);
+				{"email":"%s","password":"password123","role":"PLAYER","nickname":"%s","agreedToTerms":true}
+				""".formatted(email, email.substring(0, email.indexOf('@')));
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(json))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");

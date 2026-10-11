@@ -27,6 +27,7 @@ import com.lftall.auth.OAuthLoginHandler;
 import com.lftall.auth.SessionAuthFilter;
 import com.lftall.auth.SessionService;
 import com.lftall.auth.UserRepository;
+import com.lftall.player.PlayerService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -97,9 +98,9 @@ public class SecurityConfig {
 
 	@Bean
 	OAuthLoginHandler oauthLoginHandler(UserRepository users, SessionService sessions, AuthCookies cookies,
-			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx,
+			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, PlayerService players,
 			@Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
-		return new OAuthLoginHandler(users, sessions, cookies, oauthCookies, jdbc, tx, webUrl);
+		return new OAuthLoginHandler(users, sessions, cookies, oauthCookies, jdbc, tx, players, webUrl);
 	}
 
 	/** 프론트 주소에서만 쿠키 포함 요청 허용 (여러 개면 쉼표로) */
