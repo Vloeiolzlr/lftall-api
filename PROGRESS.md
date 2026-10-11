@@ -44,6 +44,12 @@
 - 에러: `common.error.ApiException` 을 던지면 `GlobalExceptionHandler` 가 `{ code, message }` 로 바꿈
 - 관리자 id 컬럼(`decided_by` 등)의 FK 는 `admin_accounts` 를 만드는 V6 에서 붙임
 - 스키마 제안서: 프로젝트 파일 `issue-3/schema-proposal.md`
+- 업로드: `POST /api/uploads` multipart `file` + **`purpose`**(필수, `AVATAR`·`HIGHLIGHT`·`ORG_LOGO`·`VERIFY_DOC`·`POSTING_IMAGE`·`RECRUIT_IMAGE`·`WAR_SHOT`) → 201 `{ url }` · 프론트 `uploadFile` 은 7단계(연결)에서 purpose 인자 추가 — 2026-10-11 결정
+- 업로드 제한: 이미지는 PNG·JPG·WEBP 만(GIF 안 받음) · 형식은 파일 앞부분(매직 바이트)으로 판단 · AVATAR · ORG_LOGO 5MB, 나머지 10MB · 인증 서류는 PDF·PNG·JPG·WEBP
+- 업로드 저장소: 로컬 RustFS(`compose.yaml`, MinIO 이미지 배포 끝나서 대신) · 운영 S3/R2 는 나중에 (환경 변수만) · 버킷 `lftall-public`(누구나 읽기) · `lftall-private`
+- 인증 서류 url = `{API_URL}/api/admin/uploads/{id}` → 관리자만 302 서명 URL(5분), 아니면 404 · 배너 업로드 `POST /api/admin/uploads` 는 6단계
+- 업로드는 로그인한 누구나 가능 · 역할 · 소유자 확인은 그 주소를 저장하는 API(프로필 · 구단 · 공고)에서 `uploads.owner_user_id` 로
+- 업로드 에러 code: `INVALID_PURPOSE` · `FILE_REQUIRED` · `FILE_TOO_LARGE` · `UNSUPPORTED_FILE_TYPE` · `INVALID_FILE`(400)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -53,19 +59,19 @@
   - [x] `compose.yaml` (postgres 18 · pgbouncer) · `application.yaml`
   - [x] 로컬 실행 확인 (`./gradlew test` 통과 · `bootRun` 후 `GET /actuator/health` → 401, 아직 Security 기본값)
 - [x] 1단계: 패키지 구조 · DB 스키마 · Flyway V1~V6 (#3 · PR #4)
+- [x] 2단계-1: 인증 · 세션 · 권한 (#5 · PR #6)
 
 ## 진행 중
-- [ ] 2단계-1: 인증 · 세션 · 권한 (#5, 브랜치 `feat/5-auth`)
-  - [x] 세션 방식 정하기 (위 "정해진 것")
-  - [x] 조각 1: `V7__sessions.sql` · `ApiException` · `GlobalExceptionHandler` (`{ code, message }` · 400 `fields`)
-  - [x] 조각 2: `auth/User` (Entity) · `UserRepository` · `SessionService` (JdbcTemplate · 토큰 해시 · 1시간마다 연장)
-  - [x] 조각 3: `AuthCookies` · `SessionAuthFilter` · `SecurityConfig` (쿠키 · Bearer · 관리자 404 · 401/403 JSON · CORS) · `SecurityConfigTest`
-  - [x] 조각 4: `AuthDtos` · `AuthService` · `AuthController` (가입 · 로그인 · 로그아웃 · me · refresh) · `AuthFlowTest`
-  - [x] 조각 5: `OAuthCookieRepository` (state 를 서명된 쿠키에 · HttpSession 안 씀) · `OAuthLoginHandler` (연결 · 가입 · 쿠키 · 프론트로 이동) · `SecurityConfig` · `application.yaml` · `OAuthLoginTest`
-  - [ ] 통합 테스트 · curl · PR
+- [ ] 2단계-2: 공용 파일 업로드 (#7, 브랜치 `feat/7-upload`)
+  - [x] 조각 1: `compose.yaml` RustFS · `build.gradle.kts` AWS SDK v2 S3 · `application.yaml` (multipart 10MB · `lftall.storage`)
+  - [x] 조각 2: `upload/FileType` (매직 바이트 · 이미지 가로세로) · `UploadPurpose` (용도별 크기 · 형식 · 비공개)
+  - [x] 조각 3: `upload/FileStorage` (S3 연결 · 버킷 만들기 · 서명 URL) · `TestcontainersConfiguration` (테스트용 RustFS)
+  - [x] 조각 4: `UploadService` · `UploadController` · `GlobalExceptionHandler` (업로드 크기 초과 400)
+  - [x] 조각 5: `UploadFlowTest` (공개 이미지 · 인증 서류 관리자만 · 크기 · 형식 · 용도 · 로그인 에러)
+  - [ ] PR
 
 ## 다음
-2. 업로드 (`POST /api/uploads`) → 선수 프로필 → 공고 → 지원 → 지원자 처리
+2. 선수 프로필 → 공고 → 지원 → 지원자 처리
 3. 구단 인증 · 구단 관리
 4. 클랜 → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
@@ -77,7 +83,4 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-11
-- 한 일: 2단계 조각 5 — 구글 · 디스코드 OAuth 로그인
-- 다음에 할 첫 파일: 2단계 PR 올리기 → 그다음 2-2 업로드(`POST /api/uploads`)
-- 나중에 꼭: 알림 · 처리 기록 파티션은 앱이 매일 `ensure_monthly_partitions('notifications', 3, …)` · `ensure_audit_partitions(3)` · `drop_old_partitions('notifications', '90 days')` 를 불러야 함 (5단계 알림 / 6단계 관리자에서 `@Scheduled` + ShedLock)
-- 참고: Windows 에서 Docker Desktop 이 "Virtualization support not detected" 로 안 켜지면 관리자 PowerShell 에서 `VirtualMachinePlatform` · `Microsoft-Windows-Subsystem-Linux` 기능을 켜고 `bcdedit /set hypervisorlaunchtype auto` 후 재부팅
+- 한 일: 2단계-2 조각 5 — 업로드 통합 테스트 · PROGRESS.md

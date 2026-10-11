@@ -38,6 +38,12 @@ spring:
             user-info-uri: https://discord.com/api/users/@me
             user-name-attribute: id
 
+  # 파일 업로드: 용도별 크기(5MB · 10MB)는 코드에서 확인. 여기는 전체 상한
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
   # Flyway → PostgreSQL(5432) 직접 (잠금 때문에 PgBouncer 안 거침)
   flyway:
     url: jdbc:postgresql://localhost:5432/lftall
@@ -67,3 +73,14 @@ lftall:
     cookie-secure: ${COOKIE_SECURE:true}   # 운영은 true. localhost 는 브라우저가 http 여도 받아 줌
     cookie-domain: ${COOKIE_DOMAIN:}       # 프론트 · API 도메인이 다르면 상위 도메인 (예: .lftall.gg)
     oauth-cookie-secret: ${OAUTH_COOKIE_SECRET:}   # OAuth 중간 상태 쿠키 서명 키. 비면 켤 때마다 임의 생성 (서버 1대일 때만 OK)
+  api-url: ${API_URL:http://localhost:8080}         # 이 서버 주소 (인증 서류 url 에 씀)
+  # 파일 저장소 (S3 호환). 기본값은 로컬 RustFS (compose.yaml)
+  storage:
+    endpoint: ${STORAGE_ENDPOINT:http://localhost:9000}   # AWS S3 는 비워 둠, R2 는 https://<계정ID>.r2.cloudflarestorage.com
+    region: ${STORAGE_REGION:us-east-1}                  # R2 는 auto
+    access-key: ${STORAGE_ACCESS_KEY:lftall}
+    secret-key: ${STORAGE_SECRET_KEY:lftall-local-secret}
+    public-bucket: ${STORAGE_PUBLIC_BUCKET:lftall-public}    # 프로필 사진 · 로고 · 공고 이미지 …
+    private-bucket: ${STORAGE_PRIVATE_BUCKET:lftall-private} # 구단 인증 서류 (관리자만 서명 URL)
+    public-base-url: ${STORAGE_PUBLIC_BASE_URL:http://localhost:9000/lftall-public}  # 운영은 CDN 주소
+    create-buckets: ${STORAGE_CREATE_BUCKETS:true}       # 켤 때 버킷이 없으면 만듦 (로컬 · 테스트용. 운영은 false)

@@ -26,6 +26,8 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.flywaydb:flyway-database-postgresql")
+	implementation(platform("software.amazon.awssdk:bom:2.39.6")) // AWS SDK v2 버전 묶음
+	implementation("software.amazon.awssdk:s3") // S3 호환 저장소 (RustFS · AWS S3 · R2)
 	runtimeOnly("org.postgresql:postgresql")
 	testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
