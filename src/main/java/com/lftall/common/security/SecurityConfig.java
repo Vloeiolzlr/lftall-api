@@ -1,0 +1,100 @@
+package com.lftall.common.security;
+
+import java.io.IOException;
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import com.lftall.auth.SessionAuthFilter;
+import com.lftall.auth.SessionService;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+/**
+ * 인증 · 권한 규칙.
+ * - 세션은 우리 sessions 표로 관리 → Spring 의 HttpSession 은 안 씀 (STATELESS)
+ * - 관리자 API(/api/admin/**): 관리자가 아니면 로그인 여부와 상관없이 404 (주소가 있다는 것도 숨김)
+ * - 그 밖: 로그인 안 했으면 401, 권한 없으면 403 — 모두 { code, message }
+ * - 읽기(GET)는 일단 열어 두고, "내 것" 화면(GET …/me)은 컨트롤러에서 @PreAuthorize("isAuthenticated()") 로 막음
+ */
+@Configuration
+@EnableMethodSecurity // @PreAuthorize 켜기
+public class SecurityConfig {
+
+	@Bean
+	SecurityFilterChain api(HttpSecurity http, SessionService sessions) throws Exception {
+		http
+				// CSRF: 쿠키가 SameSite=Lax 라 다른 사이트의 POST 에는 안 실림 + CORS 로 origin 제한
+				.csrf(c -> c.disable())
+				.cors(c -> {
+				})
+				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.formLogin(f -> f.disable())
+				.httpBasic(b -> b.disable())
+				.logout(l -> l.disable())
+				.requestCache(r -> r.disable())
+				.addFilterBefore(new SessionAuthFilter(sessions), AnonymousAuthenticationFilter.class)
+				.authorizeHttpRequests(a -> a
+						.requestMatchers("/api/admin/**").hasRole("ADMIN")
+						.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/refresh",
+								"/api/auth/logout").permitAll()
+						.requestMatchers("/actuator/health", "/error").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/**").permitAll()
+						.anyRequest().authenticated())
+				.exceptionHandling(e -> e
+						.authenticationEntryPoint((req, res, ex) -> deny(req, res, 401, "UNAUTHORIZED", "로그인이 필요합니다"))
+						.accessDeniedHandler((req, res, ex) -> deny(req, res, 403, "FORBIDDEN", "권한이 없습니다")));
+		return http.build();
+	}
+
+	/** 관리자 주소면 401 · 403 대신 404 */
+	private static void deny(HttpServletRequest req, HttpServletResponse res, int status, String code, String message)
+			throws IOException {
+		if (req.getRequestURI().startsWith("/api/admin")) {
+			status = 404;
+			code = "NOT_FOUND";
+			message = "찾을 수 없습니다";
+		}
+		res.setStatus(status);
+		res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		res.setCharacterEncoding("UTF-8");
+		res.getWriter().write("{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}");
+	}
+
+	/** 프론트 주소에서만 쿠키 포함 요청 허용 (여러 개면 쉼표로) */
+	@Bean
+	CorsConfigurationSource corsConfigurationSource(
+			@Value("${lftall.web-origins:http://localhost:3000}") List<String> origins) {
+		CorsConfiguration c = new CorsConfiguration();
+		c.setAllowedOrigins(origins);
+		c.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+		c.setAllowedHeaders(List.of("Content-Type", "Authorization"));
+		c.setAllowCredentials(true);
+		c.setMaxAge(3600L);
+		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+		source.registerCorsConfiguration("/api/**", c);
+		return source;
+	}
+
+	/** 비밀번호 해시 — 기본 bcrypt, 저장값 앞에 {bcrypt} 가 붙어서 나중에 방식을 바꿔도 옛 해시가 동작 */
+	@Bean
+	PasswordEncoder passwordEncoder() {
+		return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+	}
+
+}

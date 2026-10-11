@@ -1,0 +1,77 @@
+package com.lftall.auth;
+
+import java.time.Duration;
+import java.util.Optional;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
+import org.springframework.stereotype.Component;
+
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+/**
+ * 로그인 쿠키 두 개 (BACKEND.md 3장).
+ * - lftall_session: 세션 토큰 (httpOnly · Secure · SameSite=Lax)
+ * - lftall_role: PLAYER | ORG | ADMIN — 프론트 middleware 의 화면 분기용. 실제 권한은 서버가 세션으로 다시 확인
+ */
+@Component
+public class AuthCookies {
+
+	public static final String SESSION = "lftall_session";
+	public static final String ROLE = "lftall_role";
+
+	private final boolean secure;
+	private final String domain;
+
+	public AuthCookies(@Value("${lftall.auth.cookie-secure:true}") boolean secure,
+			@Value("${lftall.auth.cookie-domain:}") String domain) {
+		this.secure = secure;
+		this.domain = domain.isBlank() ? null : domain;
+	}
+
+	/** 로그인 · 가입 · refresh 성공 */
+	public void set(HttpServletResponse res, String token, User.Role role) {
+		add(res, SESSION, token, SessionService.TTL);
+		add(res, ROLE, role.name(), SessionService.TTL);
+	}
+
+	/** 로그아웃 — 같은 이름 · 경로로 Max-Age=0 */
+	public void clear(HttpServletResponse res) {
+		add(res, SESSION, "", Duration.ZERO);
+		add(res, ROLE, "", Duration.ZERO);
+	}
+
+	/** 쿠키 → 없으면 Authorization: Bearer (프론트가 쿠키로 옮기기 전까지 둘 다 받음) */
+	public static Optional<String> token(HttpServletRequest req) {
+		Cookie[] cookies = req.getCookies();
+		if (cookies != null) {
+			for (Cookie c : cookies) {
+				if (SESSION.equals(c.getName()) && !c.getValue().isBlank()) {
+					return Optional.of(c.getValue());
+				}
+			}
+		}
+		String auth = req.getHeader(HttpHeaders.AUTHORIZATION);
+		if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)) {
+			String t = auth.substring(7).trim();
+			return t.isEmpty() ? Optional.empty() : Optional.of(t);
+		}
+		return Optional.empty();
+	}
+
+	private void add(HttpServletResponse res, String name, String value, Duration maxAge) {
+		ResponseCookie cookie = ResponseCookie.from(name, value)
+				.httpOnly(true)
+				.secure(secure)
+				.sameSite("Lax")
+				.path("/")
+				.domain(domain)
+				.maxAge(maxAge)
+				.build();
+		res.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+	}
+
+}
