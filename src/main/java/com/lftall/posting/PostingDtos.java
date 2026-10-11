@@ -1,0 +1,132 @@
+package com.lftall.posting;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+/**
+ * 공고 응답 · 요청 모양 — 프론트 src/lib/types.ts 의 JobPosting · JobPostingDetail · PostingSection,
+ * src/components/postings/PostingForm.tsx 의 PostingFormValues 와 필드 이름 · 선택 여부를 같게
+ */
+public final class PostingDtos {
+
+	private PostingDtos() {
+	}
+
+	/** JobPosting.org — Pick<Organization, "orgId" | "name" | "logoUrl" | "verified"> */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OrgBrief(String orgId, String name, String logoUrl, boolean verified) {
+	}
+
+	/**
+	 * JobPosting (목록 카드). deadline 은 날짜만("2026-10-31"), 상시모집이면 빠짐.
+	 * views 는 내 공고(/api/orgs/me/postings)에서만 들어감 (구단 관리 화면이 씀).
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record JobPosting(
+			String postingId,
+			OrgBrief org,
+			String title,
+			String gameTitle,       // "오버워치 2"
+			String kind,            // PLAYER · STAFF
+			String position,
+			String requiredTier,    // 선수는 요구 티어, 스태프는 요구 경력
+			String employmentType,  // 정규 · 계약 · 트라이아웃
+			String level,           // PRO · AMATEUR
+			String region,          // "한국"
+			String description,
+			String status,          // OPEN · CLOSED (마감일이 지났으면 CLOSED)
+			LocalDate deadline,
+			Instant createdAt,
+			Long views) {
+	}
+
+	/** JobPostingDetail.org — Organization. discord · email(공고 연락처)은 비로그인이면 빠짐 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record Organization(
+			String orgId,
+			String name,
+			List<String> gameTitles,
+			String region,
+			String logoUrl,
+			boolean verified,
+			String founded,
+			String roster,          // 구단 단계에서 채움
+			String titles,          // 구단 단계에서 채움
+			String discord,
+			String email) {
+	}
+
+	/** 상세 설명 블록 — text · list · image */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record PostingSection(String heading, String kind, List<String> items, String body, String imageUrl,
+			String caption) {
+	}
+
+	/** JobPostingDetail.otherPostings 한 줄 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OtherPosting(String postingId, String title, String position, String employmentType,
+			LocalDate deadline, String status) {
+	}
+
+	/** GET /api/postings/{id} — JobPosting + org(Organization) · sections · views · otherPostings */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record JobPostingDetail(
+			String postingId,
+			Organization org,
+			String title,
+			String gameTitle,
+			String kind,
+			String position,
+			String requiredTier,
+			String employmentType,
+			String level,
+			String region,
+			String description,
+			String status,
+			LocalDate deadline,
+			Instant createdAt,
+			List<PostingSection> sections,
+			long views,
+			List<OtherPosting> otherPostings) {
+	}
+
+	/** Page<T> — src/lib/api.ts */
+	public record Page<T>(List<T> content, int page, int size, long totalElements) {
+	}
+
+	/** POST · PATCH 응답 { postingId } */
+	public record Saved(String postingId) {
+	}
+
+	/**
+	 * POST · PATCH 요청 = PostingFormValues (+ status, 무시).
+	 * game · region 은 표시값("오버워치 2" · "한국")과 코드(OW2 · KR) 둘 다 받음.
+	 * position · tier 의 "all" 은 고르지 않음. always 면 deadline 무시(상시모집).
+	 */
+	public record PostingForm(
+			String title,
+			String level,
+			@JsonAlias("gameTitle") String game,
+			String kind,
+			String position,
+			String tier,
+			String career,
+			String employmentType,
+			String region,
+			String deadline,
+			Boolean always,
+			String discord,
+			String email,
+			List<Block> blocks) {
+	}
+
+	/** 폼 블록. id · file 같은 화면용 키는 무시 */
+	public record Block(String kind, String heading, String body, List<String> items, String imageUrl,
+			String caption) {
+	}
+
+}
