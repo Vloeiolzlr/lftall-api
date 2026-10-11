@@ -14,6 +14,30 @@ spring:
       connection-timeout: 3000   # 3초 안에 못 받으면 에러
       max-lifetime: 1800000      # 30분
 
+  # 구글 · 디스코드 로그인. 키는 환경 변수로 (기본값은 앱이 뜨게 하는 가짜 값 — 실제 로그인은 안 됨)
+  # 콜백 주소(각 개발자 콘솔에 등록): http://localhost:8080/login/oauth2/code/google · …/discord
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:local-google-client-id}
+            client-secret: ${GOOGLE_CLIENT_SECRET:local-google-client-secret}
+            scope: openid, email, profile
+          discord:
+            client-name: Discord
+            client-id: ${DISCORD_CLIENT_ID:local-discord-client-id}
+            client-secret: ${DISCORD_CLIENT_SECRET:local-discord-client-secret}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: identify, email
+        provider:
+          discord:
+            authorization-uri: https://discord.com/oauth2/authorize
+            token-uri: https://discord.com/api/oauth2/token
+            user-info-uri: https://discord.com/api/users/@me
+            user-name-attribute: id
+
   # Flyway → PostgreSQL(5432) 직접 (잠금 때문에 PgBouncer 안 거침)
   flyway:
     url: jdbc:postgresql://localhost:5432/lftall
@@ -34,3 +58,12 @@ management:
     web:
       exposure:
         include: health
+
+# ─────────── LFTALL 설정 ───────────
+lftall:
+  web-origins: ${WEB_ORIGINS:http://localhost:3000}   # CORS 허용할 프론트 주소 (쉼표로 여러 개)
+  web-url: ${WEB_URL:http://localhost:3000}           # OAuth 로그인 끝나고 돌려보낼 프론트 주소
+  auth:
+    cookie-secure: ${COOKIE_SECURE:true}   # 운영은 true. localhost 는 브라우저가 http 여도 받아 줌
+    cookie-domain: ${COOKIE_DOMAIN:}       # 프론트 · API 도메인이 다르면 상위 도메인 (예: .lftall.gg)
+    oauth-cookie-secret: ${OAUTH_COOKIE_SECRET:}   # OAuth 중간 상태 쿠키 서명 키. 비면 켤 때마다 임의 생성 (서버 1대일 때만 OK)

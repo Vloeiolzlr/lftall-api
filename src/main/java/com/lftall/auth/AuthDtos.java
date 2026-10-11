@@ -1,0 +1,55 @@
+package com.lftall.auth;
+
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+/** 인증 요청 · 응답 모양 — 프론트 src/lib/api.ts 의 AuthTokens · SignupBody 와 필드 이름 · 선택 여부를 같게 */
+public final class AuthDtos {
+
+	private AuthDtos() {
+	}
+
+	public record LoginBody(
+			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") String email,
+			@NotBlank(message = "비밀번호를 입력해 주세요") String password) {
+	}
+
+	/** SignupBody — role 은 PLAYER | ORG 만 (ADMIN 은 초대로만) */
+	public record SignupBody(
+			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email,
+			@NotBlank(message = "비밀번호를 입력해 주세요") @Size(min = 8, max = 72, message = "비밀번호는 8~72자입니다") String password,
+			@NotNull(message = "회원 종류를 골라 주세요") User.Role role,
+			@Size(max = 30) String nickname,
+			String mainGameTitle,
+			@Size(max = 50) String orgName,
+			List<String> gameTitles,
+			boolean agreedToTerms) {
+	}
+
+	/** refresh — 바디에 없으면 쿠키 · Bearer 의 토큰을 씀 */
+	public record RefreshBody(String refreshToken) {
+	}
+
+	/**
+	 * AuthTokens. accessToken · refreshToken 은 프론트가 쿠키로 옮기기 전까지 쓰는 값 (= 세션 토큰).
+	 * refresh 하면 새 토큰으로 바뀜.
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record AuthTokens(String accessToken, String refreshToken, User.Role role, AuthUser user) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record AuthUser(String displayName, String email, String provider, String discord) {
+	}
+
+	/** GET /api/auth/me — API.md 에 없던 주소. AuthTokens 에서 토큰만 뺀 모양 */
+	public record Me(User.Role role, AuthUser user) {
+	}
+
+}
