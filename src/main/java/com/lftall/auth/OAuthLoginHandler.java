@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.lftall.common.error.ApiException;
+import com.lftall.player.PlayerService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -46,16 +47,18 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 	private final OAuthCookieRepository oauthCookies;
 	private final JdbcTemplate jdbc;
 	private final TransactionTemplate tx;
+	private final PlayerService players;
 	private final String webOrigin;
 
 	public OAuthLoginHandler(UserRepository users, SessionService sessions, AuthCookies cookies,
-			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, String webOrigin) {
+			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, PlayerService players, String webOrigin) {
 		this.users = users;
 		this.sessions = sessions;
 		this.cookies = cookies;
 		this.oauthCookies = oauthCookies;
 		this.jdbc = jdbc;
 		this.tx = tx;
+		this.players = players;
 		this.webOrigin = webOrigin;
 	}
 
@@ -120,6 +123,8 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 			String name = (p.name() == null || p.name().isBlank()) ? p.email().substring(0, p.email().indexOf('@'))
 					: p.name();
 			user = users.saveAndFlush(new User(p.email(), null, User.Role.PLAYER, name.length() > 30 ? name.substring(0, 30) : name));
+			// 선수 프로필 줄 — 닉네임이 겹치면 뒤에 숫자 4자리 (2026-10-11 결정)
+			players.createForSignup(user.getId(), user.getDisplayName(), null, true);
 		}
 		jdbc.update("""
 				INSERT INTO user_identities (user_id, provider, provider_user_id, handle, display_name)

@@ -52,9 +52,17 @@ class OAuthLoginTest {
 				String.class);
 		assertThat(handle).isEqualTo("@haewol");
 
+		// 선수 프로필 줄도 같이 만들어짐 (닉네임 = 디스코드 이름)
+		assertThat(jdbc.queryForObject("""
+				SELECT p.nickname FROM player_profiles p JOIN users u ON u.id = p.user_id
+				WHERE u.email = 'haewol@discord.test'""", String.class)).isEqualTo("해월");
+
 		login("discord", discord, "id");
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE email = 'haewol@discord.test'", Integer.class))
 				.isEqualTo(1);
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM player_profiles p JOIN users u ON u.id = p.user_id
+				WHERE u.email = 'haewol@discord.test'""", Integer.class)).isEqualTo(1);
 	}
 
 	@Test
