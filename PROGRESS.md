@@ -57,6 +57,13 @@
 - 신고로 숨긴 프로필(`hidden_at`)은 본인 말고 404 · 필수 항목(게임 · 지역 · 레벨 + 선수면 포지션 · 티어, 스태프면 직무)이 차면 `listed = true` (선수 찾기 노출)
 - 프로필 사진 · 하이라이트 url 은 내가 그 용도(AVATAR · HIGHLIGHT)로 올린 공개 파일만 · 아니면 400 `INVALID_UPLOAD` · 남의 프로필 수정은 403 `NOT_PROFILE_OWNER`
 - 게임 · 지역은 `common.Codes` 로 코드 ↔ 표시값 (요청은 둘 다 받고 응답은 표시값)
+- 공고: `POST /api/postings` (ORG 만, 201 `{ postingId }`) · `PATCH /api/postings/{id}` (`{ postingId }`) · `DELETE` · `PATCH …/close` · `…/reopen` (204, API.md 의 POST 줄은 틀림) — 올린 구단만, 아니면 403 `NOT_POSTING_OWNER` · 구단이 아니면 403 `NOT_ORG` — 2026-10-11 결정
+- 공고 요청 = 프론트 `PostingForm.tsx` 의 `PostingFormValues` 그대로 (`game` · `tier` · `career` · `always` · `discord` · `email` · `blocks`) · 스태프 공고는 `career` 가 `requiredTier` 자리에 · 인증 안 된 구단도 등록 가능(구단 인증 단계에서 다시)
+- 공고 연락처: V9 `postings.contact_discord` · `contact_email` (하나는 필수) → 상세의 `org.discord` · `org.email` · 비로그인이면 뺌
+- 공고 마감일: 날짜 + 올린 사람 `users.timezone` · 마감일 당일까지 모집, 다음 날 0시(그 시간대)가 `closes_at` · 지난 공고는 읽을 때 `CLOSED` (자동 마감 작업은 나중) · 지난 공고 다시 모집 · 지난 날짜로 등록은 400 `DEADLINE_PASSED`
+- 목록 카드 `description` = 첫 문단 블록 앞 200자 · 이미지 블록은 내가 `POSTING_IMAGE` 로 올린 url 만 (400 `INVALID_UPLOAD`)
+- 숨긴 공고 · 숨긴 구단의 공고는 목록에서 빠지고 올린 구단 말고 404 · 남이 상세를 열면 조회수 +1 · 내 공고(`/api/orgs/me/postings`)만 `views` 포함
+- `GET /api/players/{id}/matches`: 게임 · 레벨 · 지역이 같고 포지션(선수) · 직무(스태프)가 같은 모집 중 공고 20개까지, 마감 임박순
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -68,19 +75,18 @@
 - [x] 1단계: 패키지 구조 · DB 스키마 · Flyway V1~V6 (#3 · PR #4)
 - [x] 2단계-1: 인증 · 세션 · 권한 (#5 · PR #6)
 - [x] 2단계-2: 공용 파일 업로드 (#7 · PR #8)
+- [x] 2단계-3: 선수 프로필 (#9 · PR #10)
 
 ## 진행 중
-- [ ] 2단계-3: 선수 프로필 (#9, 브랜치 `feat/9-player`)
-  - [x] 조각 1: V8 (`first_saved_at` · 조회수 트리거) · `common/Codes` · `player/PlayerDtos`
-  - [x] 조각 2: `player/PlayerRepository` · `PlayerService` (조회 · 수정 · 연락처 · 업로드 확인 규칙)
-  - [x] 조각 3: `PlayerController` · `AuthService` (가입 때 프로필 · 구단 줄) · `UploadFlowTest` 닉네임
-  - [x] 조각 4: `OAuthLoginHandler` · `SecurityConfig` · `OAuthLoginTest` (구글 · 디스코드 첫 로그인 프로필)
-  - [x] 조각 5: `PlayerFlowTest` · `FlywayMigrationTest` (V8) · PROGRESS.md
+- [ ] 2단계-4: 공고 (#11, 브랜치 `feat/11-posting`)
+  - [x] 조각 1: V9 (공고 연락처 · 조회수 트리거) · `posting/PostingDtos` · `FlywayMigrationTest` (V9)
+  - [x] 조각 2: `posting/PostingRepository` · `PostingService` (등록 · 수정 · 마감 · 목록 필터 · 상세 · matches)
+  - [x] 조각 3: `PostingController` · `PostingFlowTest` · `PlayerController` 주석
+  - [x] 조각 4: PROGRESS.md
   - [ ] PR
-  - `GET /api/players/{id}/matches` 는 공고 단계로 미룸 · `clan` 은 클랜 단계에서
 
 ## 다음
-2. 공고 → 지원 → 지원자 처리 (선수 프로필 `matches` 포함)
+2. 지원 → 지원자 처리 (공고 자동 마감 `@Scheduled` 도 여기서)
 3. 구단 인증 · 구단 관리
 4. 클랜 → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
@@ -92,4 +98,4 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-11
-- 한 일: 2단계-2 조각 5 — 업로드 통합 테스트 · PROGRESS.md
+- 한 일: 2단계-4 공고 — 등록 · 수정 · 삭제 · 마감/다시 모집 · 목록 · 상세 · 내 공고 · matches (테스트 33개 통과)
