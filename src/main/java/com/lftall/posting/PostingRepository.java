@@ -1,0 +1,298 @@
+package com.lftall.posting;
+
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * postings · orgs 표 읽기 · 쓰기 (SQL 직접). sections(jsonb)는 JSON 문자열로 주고받음.
+ * 값은 DB 모양 그대로(게임 OW2 · 지역 KR) — 화면 표시값으로 바꾸는 건 PostingService.
+ * status 는 "지금 모집 중인가" 로 읽음: 마감일 자정(closes_at)이 지났으면 DB 값이 OPEN 이어도 CLOSED.
+ */
+@Repository
+public class PostingRepository {
+
+	/** 공고 한 줄 + 구단 이름 · 로고 · 인증. 등록 · 수정할 때 채워서 insert() · update() 로 저장 */
+	static class PostingData {
+		UUID id;
+		UUID orgId;
+		UUID ownerUserId;
+		String kind;
+		String title;
+		String game;
+		String position;
+		String requiredTier;
+		String employmentType;
+		String level;
+		String region;
+		String description;
+		String sectionsJson;
+		String status;          // 읽을 때: 지금 상태 (마감일 지남 → CLOSED)
+		LocalDate deadline;
+		String deadlineTz;
+		Instant closesAt;
+		String contactDiscord;
+		String contactEmail;
+		long views;
+		Instant hiddenAt;
+		Instant createdAt;
+		String orgName;
+		String orgLogoUrl;
+		boolean orgVerified;
+	}
+
+	/** 구단 한 줄 (상세의 org · 공고 주인 확인) */
+	record OrgData(UUID id, UUID ownerUserId, String name, List<String> games, String region, String logoUrl,
+			boolean verified, String founded, Instant hiddenAt) {
+	}
+
+	/** GET /api/postings 필터 — null 이면 그 조건 없음 */
+	record ListFilter(String kind, String level, String game, String position, String region, List<String> types,
+			boolean includeClosed, String q) {
+	}
+
+	/** 맞는 공고(matches)를 찾을 선수 조건 */
+	record MatchTarget(UUID userId, String game, String level, String region, List<String> roles, String position,
+			String staffPosition, Instant hiddenAt) {
+	}
+
+	private static final String SELECT = """
+			SELECT p.*, o.owner_user_id, o.name AS org_name, o.logo_url AS org_logo_url, o.verified AS org_verified,
+			       CASE WHEN p.status = 'OPEN' AND (p.closes_at IS NULL OR p.closes_at > now())
+			            THEN 'OPEN' ELSE 'CLOSED' END AS live_status
+			FROM postings p JOIN orgs o ON o.id = p.org_id
+			""";
+
+	// 남에게 보이는 공고: 공고 · 구단 모두 숨김 아님
+	private static final String VISIBLE = "p.hidden_at IS NULL AND o.hidden_at IS NULL";
+	private static final String LIVE = "p.status = 'OPEN' AND (p.closes_at IS NULL OR p.closes_at > now())";
+
+	private final JdbcTemplate jdbc;
+
+	public PostingRepository(JdbcTemplate jdbc) {
+		this.jdbc = jdbc;
+	}
+
+	public Optional<PostingData> findById(UUID id) {
+		return jdbc.query(SELECT + " WHERE p.id = ?", this::map, id).stream().findFirst();
+	}
+
+	public Optional<OrgData> findOrg(UUID orgId) {
+		return jdbc.query("SELECT * FROM orgs WHERE id = ?", this::mapOrg, orgId).stream().findFirst();
+	}
+
+	public Optional<OrgData> findOrgByOwner(UUID userId) {
+		return jdbc.query("SELECT * FROM orgs WHERE owner_user_id = ?", this::mapOrg, userId).stream().findFirst();
+	}
+
+	public UUID insert(PostingData p) {
+		return jdbc.queryForObject("""
+				INSERT INTO postings (org_id, kind, title, game, position, required_tier, employment_type, level, region,
+				                      description, sections, deadline, deadline_tz, closes_at, contact_discord, contact_email)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+				RETURNING id""", UUID.class,
+				p.orgId, p.kind, p.title, p.game, p.position, p.requiredTier, p.employmentType, p.level, p.region,
+				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
+				p.contactEmail);
+	}
+
+	/** 폼 값만 바꿈 (status · views · hidden 은 그대로) */
+	public void update(PostingData p) {
+		jdbc.update("""
+				UPDATE postings SET kind = ?, title = ?, game = ?, position = ?, required_tier = ?, employment_type = ?,
+				       level = ?, region = ?, description = ?, sections = ?::jsonb, deadline = ?, deadline_tz = ?,
+				       closes_at = ?, contact_discord = ?, contact_email = ?
+				WHERE id = ?""",
+				p.kind, p.title, p.game, p.position, p.requiredTier, p.employmentType, p.level, p.region,
+				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
+				p.contactEmail, p.id);
+	}
+
+	/** 지원 · 결과 알림 기록도 같이 지워짐 (FK ON DELETE CASCADE) */
+	public void delete(UUID id) {
+		jdbc.update("DELETE FROM postings WHERE id = ?", id);
+	}
+
+	public void close(UUID id) {
+		jdbc.update("UPDATE postings SET status = 'CLOSED', closed_at = now() WHERE id = ? AND status = 'OPEN'", id);
+	}
+
+	public void reopen(UUID id) {
+		jdbc.update("UPDATE postings SET status = 'OPEN', closed_at = NULL WHERE id = ?", id);
+	}
+
+	public void addView(UUID id) {
+		jdbc.update("UPDATE postings SET views = views + 1 WHERE id = ?", id);
+	}
+
+	/** GET /api/postings — 모집 중 먼저, 마감 임박순(상시모집은 뒤), 같으면 최근 등록순 */
+	public List<PostingData> search(ListFilter f, int page, int size) {
+		var args = new ArrayList<Object>();
+		String where = where(f, args);
+		args.add(size);
+		args.add((long) page * size);
+		return jdbc.query(SELECT + " WHERE " + where
+				+ " ORDER BY (CASE WHEN " + LIVE + " THEN 0 ELSE 1 END), p.deadline NULLS LAST, p.created_at DESC, p.id"
+				+ " LIMIT ? OFFSET ?", this::map, args.toArray());
+	}
+
+	public long count(ListFilter f) {
+		var args = new ArrayList<Object>();
+		String where = where(f, args);
+		return jdbc.queryForObject("SELECT count(*) FROM postings p JOIN orgs o ON o.id = p.org_id WHERE " + where,
+				Long.class, args.toArray());
+	}
+
+	/** 내 공고 전체 — 마감 · 숨김 포함, 최근 등록순 */
+	public List<PostingData> findByOrg(UUID orgId) {
+		return jdbc.query(SELECT + " WHERE p.org_id = ? ORDER BY p.created_at DESC", this::map, orgId);
+	}
+
+	/** 같은 구단의 다른 공고 (상세 아래) — 모집 중 먼저, 최근 등록순 */
+	public List<PostingData> others(UUID orgId, UUID exceptId, int limit) {
+		return jdbc.query(SELECT + " WHERE p.org_id = ? AND p.id <> ? AND p.hidden_at IS NULL"
+				+ " ORDER BY (CASE WHEN " + LIVE + " THEN 0 ELSE 1 END), p.created_at DESC LIMIT ?",
+				this::map, orgId, exceptId, limit);
+	}
+
+	/** 선수 프로필 id 로 matches 조건 읽기 */
+	public Optional<MatchTarget> findMatchTarget(UUID playerId) {
+		return jdbc.query("SELECT * FROM player_profiles WHERE id = ?", this::mapTarget, playerId).stream().findFirst();
+	}
+
+	public Optional<MatchTarget> findMatchTargetByUser(UUID userId) {
+		return jdbc.query("SELECT * FROM player_profiles WHERE user_id = ?", this::mapTarget, userId).stream()
+				.findFirst();
+	}
+
+	/** 모집 중 · 숨김 아님 · 게임 · 레벨 · 지역이 같고, 선수면 포지션 · 스태프면 직무가 같은 공고 */
+	public List<PostingData> matches(MatchTarget t, int limit) {
+		var kinds = new ArrayList<String>();
+		var args = new ArrayList<Object>(List.of(t.game(), t.level(), t.region()));
+		if (t.roles().contains("PLAYER") && t.position() != null) {
+			kinds.add("(p.kind = 'PLAYER' AND p.position = ?)");
+			args.add(t.position());
+		}
+		if (t.roles().contains("STAFF") && t.staffPosition() != null) {
+			kinds.add("(p.kind = 'STAFF' AND p.position = ?)");
+			args.add(t.staffPosition());
+		}
+		if (kinds.isEmpty()) {
+			return List.of();
+		}
+		args.add(limit);
+		return jdbc.query(SELECT + " WHERE " + VISIBLE + " AND " + LIVE
+				+ " AND p.game = ? AND p.level = ? AND p.region = ? AND (" + String.join(" OR ", kinds) + ")"
+				+ " ORDER BY p.deadline NULLS LAST, p.created_at DESC LIMIT ?", this::map, args.toArray());
+	}
+
+	/** 마감일의 기준 시간대 = 올린 사람 시간대 (BACKEND.md 10장) */
+	public String userTimezone(UUID userId) {
+		return jdbc.queryForObject("SELECT timezone FROM users WHERE id = ?", String.class, userId);
+	}
+
+	public boolean ownsUpload(UUID userId, String purpose, String storageKey) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM uploads
+				               WHERE owner_user_id = ? AND purpose = ? AND storage_key = ? AND NOT is_private)""",
+				Boolean.class, userId, purpose, storageKey));
+	}
+
+	// ─────────── 안쪽 ───────────
+
+	private static String where(ListFilter f, List<Object> args) {
+		var sql = new StringBuilder(VISIBLE);
+		if (!f.includeClosed()) sql.append(" AND ").append(LIVE);
+		if (f.kind() != null) add(sql, args, " AND p.kind = ?", f.kind());
+		if (f.level() != null) add(sql, args, " AND p.level = ?", f.level());
+		if (f.game() != null) add(sql, args, " AND p.game = ?", f.game());
+		if (f.position() != null) add(sql, args, " AND p.position = ?", f.position());
+		if (f.region() != null) add(sql, args, " AND p.region = ?", f.region());
+		if (!f.types().isEmpty()) {
+			sql.append(" AND p.employment_type IN (").append(String.join(", ", f.types().stream().map(t -> "?").toList()))
+					.append(")");
+			args.addAll(f.types());
+		}
+		if (f.q() != null) {
+			// 제목 + 구단명. % _ 는 글자 그대로
+			String like = "%" + f.q().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+			sql.append(" AND (p.title ILIKE ? OR o.name ILIKE ?)");
+			args.add(like);
+			args.add(like);
+		}
+		return sql.toString();
+	}
+
+	private static void add(StringBuilder sql, List<Object> args, String clause, Object value) {
+		sql.append(clause);
+		args.add(value);
+	}
+
+	private static Timestamp ts(Instant i) {
+		return i == null ? null : Timestamp.from(i);
+	}
+
+	private static Instant instant(ResultSet rs, String col) throws SQLException {
+		Timestamp t = rs.getTimestamp(col);
+		return t == null ? null : t.toInstant();
+	}
+
+	private static List<String> strings(ResultSet rs, String col) throws SQLException {
+		Array a = rs.getArray(col);
+		return a == null ? List.of() : Arrays.asList((String[]) a.getArray());
+	}
+
+	private PostingData map(ResultSet rs, int i) throws SQLException {
+		PostingData p = new PostingData();
+		p.id = rs.getObject("id", UUID.class);
+		p.orgId = rs.getObject("org_id", UUID.class);
+		p.ownerUserId = rs.getObject("owner_user_id", UUID.class);
+		p.kind = rs.getString("kind");
+		p.title = rs.getString("title");
+		p.game = rs.getString("game");
+		p.position = rs.getString("position");
+		p.requiredTier = rs.getString("required_tier");
+		p.employmentType = rs.getString("employment_type");
+		p.level = rs.getString("level");
+		p.region = rs.getString("region");
+		p.description = rs.getString("description");
+		p.sectionsJson = rs.getString("sections");
+		p.status = rs.getString("live_status");
+		p.deadline = rs.getObject("deadline", LocalDate.class);
+		p.deadlineTz = rs.getString("deadline_tz");
+		p.closesAt = instant(rs, "closes_at");
+		p.contactDiscord = rs.getString("contact_discord");
+		p.contactEmail = rs.getString("contact_email");
+		p.views = rs.getLong("views");
+		p.hiddenAt = instant(rs, "hidden_at");
+		p.createdAt = instant(rs, "created_at");
+		p.orgName = rs.getString("org_name");
+		p.orgLogoUrl = rs.getString("org_logo_url");
+		p.orgVerified = rs.getBoolean("org_verified");
+		return p;
+	}
+
+	private OrgData mapOrg(ResultSet rs, int i) throws SQLException {
+		return new OrgData(rs.getObject("id", UUID.class), rs.getObject("owner_user_id", UUID.class),
+				rs.getString("name"), strings(rs, "games"), rs.getString("region"), rs.getString("logo_url"),
+				rs.getBoolean("verified"), rs.getString("founded"), instant(rs, "hidden_at"));
+	}
+
+	private MatchTarget mapTarget(ResultSet rs, int i) throws SQLException {
+		return new MatchTarget(rs.getObject("user_id", UUID.class), rs.getString("game"), rs.getString("level"),
+				rs.getString("region"), strings(rs, "roles"), rs.getString("position"),
+				rs.getString("staff_position"), instant(rs, "hidden_at"));
+	}
+
+}
