@@ -53,7 +53,7 @@
 - [ ] 2단계-1: 인증 · 세션 · 권한 (#5, 브랜치 `feat/5-auth`)
   - [x] 세션 방식 정하기 (위 "정해진 것")
   - [x] 조각 1: `V7__sessions.sql` · `ApiException` · `GlobalExceptionHandler` (`{ code, message }` · 400 `fields`)
-  - [ ] 조각 2: 회원 · 세션 Entity · Repository · SessionService
+  - [x] 조각 2: `auth/User` (Entity) · `UserRepository` · `SessionService` (JdbcTemplate · 토큰 해시 · 1시간마다 연장)
   - [ ] 조각 3: 세션 필터 · SecurityConfig (쿠키 · Bearer · 관리자 404 · 401 JSON)
   - [ ] 조각 4: 이메일 가입 · 로그인 · 로그아웃 · me · refresh
   - [ ] 조각 5: 구글 · 디스코드 OAuth
@@ -72,7 +72,7 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-11
-- 한 일: 2단계 조각 1 — 세션 방식 결정 · V7 sessions 표 · 공통 에러 응답
-- 다음에 할 첫 파일: 조각 2 — `auth/User.java` · `auth/Session.java` · `auth/SessionService.java`
+- 한 일: 2단계 조각 2 — 회원 Entity · SessionService (만들기 · 확인 · 교체 · 끊기)
+- 다음에 할 첫 파일: 조각 3 — `auth/SessionAuthFilter.java` · `auth/AuthCookies.java` · `common/SecurityConfig.java`
 - 나중에 꼭: 알림 · 처리 기록 파티션은 앱이 매일 `ensure_monthly_partitions('notifications', 3, …)` · `ensure_audit_partitions(3)` · `drop_old_partitions('notifications', '90 days')` 를 불러야 함 (5단계 알림 / 6단계 관리자에서 `@Scheduled` + ShedLock)
 - 참고: Windows 에서 Docker Desktop 이 "Virtualization support not detected" 로 안 켜지면 관리자 PowerShell 에서 `VirtualMachinePlatform` · `Microsoft-Windows-Subsystem-Linux` 기능을 켜고 `bcdedit /set hypervisorlaunchtype auto` 후 재부팅
