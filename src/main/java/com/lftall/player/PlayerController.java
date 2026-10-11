@@ -21,7 +21,7 @@ import com.lftall.player.PlayerDtos.PlayerProfile;
  * GET   /api/players/me           → 내 프로필 (API.md 에 없던 주소, 로그인 필요)
  * PATCH /api/players/{id}         → PlayerProfile (본인 PLAYER 만. {id} 자리에 me 도 됨)
  * PATCH /api/players/{id}/offers  → 204 { openToOffers }
- * GET   /api/players/{id}/matches 는 공고 단계에서
+ * GET   /api/players/{id}/matches 는 posting.PostingController
  */
 @RestController
 @RequestMapping("/api/players")
