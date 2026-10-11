@@ -31,7 +31,12 @@
 - 지원자 목록 연락처(이메일 · 디스코드): 지원 시점 스냅샷이 아니라 **지금 값**
 - 지원 취소한 선수는 같은 공고에 **다시 지원 가능** (취소한 지원은 기록으로 남음)
 - 월별 파티션: `ensure_monthly_partitions()` · `drop_old_partitions()` (V1) 을 앱이 매일 `@Scheduled` 로 부름 · `pg_partman` 안 씀 · 처리 기록은 지우지 않음
-- 세션 표: 2단계(인증)에서 방식 정하고 추가
+- 세션: DB `sessions` 표 (V7) · 쿠키 값 = 랜덤 토큰, DB 엔 SHA-256 해시만 · 30일, 쓸 때마다 연장(1시간에 한 번만 갱신) · 로그아웃 · 정지 = 줄 삭제
+- 프론트 전환기: 쿠키도 주고 `AuthTokens.accessToken` 에 같은 세션 값을 넣음 · 서버는 쿠키 · `Authorization: Bearer` 둘 다 받음 (응답 모양 그대로)
+- API.md 에 없는 주소 추가: `POST /api/auth/logout` · `GET /api/auth/me` · OAuth 시작 `GET /oauth2/authorization/{google|discord}`
+- 구글 · 디스코드로 처음 로그인하면 PLAYER 로 가입
+- 비밀번호 8자 이상 · 가입 이메일 인증은 나중 · 관리자 2단계 인증(TOTP)은 6단계에서
+- 에러: `common.error.ApiException` 을 던지면 `GlobalExceptionHandler` 가 `{ code, message }` 로 바꿈
 - 관리자 id 컬럼(`decided_by` 등)의 FK 는 `admin_accounts` 를 만드는 V6 에서 붙임
 - 스키마 제안서: 프로젝트 파일 `issue-3/schema-proposal.md`
 - (작업하면서 정한 것을 여기에 추가)
@@ -42,19 +47,19 @@
   - [x] Spring Initializr 로 프로젝트 생성 (Boot 4.1 · Gradle Kotlin · Java 25)
   - [x] `compose.yaml` (postgres 18 · pgbouncer) · `application.yaml`
   - [x] 로컬 실행 확인 (`./gradlew test` 통과 · `bootRun` 후 `GET /actuator/health` → 401, 아직 Security 기본값)
+- [x] 1단계: 패키지 구조 · DB 스키마 · Flyway V1~V6 (#3 · PR #4)
 
 ## 진행 중
-- [ ] 1단계: 패키지 구조 · DB 스키마 · Flyway (#3, 브랜치 `db/3-schema`)
-  - [x] 제안 확인 (패키지 12개 · 표 33개 · 인덱스 · 파티션 · autovacuum)
-  - [x] 조각 1: `V1__common.sql` (확장 · 공통 함수 · ShedLock) · `V2__auth_upload.sql` (users · user_identities · alert_prefs · uploads) · `FlywayMigrationTest`
-  - [x] 조각 2: `V3__player_org_posting.sql` (player_profiles · orgs · org_verifications · org_verification_docs · postings · applications · application_notices)
-  - [x] 조각 3: `V4__clan_war_board.sql` (clans · clan_reviews · clan_teams · clan_members · clan_team_members · clan_recruits · board_posts · clan_wars · clan_war_lineups · clan_war_requests · clan_war_evidence · clan_war_disputes · clan_team_league_changes)
-  - [x] 조각 4: `V5__inbox_notification.sql` (requests 신청함 · notifications 월별 파티션)
-  - [x] 조각 5: `V6__admin.sql` (admin_accounts · report_cases · reports · member_sanctions · banners · notices · audit_log 월별 파티션 · 수정 · 삭제 · 비우기 막기)
-  - [ ] PR 올리고 머지
+- [ ] 2단계-1: 인증 · 세션 · 권한 (#5, 브랜치 `feat/5-auth`)
+  - [x] 세션 방식 정하기 (위 "정해진 것")
+  - [x] 조각 1: `V7__sessions.sql` · `ApiException` · `GlobalExceptionHandler` (`{ code, message }` · 400 `fields`)
+  - [ ] 조각 2: 회원 · 세션 Entity · Repository · SessionService
+  - [ ] 조각 3: 세션 필터 · SecurityConfig (쿠키 · Bearer · 관리자 404 · 401 JSON)
+  - [ ] 조각 4: 이메일 가입 · 로그인 · 로그아웃 · me · refresh
+  - [ ] 조각 5: 구글 · 디스코드 OAuth
+  - [ ] 통합 테스트 · curl · PR
 
 ## 다음
-1. 인증 · 세션 · 권한 (이메일 + 구글 + 디스코드 OAuth)
 2. 업로드 (`POST /api/uploads`) → 선수 프로필 → 공고 → 지원 → 지원자 처리
 3. 구단 인증 · 구단 관리
 4. 클랜 → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
@@ -66,8 +71,8 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-10
-- 한 일: 1단계 조각 5 — V6 (관리자 · 신고 · 제재 · 배너 · 공지 · 처리 기록) + 테스트 3개 추가 (`./gradlew test` 16개 통과). 1단계 마이그레이션 끝
-- 다음에 할 첫 파일: 2단계(인증) — 이슈를 새로 만들고 세션 방식부터 정하기
+- 날짜: 2026-10-11
+- 한 일: 2단계 조각 1 — 세션 방식 결정 · V7 sessions 표 · 공통 에러 응답
+- 다음에 할 첫 파일: 조각 2 — `auth/User.java` · `auth/Session.java` · `auth/SessionService.java`
 - 나중에 꼭: 알림 · 처리 기록 파티션은 앱이 매일 `ensure_monthly_partitions('notifications', 3, …)` · `ensure_audit_partitions(3)` · `drop_old_partitions('notifications', '90 days')` 를 불러야 함 (5단계 알림 / 6단계 관리자에서 `@Scheduled` + ShedLock)
 - 참고: Windows 에서 Docker Desktop 이 "Virtualization support not detected" 로 안 켜지면 관리자 PowerShell 에서 `VirtualMachinePlatform` · `Microsoft-Windows-Subsystem-Linux` 기능을 켜고 `bcdedit /set hypervisorlaunchtype auto` 후 재부팅
