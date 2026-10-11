@@ -35,6 +35,10 @@
 - 프론트 전환기: 쿠키도 주고 `AuthTokens.accessToken` 에 같은 세션 값을 넣음 · 서버는 쿠키 · `Authorization: Bearer` 둘 다 받음 (응답 모양 그대로)
 - API.md 에 없는 주소 추가: `POST /api/auth/logout` · `GET /api/auth/me` · OAuth 시작 `GET /oauth2/authorization/{google|discord}`
 - 구글 · 디스코드로 처음 로그인하면 PLAYER 로 가입
+- `lftall_role` 쿠키는 서명 없이 `PLAYER`·`ORG`·`ADMIN` 그대로 (프론트 middleware 가 값 그대로 비교 · httpOnly · 실제 권한은 서버가 세션으로 확인) — 2026-10-11 결정
+- 에러 code: `INVALID_CREDENTIALS`(401) · `EMAIL_TAKEN`(409) · `TERMS_REQUIRED` · `INVALID_ROLE` · `VALIDATION_FAILED`(400) · `ACCOUNT_SUSPENDED` · `ACCOUNT_WITHDRAWING`(403) · `UNAUTHORIZED`(401) · `NOT_FOUND`(404)
+- 탈퇴 대기(30일) 중인 회원은 로그인 막음 (`ACCOUNT_WITHDRAWING` 403, 로그인으로 탈퇴 취소 안 됨) — 2026-10-11 결정
+- 가입의 `mainGameTitle` · `gameTitles` 는 아직 저장 안 함 → 선수 프로필(2-2) · 구단(3) 단계에서
 - 비밀번호 8자 이상 · 가입 이메일 인증은 나중 · 관리자 2단계 인증(TOTP)은 6단계에서
 - 권한: `/api/admin/**` ADMIN 만 (아니면 404) · GET `/api/**` 열림 · 나머지 로그인 필요 · "내 것" GET(…/me)은 컨트롤러에 `@PreAuthorize("isAuthenticated()")` · 로그인한 사람은 `@AuthenticationPrincipal AuthSession`
 - 에러: `common.error.ApiException` 을 던지면 `GlobalExceptionHandler` 가 `{ code, message }` 로 바꿈
@@ -56,7 +60,7 @@
   - [x] 조각 1: `V7__sessions.sql` · `ApiException` · `GlobalExceptionHandler` (`{ code, message }` · 400 `fields`)
   - [x] 조각 2: `auth/User` (Entity) · `UserRepository` · `SessionService` (JdbcTemplate · 토큰 해시 · 1시간마다 연장)
   - [x] 조각 3: `AuthCookies` · `SessionAuthFilter` · `SecurityConfig` (쿠키 · Bearer · 관리자 404 · 401/403 JSON · CORS) · `SecurityConfigTest`
-  - [ ] 조각 4: 이메일 가입 · 로그인 · 로그아웃 · me · refresh
+  - [x] 조각 4: `AuthDtos` · `AuthService` · `AuthController` (가입 · 로그인 · 로그아웃 · me · refresh) · `AuthFlowTest`
   - [ ] 조각 5: 구글 · 디스코드 OAuth
   - [ ] 통합 테스트 · curl · PR
 
@@ -73,7 +77,7 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-11
-- 한 일: 2단계 조각 3 — 세션 필터 · 쿠키 · SecurityConfig · 권한 테스트 5개
-- 다음에 할 첫 파일: 조각 4 — `auth/AuthController.java` · `auth/AuthService.java` · `auth/AuthDtos.java`
+- 한 일: 2단계 조각 4 — 이메일 가입 · 로그인 · 로그아웃 · me · refresh + 흐름 테스트
+- 다음에 할 첫 파일: 조각 5 — 구글 · 디스코드 OAuth (`auth/OAuthLoginHandler.java` · 쿠키 기반 state 저장소 · `application.yaml`)
 - 나중에 꼭: 알림 · 처리 기록 파티션은 앱이 매일 `ensure_monthly_partitions('notifications', 3, …)` · `ensure_audit_partitions(3)` · `drop_old_partitions('notifications', '90 days')` 를 불러야 함 (5단계 알림 / 6단계 관리자에서 `@Scheduled` + ShedLock)
 - 참고: Windows 에서 Docker Desktop 이 "Virtualization support not detected" 로 안 켜지면 관리자 PowerShell 에서 `VirtualMachinePlatform` · `Microsoft-Windows-Subsystem-Linux` 기능을 켜고 `bcdedit /set hypervisorlaunchtype auto` 후 재부팅
