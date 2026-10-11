@@ -34,7 +34,7 @@
 - 세션: DB `sessions` 표 (V7) · 쿠키 값 = 랜덤 토큰, DB 엔 SHA-256 해시만 · 30일, 쓸 때마다 연장(1시간에 한 번만 갱신) · 로그아웃 · 정지 = 줄 삭제
 - 프론트 전환기: 쿠키도 주고 `AuthTokens.accessToken` 에 같은 세션 값을 넣음 · 서버는 쿠키 · `Authorization: Bearer` 둘 다 받음 (응답 모양 그대로)
 - API.md 에 없는 주소 추가: `POST /api/auth/logout` · `GET /api/auth/me` · OAuth 시작 `GET /oauth2/authorization/{google|discord}`
-- 구글 · 디스코드로 처음 로그인하면 PLAYER 로 가입
+- 구글 · 디스코드로 처음 로그인하면 PLAYER 로 가입 · 같은 이메일 회원이 있으면 제공자가 "확인된 이메일"일 때만 연결 · 끝나면 `WEB_URL` + next(없으면 `/postings`·`/me/org`), 실패는 `/login?error=코드`
 - `lftall_role` 쿠키는 서명 없이 `PLAYER`·`ORG`·`ADMIN` 그대로 (프론트 middleware 가 값 그대로 비교 · httpOnly · 실제 권한은 서버가 세션으로 확인) — 2026-10-11 결정
 - 에러 code: `INVALID_CREDENTIALS`(401) · `EMAIL_TAKEN`(409) · `TERMS_REQUIRED` · `INVALID_ROLE` · `VALIDATION_FAILED`(400) · `ACCOUNT_SUSPENDED` · `ACCOUNT_WITHDRAWING`(403) · `UNAUTHORIZED`(401) · `NOT_FOUND`(404)
 - 탈퇴 대기(30일) 중인 회원은 로그인 막음 (`ACCOUNT_WITHDRAWING` 403, 로그인으로 탈퇴 취소 안 됨) — 2026-10-11 결정
@@ -61,7 +61,7 @@
   - [x] 조각 2: `auth/User` (Entity) · `UserRepository` · `SessionService` (JdbcTemplate · 토큰 해시 · 1시간마다 연장)
   - [x] 조각 3: `AuthCookies` · `SessionAuthFilter` · `SecurityConfig` (쿠키 · Bearer · 관리자 404 · 401/403 JSON · CORS) · `SecurityConfigTest`
   - [x] 조각 4: `AuthDtos` · `AuthService` · `AuthController` (가입 · 로그인 · 로그아웃 · me · refresh) · `AuthFlowTest`
-  - [ ] 조각 5: 구글 · 디스코드 OAuth
+  - [x] 조각 5: `OAuthCookieRepository` (state 를 서명된 쿠키에 · HttpSession 안 씀) · `OAuthLoginHandler` (연결 · 가입 · 쿠키 · 프론트로 이동) · `SecurityConfig` · `application.yaml` · `OAuthLoginTest`
   - [ ] 통합 테스트 · curl · PR
 
 ## 다음
@@ -77,7 +77,7 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-11
-- 한 일: 2단계 조각 4 — 이메일 가입 · 로그인 · 로그아웃 · me · refresh + 흐름 테스트
-- 다음에 할 첫 파일: 조각 5 — 구글 · 디스코드 OAuth (`auth/OAuthLoginHandler.java` · 쿠키 기반 state 저장소 · `application.yaml`)
+- 한 일: 2단계 조각 5 — 구글 · 디스코드 OAuth 로그인
+- 다음에 할 첫 파일: 2단계 PR 올리기 → 그다음 2-2 업로드(`POST /api/uploads`)
 - 나중에 꼭: 알림 · 처리 기록 파티션은 앱이 매일 `ensure_monthly_partitions('notifications', 3, …)` · `ensure_audit_partitions(3)` · `drop_old_partitions('notifications', '90 days')` 를 불러야 함 (5단계 알림 / 6단계 관리자에서 `@Scheduled` + ShedLock)
 - 참고: Windows 에서 Docker Desktop 이 "Virtualization support not detected" 로 안 켜지면 관리자 PowerShell 에서 `VirtualMachinePlatform` · `Microsoft-Windows-Subsystem-Linux` 기능을 켜고 `bcdedit /set hypervisorlaunchtype auto` 후 재부팅

@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -15,12 +16,17 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import com.lftall.auth.AuthCookies;
+import com.lftall.auth.OAuthCookieRepository;
+import com.lftall.auth.OAuthLoginHandler;
 import com.lftall.auth.SessionAuthFilter;
 import com.lftall.auth.SessionService;
+import com.lftall.auth.UserRepository;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,7 +43,8 @@ import jakarta.servlet.http.HttpServletResponse;
 public class SecurityConfig {
 
 	@Bean
-	SecurityFilterChain api(HttpSecurity http, SessionService sessions) throws Exception {
+	SecurityFilterChain api(HttpSecurity http, SessionService sessions, OAuthLoginHandler oauth,
+			OAuthCookieRepository oauthCookies) throws Exception {
 		http
 				// CSRF: 쿠키가 SameSite=Lax 라 다른 사이트의 POST 에는 안 실림 + CORS 로 origin 제한
 				.csrf(c -> c.disable())
@@ -49,11 +56,17 @@ public class SecurityConfig {
 				.logout(l -> l.disable())
 				.requestCache(r -> r.disable())
 				.addFilterBefore(new SessionAuthFilter(sessions), AnonymousAuthenticationFilter.class)
+				// 구글 · 디스코드: 시작 GET /oauth2/authorization/{google|discord}?next=…
+				//                   콜백 GET /login/oauth2/code/{google|discord} (Spring 기본 주소)
+				.oauth2Login(o -> o
+						.authorizationEndpoint(a -> a.authorizationRequestRepository(oauthCookies))
+						.successHandler(oauth)
+						.failureHandler(oauth))
 				.authorizeHttpRequests(a -> a
 						.requestMatchers("/api/admin/**").hasRole("ADMIN")
 						.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/refresh",
 								"/api/auth/logout").permitAll()
-						.requestMatchers("/actuator/health", "/error").permitAll()
+						.requestMatchers("/actuator/health", "/error", "/oauth2/**", "/login/oauth2/**").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/**").permitAll()
 						.anyRequest().authenticated())
 				.exceptionHandling(e -> e
@@ -74,6 +87,19 @@ public class SecurityConfig {
 		res.setContentType(MediaType.APPLICATION_JSON_VALUE);
 		res.setCharacterEncoding("UTF-8");
 		res.getWriter().write("{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}");
+	}
+
+	@Bean
+	OAuthCookieRepository oauthCookieRepository(@Value("${lftall.auth.oauth-cookie-secret:}") String secret,
+			@Value("${lftall.auth.cookie-secure:true}") boolean secure) {
+		return new OAuthCookieRepository(secret, secure);
+	}
+
+	@Bean
+	OAuthLoginHandler oauthLoginHandler(UserRepository users, SessionService sessions, AuthCookies cookies,
+			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx,
+			@Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
+		return new OAuthLoginHandler(users, sessions, cookies, oauthCookies, jdbc, tx, webUrl);
 	}
 
 	/** 프론트 주소에서만 쿠키 포함 요청 허용 (여러 개면 쉼표로) */
