@@ -4,6 +4,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -14,6 +15,26 @@ class TestcontainersConfiguration {
 	@ServiceConnection
 	PostgreSQLContainer postgresContainer() {
 		return new PostgreSQLContainer(DockerImageName.parse("postgres:18"));
+	}
+
+	// 파일 저장소 (compose.yaml 과 같은 RustFS)
+	@Bean
+	GenericContainer<?> rustfsContainer() {
+		return new GenericContainer<>(DockerImageName.parse("rustfs/rustfs:1.0.1"))
+				.withEnv("RUSTFS_ACCESS_KEY", "lftall")
+				.withEnv("RUSTFS_SECRET_KEY", "lftall-local-secret")
+				.withExposedPorts(9000);
+	}
+
+	// application.yaml 의 저장소 주소(localhost:9000) 대신 테스트 컨테이너 주소
+	@Bean
+	DynamicPropertyRegistrar storageProperties(GenericContainer<?> rustfsContainer) {
+		return registry -> {
+			String endpoint = "http://" + rustfsContainer.getHost() + ":" + rustfsContainer.getMappedPort(9000);
+			registry.add("lftall.storage.endpoint", () -> endpoint);
+			registry.add("lftall.storage.public-base-url", () -> endpoint + "/lftall-public");
+			registry.add("lftall.storage.create-buckets", () -> "true");
+		};
 	}
 
 	// application.yaml 의 Flyway 주소(5432) 대신 테스트 DB 를 쓰게 함
