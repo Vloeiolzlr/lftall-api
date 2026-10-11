@@ -15,6 +15,8 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -54,6 +56,17 @@ public class GlobalExceptionHandler {
 	// JSON 문법 오류 · 경로/쿼리 값 타입이 안 맞음
 	@ExceptionHandler({ HttpMessageNotReadableException.class, TypeMismatchException.class })
 	ResponseEntity<ErrorBody> badRequest(Exception e) {
+		return ResponseEntity.badRequest().body(new ErrorBody("BAD_REQUEST", "요청 형식이 올바르지 않습니다"));
+	}
+
+	// 업로드: 전체 상한(application.yaml multipart 10MB)을 넘음 · multipart 가 아님
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	ResponseEntity<ErrorBody> tooLarge(MaxUploadSizeExceededException e) {
+		return ResponseEntity.badRequest().body(new ErrorBody("FILE_TOO_LARGE", "파일은 10MB 까지 올릴 수 있습니다"));
+	}
+
+	@ExceptionHandler(MultipartException.class)
+	ResponseEntity<ErrorBody> multipart(MultipartException e) {
 		return ResponseEntity.badRequest().body(new ErrorBody("BAD_REQUEST", "요청 형식이 올바르지 않습니다"));
 	}
 
