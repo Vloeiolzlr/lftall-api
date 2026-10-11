@@ -28,7 +28,7 @@ class FlywayMigrationTest {
 	void 마이그레이션이_모두_성공한다() {
 		List<String> versions = jdbc.queryForList(
 				"SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-		assertThat(versions).contains("1", "2", "3", "4", "5", "6", "7", "8");
+		assertThat(versions).contains("1", "2", "3", "4", "5", "6", "7", "8", "9");
 	}
 
 	@Test
@@ -168,8 +168,8 @@ class FlywayMigrationTest {
 		String org = jdbc.queryForObject("INSERT INTO orgs (owner_user_id, name) VALUES (?::uuid, 'T1') RETURNING id::text",
 				String.class, user("org@test.com", "ORG"));
 		return jdbc.queryForObject("""
-				INSERT INTO postings (org_id, title, game, position, employment_type, level, region)
-				VALUES (?::uuid, '메인탱커 영입', 'OW2', '탱커', '정규', 'PRO', 'KR') RETURNING id::text""",
+				INSERT INTO postings (org_id, title, game, position, employment_type, level, region, contact_email)
+				VALUES (?::uuid, '메인탱커 영입', 'OW2', '탱커', '정규', 'PRO', 'KR', 'scout@t1.gg') RETURNING id::text""",
 				String.class, org);
 	}
 

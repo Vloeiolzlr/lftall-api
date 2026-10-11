@@ -1,0 +1,430 @@
+package com.lftall.posting;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.auth.User;
+import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Region;
+import com.lftall.common.error.ApiException;
+import com.lftall.posting.PostingDtos.Block;
+import com.lftall.posting.PostingDtos.JobPosting;
+import com.lftall.posting.PostingDtos.JobPostingDetail;
+import com.lftall.posting.PostingDtos.OrgBrief;
+import com.lftall.posting.PostingDtos.Organization;
+import com.lftall.posting.PostingDtos.OtherPosting;
+import com.lftall.posting.PostingDtos.Page;
+import com.lftall.posting.PostingDtos.PostingForm;
+import com.lftall.posting.PostingDtos.PostingSection;
+import com.lftall.posting.PostingDtos.Saved;
+import com.lftall.posting.PostingRepository.ListFilter;
+import com.lftall.posting.PostingRepository.MatchTarget;
+import com.lftall.posting.PostingRepository.OrgData;
+import com.lftall.posting.PostingRepository.PostingData;
+import com.lftall.upload.FileStorage;
+
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * 공고 (2026-10-11 결정, #11)
+ * - 등록은 ORG(구단 줄이 있는 계정)만, 수정 · 삭제 · 마감 · 다시 모집은 그 공고를 올린 구단만
+ * - 마감일은 날짜 + 올린 사람 시간대로 저장. 마감일 당일까지 모집하고 다음 날 0시(그 시간대)에 마감
+ * - 마감일이 지난 공고는 읽을 때 CLOSED (자동 마감 작업은 나중에)
+ * - 숨긴 공고 · 숨긴 구단의 공고는 올린 구단 말고는 404 · 목록에서 빠짐 · 남이 상세를 열면 조회수 +1
+ * - 공고 연락처(discord · email)는 상세의 org 에, 비로그인이면 뺌 (BACKEND.md 4장)
+ */
+@Service
+public class PostingService {
+
+	private static final Set<String> EMPLOYMENT_TYPES = Set.of("정규", "계약", "트라이아웃");
+	private static final int MAX_BLOCKS = 20;
+	private static final int MAX_ITEMS = 30;
+	private static final int MAX_PAGE_SIZE = 50;
+	private static final int OTHER_POSTINGS = 5;
+	private static final int MATCHES = 20;
+
+	private final PostingRepository postings;
+	private final FileStorage storage;
+	private final JsonMapper json;
+
+	public PostingService(PostingRepository postings, FileStorage storage, JsonMapper json) {
+		this.postings = postings;
+		this.storage = storage;
+		this.json = json;
+	}
+
+	/** POST /api/postings */
+	@Transactional
+	public Saved create(PostingForm form, AuthSession viewer) {
+		OrgData org = myOrg(viewer);
+		PostingData p = new PostingData();
+		p.orgId = org.id();
+		fill(p, form, viewer, null);
+		return new Saved(postings.insert(p).toString());
+	}
+
+	/** PATCH /api/postings/{id} — 폼 전체를 다시 저장 (모집 상태 · 조회수는 그대로) */
+	@Transactional
+	public Saved update(String id, PostingForm form, AuthSession viewer) {
+		PostingData p = findOwned(id, viewer);
+		fill(p, form, viewer, p);
+		postings.update(p);
+		return new Saved(p.id.toString());
+	}
+
+	/** DELETE /api/postings/{id} — 받은 지원도 함께 지워짐 */
+	@Transactional
+	public void delete(String id, AuthSession viewer) {
+		postings.delete(findOwned(id, viewer).id);
+	}
+
+	/** PATCH /api/postings/{id}/close */
+	@Transactional
+	public void close(String id, AuthSession viewer) {
+		postings.close(findOwned(id, viewer).id);
+	}
+
+	/** PATCH /api/postings/{id}/reopen — 마감일이 지났으면 마감일부터 바꿔야 함 */
+	@Transactional
+	public void reopen(String id, AuthSession viewer) {
+		PostingData p = findOwned(id, viewer);
+		if (p.closesAt != null && !p.closesAt.isAfter(Instant.now())) {
+			throw deadlinePassed();
+		}
+		postings.reopen(p.id);
+	}
+
+	/** GET /api/postings?kind=&level=&game=&position=&region=&type=&status=all&q=&page=&size= */
+	@Transactional(readOnly = true)
+	public Page<JobPosting> list(String kind, String level, String game, String position, String region, String type,
+			String status, String q, int page, int size) {
+		if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
+			throw invalid("page 는 0 이상, size 는 1~" + MAX_PAGE_SIZE + " 입니다");
+		}
+		List<String> types = blank(type) ? List.of()
+				: Arrays.stream(type.split(",")).map(String::strip).filter(t -> !t.isEmpty()).distinct().toList();
+		if (!EMPLOYMENT_TYPES.containsAll(types)) {
+			throw invalid("type 은 정규 · 계약 · 트라이아웃 입니다");
+		}
+		String query = blank(q) ? null : q.strip();
+		if (query != null && query.length() > 100) {
+			throw invalid("검색어는 100자까지입니다");
+		}
+		var filter = new ListFilter(
+				blank(kind) ? null : kind(kind),
+				blank(level) || "all".equals(level) ? null : level(level),
+				blank(game) || "all".equals(game) ? null : game(game),
+				blank(position) || "all".equals(position) ? null : position.strip(),
+				blank(region) || "all".equals(region) ? null : region(region),
+				types, "all".equals(status), query);
+		List<JobPosting> content = postings.search(filter, page, size).stream().map(p -> toJobPosting(p, false))
+				.toList();
+		return new Page<>(content, page, size, postings.count(filter));
+	}
+
+	/** GET /api/postings/{id} */
+	@Transactional
+	public JobPostingDetail get(String id, AuthSession viewer) {
+		PostingData p = postings.findById(uuid(id)).orElseThrow(ApiException::notFound);
+		OrgData org = postings.findOrg(p.orgId).orElseThrow(ApiException::notFound);
+		boolean owner = viewer != null && viewer.userId().equals(p.ownerUserId);
+		if ((p.hiddenAt != null || org.hiddenAt() != null) && !owner) {
+			throw ApiException.notFound();
+		}
+		if (!owner) {
+			postings.addView(p.id);
+			p.views++;
+		}
+		boolean showContact = viewer != null;
+		var orgOut = new Organization(org.id().toString(), org.name(),
+				org.games().stream().map(g -> Game.valueOf(g).label()).toList(),
+				org.region() == null ? null : Region.valueOf(org.region()).label(), org.logoUrl(), org.verified(),
+				org.founded(), null, null,
+				showContact ? p.contactDiscord : null, showContact ? p.contactEmail : null);
+		List<OtherPosting> others = postings.others(p.orgId, p.id, OTHER_POSTINGS).stream()
+				.map(o -> new OtherPosting(o.id.toString(), o.title, o.position, o.employmentType, o.deadline,
+						o.status))
+				.toList();
+		return new JobPostingDetail(p.id.toString(), orgOut, p.title, Game.valueOf(p.game).label(), p.kind,
+				p.position, p.requiredTier, p.employmentType, p.level, Region.valueOf(p.region).label(),
+				p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others);
+	}
+
+	/** GET /api/orgs/me/postings — 마감 · 숨김 포함 전체, 조회수 포함 */
+	@Transactional(readOnly = true)
+	public List<JobPosting> myPostings(AuthSession viewer) {
+		return postings.findByOrg(myOrg(viewer).id()).stream().map(p -> toJobPosting(p, true)).toList();
+	}
+
+	/** GET /api/players/{id}/matches — {id} 자리에 me 도 됨 */
+	@Transactional(readOnly = true)
+	public List<JobPosting> matches(String id, AuthSession viewer) {
+		MatchTarget t;
+		if ("me".equals(id)) {
+			if (viewer == null) {
+				throw ApiException.unauthorized();
+			}
+			t = postings.findMatchTargetByUser(viewer.userId()).orElseThrow(ApiException::notFound);
+		}
+		else {
+			t = postings.findMatchTarget(uuid(id)).orElseThrow(ApiException::notFound);
+		}
+		boolean owner = viewer != null && viewer.userId().equals(t.userId());
+		if (t.hiddenAt() != null && !owner) {
+			throw ApiException.notFound();
+		}
+		if (t.game() == null || t.level() == null || t.region() == null) {
+			return List.of(); // 프로필을 아직 안 채움
+		}
+		return postings.matches(t, MATCHES).stream().map(p -> toJobPosting(p, false)).toList();
+	}
+
+	// ─────────── 안쪽 ───────────
+
+	/** 로그인한 구단. ORG 가 아니거나 구단 줄이 없으면 403 NOT_ORG */
+	private OrgData myOrg(AuthSession viewer) {
+		if (viewer.role() != User.Role.ORG) {
+			throw notOrg();
+		}
+		return postings.findOrgByOwner(viewer.userId()).orElseThrow(PostingService::notOrg);
+	}
+
+	/** 내 구단 공고만. 없으면 404, 남의 것이면 403 NOT_POSTING_OWNER */
+	private PostingData findOwned(String id, AuthSession viewer) {
+		PostingData p = postings.findById(uuid(id)).orElseThrow(ApiException::notFound);
+		if (viewer.role() != User.Role.ORG || !viewer.userId().equals(p.ownerUserId)) {
+			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_POSTING_OWNER", "우리 구단 공고만 바꿀 수 있습니다");
+		}
+		return p;
+	}
+
+	/** 폼 값 검사 → p 에 채움. before = 수정 전 공고 (등록이면 null) */
+	private void fill(PostingData p, PostingForm f, AuthSession viewer, PostingData before) {
+		p.title = need(f.title(), 100, "공고 제목(title)");
+		p.level = level(need(f.level(), 10, "레벨(level)"));
+		p.game = game(choice(f.game(), "게임(game)"));
+		p.kind = f.kind() == null ? "PLAYER" : kind(f.kind());
+		p.position = need(choice(f.position(), "STAFF".equals(p.kind) ? "직무(position)" : "포지션(position)"), 30,
+				"position");
+		// 선수 공고는 요구 티어, 스태프 공고는 요구 경력이 requiredTier 자리에
+		p.requiredTier = "STAFF".equals(p.kind) ? max(f.career(), 30, "career")
+				: "all".equals(strip(f.tier())) ? null : max(f.tier(), 30, "tier");
+		p.employmentType = need(f.employmentType(), 10, "고용 형태(employmentType)");
+		if (!EMPLOYMENT_TYPES.contains(p.employmentType)) {
+			throw invalid("고용 형태(employmentType)는 정규 · 계약 · 트라이아웃 중 하나입니다");
+		}
+		p.region = region(choice(f.region(), "지역(region)"));
+		deadline(p, f, viewer, before);
+
+		p.contactDiscord = max(f.discord(), 100, "discord");
+		p.contactEmail = max(f.email(), 254, "email");
+		if (p.contactDiscord == null && p.contactEmail == null) {
+			throw invalid("디스코드나 이메일 중 하나는 반드시 남겨주세요");
+		}
+		if (p.contactEmail != null && !p.contactEmail.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+			throw invalid("이메일 형식이 아닙니다");
+		}
+
+		List<PostingSection> sections = sections(f.blocks(), viewer.userId(),
+				before == null ? List.of() : sections(before.sectionsJson));
+		p.sectionsJson = json.writeValueAsString(sections);
+		// 목록 카드 설명 = 첫 문단 블록 앞 200자
+		p.description = sections.stream().filter(s -> "text".equals(s.kind())).findFirst()
+				.map(s -> s.body().length() > 200 ? s.body().substring(0, 200) : s.body()).orElse("");
+	}
+
+	/** always 거나 비었으면 상시모집. 마감일 자정 = 다음 날 0시(올린 사람 시간대) → closes_at */
+	private void deadline(PostingData p, PostingForm f, AuthSession viewer, PostingData before) {
+		String d = strip(f.deadline());
+		if (Boolean.TRUE.equals(f.always()) || d == null) {
+			p.deadline = null;
+			p.deadlineTz = null;
+			p.closesAt = null;
+			return;
+		}
+		LocalDate date;
+		try {
+			date = LocalDate.parse(d);
+		}
+		catch (DateTimeParseException e) {
+			throw invalid("마감일(deadline)은 2026-10-31 형식입니다");
+		}
+		if (before != null && date.equals(before.deadline)) {
+			return; // 그대로 — 이미 지났어도 다른 항목은 고칠 수 있게
+		}
+		String tz = postings.userTimezone(viewer.userId());
+		Instant closesAt = date.plusDays(1).atStartOfDay(ZoneId.of(tz)).toInstant();
+		if (!closesAt.isAfter(Instant.now())) {
+			throw deadlinePassed();
+		}
+		p.deadline = date;
+		p.deadlineTz = tz;
+		p.closesAt = closesAt;
+	}
+
+	/** 폼 블록 → 저장할 섹션. 화면처럼 제목 · 내용이 빈 블록은 버림. 이미지는 내가 POSTING_IMAGE 로 올린 것만 */
+	private List<PostingSection> sections(List<Block> blocks, UUID userId, List<PostingSection> before) {
+		if (blocks == null) {
+			return List.of();
+		}
+		if (blocks.size() > MAX_BLOCKS) {
+			throw invalid("상세 설명 블록은 " + MAX_BLOCKS + "개까지입니다");
+		}
+		var out = new ArrayList<PostingSection>();
+		for (Block b : blocks) {
+			if (b == null) {
+				continue;
+			}
+			String heading = max(b.heading(), 100, "blocks.heading");
+			String kind = b.kind() != null ? b.kind() : b.imageUrl() != null ? "image" : b.items() != null ? "list" : "text";
+			switch (kind) {
+				case "text" -> {
+					String body = max(b.body(), 5000, "blocks.body");
+					if (heading != null && body != null) {
+						out.add(new PostingSection(heading, kind, null, body, null, null));
+					}
+				}
+				case "list" -> {
+					List<String> items = b.items() == null ? List.of()
+							: b.items().stream().map(PostingService::strip).filter(Objects::nonNull).toList();
+					if (items.size() > MAX_ITEMS) {
+						throw invalid("blocks.items 는 " + MAX_ITEMS + "개까지입니다");
+					}
+					items.forEach(i -> max(i, 300, "blocks.items"));
+					if (heading != null && !items.isEmpty()) {
+						out.add(new PostingSection(heading, kind, items, null, null, null));
+					}
+				}
+				case "image" -> {
+					String url = max(b.imageUrl(), 500, "blocks.imageUrl");
+					String caption = max(b.caption(), 200, "blocks.caption");
+					if (heading != null && url != null) {
+						boolean kept = before.stream().anyMatch(s -> url.equals(s.imageUrl()));
+						if (!kept) {
+							checkUpload(url, userId);
+						}
+						out.add(new PostingSection(heading, kind, null, null, url, caption));
+					}
+				}
+				default -> throw invalid("blocks.kind 는 text · list · image 중 하나입니다");
+			}
+		}
+		return out;
+	}
+
+	private void checkUpload(String url, UUID userId) {
+		String prefix = storage.publicUrl("");
+		boolean ok = url.startsWith(prefix)
+				&& postings.ownsUpload(userId, "POSTING_IMAGE", url.substring(prefix.length()));
+		if (!ok) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 이미지만 쓸 수 있습니다");
+		}
+	}
+
+	private List<PostingSection> sections(String sectionsJson) {
+		return List.of(json.readValue(sectionsJson, PostingSection[].class));
+	}
+
+	private static JobPosting toJobPosting(PostingData p, boolean withViews) {
+		return new JobPosting(p.id.toString(),
+				new OrgBrief(p.orgId.toString(), p.orgName, p.orgLogoUrl, p.orgVerified),
+				p.title, Game.valueOf(p.game).label(), p.kind, p.position, p.requiredTier, p.employmentType,
+				p.level, Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt,
+				withViews ? p.views : null);
+	}
+
+	private static UUID uuid(String id) {
+		try {
+			return UUID.fromString(id);
+		}
+		catch (IllegalArgumentException e) {
+			throw ApiException.notFound();
+		}
+	}
+
+	private static String game(String v) {
+		return Game.parse(v).orElseThrow(() -> invalid("게임(game)을 확인해 주세요")).name();
+	}
+
+	private static String region(String v) {
+		return Region.parse(v).orElseThrow(() -> invalid("지역(region)을 확인해 주세요")).name();
+	}
+
+	private static String level(String v) {
+		if (!"PRO".equals(v) && !"AMATEUR".equals(v)) {
+			throw invalid("레벨(level)은 PRO · AMATEUR 중 하나입니다");
+		}
+		return v;
+	}
+
+	private static String kind(String v) {
+		if (!"PLAYER".equals(v) && !"STAFF".equals(v)) {
+			throw invalid("공고 종류(kind)는 PLAYER · STAFF 중 하나입니다");
+		}
+		return v;
+	}
+
+	/** 고르는 칸: 비었거나 "all" 이면 400 */
+	private static String choice(String v, String name) {
+		String t = strip(v);
+		if (t == null || "all".equals(t)) {
+			throw invalid(name + " 을 선택하세요");
+		}
+		return t;
+	}
+
+	private static String need(String v, int maxLength, String name) {
+		String t = max(v, maxLength, name);
+		if (t == null) {
+			throw invalid(name + " 을 입력해 주세요");
+		}
+		return t;
+	}
+
+	/** 앞뒤 공백 자르고 빈 값은 null. 길이 넘으면 400 */
+	private static String max(String v, int maxLength, String name) {
+		String t = strip(v);
+		if (t != null && t.length() > maxLength) {
+			throw invalid(name + " 는 " + maxLength + "자까지입니다");
+		}
+		return t;
+	}
+
+	private static String strip(String v) {
+		if (v == null) {
+			return null;
+		}
+		String t = v.strip();
+		return t.isEmpty() ? null : t;
+	}
+
+	private static boolean blank(String v) {
+		return v == null || v.isBlank();
+	}
+
+	private static ApiException invalid(String message) {
+		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
+	}
+
+	private static ApiException notOrg() {
+		return new ApiException(HttpStatus.FORBIDDEN, "NOT_ORG", "구단 계정만 공고를 올릴 수 있습니다");
+	}
+
+	private static ApiException deadlinePassed() {
+		return new ApiException(HttpStatus.BAD_REQUEST, "DEADLINE_PASSED", "마감일이 이미 지났습니다. 마감일을 바꿔 주세요");
+	}
+
+}
