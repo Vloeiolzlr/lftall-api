@@ -1,0 +1,149 @@
+package com.lftall.clan;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+/**
+ * 클랜 응답 · 요청 모양 — 프론트 src/lib/clans.ts 의 ClanProfile · ClanMember · ClanDivision · DiscordServerCheck,
+ * src/lib/clan-list.ts 의 ListClan · ListTeam, src/lib/api.ts 의 createClan body 와 필드 이름 · 선택 여부를 같게.
+ * 게임은 표시값("오버워치 2"), 서버는 코드(KR · ASIA · NA). 시각은 UTC ISO 8601 — BACKEND.md 10장
+ */
+public final class ClanDtos {
+
+	private ClanDtos() {
+	}
+
+	/** POST /api/clans 요청. divisions = 게임 팀 1개 이상 (팀장은 만든 사람) */
+	public record ClanForm(String name, String tag, List<DivisionForm> divisions, String intro,
+			String discordServerId) {
+	}
+
+	/** { game, server } — game 은 코드(OW2) · 표시값(오버워치 2) 둘 다 받음 */
+	public record DivisionForm(String game, String server) {
+	}
+
+	/** 등록 응답 { clanId } */
+	public record Created(String clanId) {
+	}
+
+	/**
+	 * DiscordServerCheck. 타입의 age("1년 2개월", 화면 문자열) 대신 createdAt(서버 생성 시각)을 내려 줌 —
+	 * BACKEND.md 10장 (2026-10-12 결정). 프론트가 붙일 때 createdAt 으로 기간을 계산
+	 */
+	public record DiscordServerCheck(
+			String serverId,
+			String name,
+			int members,
+			Instant createdAt,
+			boolean inviterIsAdmin,
+			boolean recentActivity,
+			boolean isNew) {
+
+		/** 통과 조건: 멤버 5명 이상 · 초대한 사람이 관리자 · 최근 7일 활동 (BACKEND.md 4장 클랜) */
+		public boolean passes() {
+			return members >= DiscordServerChecker.MIN_MEMBERS && inviterIsAdmin && recentActivity;
+		}
+	}
+
+	// ─────────── 클랜 찾기 ───────────
+
+	/** ListClan — GET /api/clans (인증 클랜만) */
+	public record ListClan(
+			String clanId,
+			String tag,
+			String name,
+			String intro,
+			int members,
+			int activeHours,           // 마지막 활동 후 지난 시간 (시간 단위)
+			List<ListTeam> teams) {
+	}
+
+	/** ListTeam — want 는 모집 안 하면 null (타입대로 키는 남김) */
+	public record ListTeam(
+			String game,
+			String server,
+			int rating,
+			int wins,
+			int losses,
+			List<String> want,
+			boolean placing,           // 배치 5경기 전
+			String league) {           // 배정 리그 · 아직 없으면 "배치 중"
+	}
+
+	// ─────────── 클랜 프로필 ───────────
+
+	/**
+	 * ClanProfile — GET /api/clans/{id}.
+	 * discordInvite 는 클랜원에게만, requests 는 클랜장 · 운영진에게만, myRequestPending 은 클랜원이 아닌 선수에게만 (나머지는 빠짐)
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClanProfile(
+			String clanId,
+			String tag,
+			String name,
+			String game,               // 대표 팀(처음 만든 팀)
+			String server,
+			boolean verified,
+			int foundedYear,
+			String intro,
+			String about,
+			int rating,
+			int division,              // 1 · 2부 — 클랜대전 전이라 2
+			Rank rank,
+			Record record,
+			String schedule,
+			String voice,
+			String leaderName,
+			String discordInvite,
+			Recruiting recruiting,
+			List<ClanMember> members,
+			List<ClanDivision> divisions,
+			List<Object> matches,      // 클랜대전 단계에서 채움 — 지금은 []
+			List<Object> requests,     // 가입 신청 단계에서 채움 — 지금은 클랜장 · 운영진에게 []
+			Boolean myRequestPending) {
+	}
+
+	public record Rank(int value, int of) {
+	}
+
+	public record Record(int w, int l) {
+	}
+
+	/** recruiting — postingId 는 열려 있는 클랜원 모집 글이 있을 때만 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record Recruiting(boolean open, List<String> positions, String minTier, String response,
+			String postingId) {
+	}
+
+	/** ClanMember — position · tier 는 대표 팀 기준, games 는 팀별 [포지션, 티어] */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClanMember(
+			String playerId,
+			String nickname,
+			String role,               // LEADER · STAFF · MEMBER
+			String position,
+			String tier,
+			int matches,
+			Instant joinedAt,
+			Map<String, List<String>> games) {
+	}
+
+	/** ClanDivision — 게임 팀. rank 는 클랜대전 단계에서 (지금은 null) */
+	public record ClanDivision(
+			String game,
+			String server,
+			String leadId,             // 팀장 playerId
+			int rating,
+			String league,
+			DivisionRecruit recruit,
+			Record record,
+			Rank rank) {
+	}
+
+	public record DivisionRecruit(boolean open, List<String> want, String minTier) {
+	}
+
+}
