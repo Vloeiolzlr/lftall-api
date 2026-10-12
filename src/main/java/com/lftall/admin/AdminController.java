@@ -1,0 +1,74 @@
+package com.lftall.admin;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.lftall.admin.AdminDtos.AdminMe;
+import com.lftall.admin.AdminDtos.MemoBody;
+import com.lftall.admin.AdminDtos.RejectBody;
+import com.lftall.admin.AdminDtos.VerifyRequest;
+import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.common.error.ApiException;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+
+/** API.md "관리자" — 내 정보 · 구단 인증 심사. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
+@RestController
+@RequestMapping("/api/admin")
+public class AdminController {
+
+	private final AdminService admins;
+	private final VerifyService verifications;
+
+	public AdminController(AdminService admins, VerifyService verifications) {
+		this.admins = admins;
+		this.verifications = verifications;
+	}
+
+	@GetMapping("/me")
+	public AdminMe me(@AuthenticationPrincipal AuthSession me) {
+		return admins.me(me);
+	}
+
+	@GetMapping("/verifications")
+	public List<VerifyRequest> verifications(@AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String status) {
+		return verifications.list(admins.current(me), status);
+	}
+
+	@PostMapping("/verifications/{id}/approve")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void approve(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
+		verifications.approve(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
+	}
+
+	@PostMapping("/verifications/{id}/reject")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void reject(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody RejectBody body, HttpServletRequest req) {
+		verifications.reject(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	private static UUID uuid(String id) {
+		try {
+			return UUID.fromString(id);
+		}
+		catch (IllegalArgumentException e) {
+			throw ApiException.notFound();
+		}
+	}
+
+}
