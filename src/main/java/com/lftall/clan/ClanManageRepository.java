@@ -85,17 +85,17 @@ public class ClanManageRepository {
 				Boolean.class, tag, clanId));
 	}
 
-	/** 관리 화면용 대기 신청 — 최신순 */
+	/** 관리 화면용 대기 신청 — 최신순. 모집 글로 들어온 신청(#23)은 팀이 없어 game 이 null */
 	public List<ManagePendingRow> pending(UUID clanId) {
 		return jdbc.query("""
-				SELECT r.id, p.id AS player_id, p.nickname::text AS nickname, r.position,
-				       r.payload ->> 'tier' AS tier, r.created_at, r.message, t.game,
+				SELECT r.id, p.id AS player_id, p.nickname::text AS nickname, coalesce(r.position, '') AS position,
+				       coalesce(r.payload ->> 'tier', '') AS tier, r.created_at, r.message, t.game,
 				       (SELECT coalesce(sum(tm.matches), 0) FROM clan_team_members tm
 				        WHERE tm.user_id = r.from_user_id) AS war_matches,
 				       (SELECT coalesce(i.handle, i.display_name) FROM user_identities i
 				        WHERE i.user_id = r.from_user_id AND i.provider = 'DISCORD') AS discord
 				FROM requests r
-				JOIN clan_teams t ON t.id = r.clan_team_id
+				LEFT JOIN clan_teams t ON t.id = r.clan_team_id
 				JOIN player_profiles p ON p.user_id = r.from_user_id
 				WHERE r.kind = 'JOIN' AND r.to_clan_id = ? AND r.status = 'PENDING' AND r.expires_at > now()
 				ORDER BY r.created_at DESC, r.id""",
@@ -166,7 +166,7 @@ public class ClanManageRepository {
 		jdbc.update("""
 				UPDATE requests SET status = 'CLOSED', decided_at = now(), from_unread = true
 				WHERE kind = 'JOIN' AND to_clan_id = ? AND status = 'PENDING'""", clanId);
-		jdbc.update("UPDATE clan_recruits SET status = 'CLOSED' WHERE clan_id = ? AND status = 'OPEN'", clanId);
+		jdbc.update("UPDATE clan_recruits SET status = 'CLOSED', closed_at = now() WHERE clan_id = ? AND status = 'OPEN'", clanId);
 		jdbc.update("UPDATE clan_teams SET recruit_open = false WHERE clan_id = ?", clanId);
 		jdbc.update("DELETE FROM clan_members WHERE clan_id = ?", clanId);
 		jdbc.update("UPDATE clans SET status = 'DISBANDED', disbanded_at = now() WHERE id = ?", clanId);
