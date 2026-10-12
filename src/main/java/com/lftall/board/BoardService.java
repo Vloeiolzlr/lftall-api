@@ -36,6 +36,7 @@ import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
 import com.lftall.war.WarRules;
 import com.lftall.war.WarRules.Rules;
+import com.lftall.war.WarService;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -50,7 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 신청: 디스코드 연결 필수 (409 DISCORD_NOT_LINKED), 메시지 500자, 글마다 대기 신청 하나 (409 BOARD_APPLY_PENDING).
  *   상대 구함은 같은 리그끼리만 (409 LEAGUE_MISMATCH), 승강전 조건이면 통과. 기한 48시간 또는 경기 시각
  * - promo: 보는 팀이 리그 1위이고 글쓴 팀이 바로 위 리그 최하위, 두 리그 10팀 이상 (프론트 타입 주석대로 한 방향)
- * 신청 수락(상대 구함 → 클랜대전 SCHEDULED)은 신청함 단계, 알림 발송은 알림 단계
+ * 신청 수락은 신청함(#31)에서 부름: 상대 구함 수락 → 리그 다시 검사 → 클랜대전 SCHEDULED + 글 마감. 알림 발송은 알림 단계
  */
 @Service
 public class BoardService {
@@ -58,12 +59,15 @@ public class BoardService {
 	private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Seoul");
 	private static final int FIELD_MAX = 30;
 	private static final int PROMO_MIN_TEAMS = 10;
+	private static final int WAR_MESSAGE_MAX = 300;
 
 	private final BoardRepository board;
+	private final WarService wars;
 	private final JsonMapper json;
 
-	public BoardService(BoardRepository board, JsonMapper json) {
+	public BoardService(BoardRepository board, WarService wars, JsonMapper json) {
 		this.board = board;
+		this.wars = wars;
 		this.json = json;
 	}
 
@@ -431,6 +435,34 @@ public class BoardService {
 		var req = board.pending(p.id(), me, teamId)
 			.orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "REQUEST_NOT_PENDING", "취소할 대기 신청이 없습니다"));
 		board.cancelRequest(req.id());
+	}
+
+	/**
+	 * 상대 구함 신청 수락 (신청함에서 부름, 신청은 이미 ACCEPTED 로 바꾼 뒤) — 글이 열려 있어야 하고 (409 BOARD_POST_CLOSED),
+	 * 지금 리그로 다시 검사 (같은 리그 아니고 승강전도 아니면 409 LEAGUE_MISMATCH → 트랜잭션이 되돌려져 신청은 대기 그대로).
+	 * 통과하면 클랜대전 SCHEDULED (a = 신청 팀) 를 만들고 글을 마감 (그 글의 다른 대기 신청은 CLOSED). 만든 경기 id
+	 */
+	@Transactional
+	public UUID acceptMatch(UUID postId, UUID fromTeamId, String message) {
+		board.lock(postId);
+		PostRow p = board.find(postId).orElseThrow(ApiException::notFound);
+		if (!"MATCH".equals(p.kind()) || !p.open(Instant.now())) {
+			throw new ApiException(HttpStatus.CONFLICT, "BOARD_POST_CLOSED", "마감된 글입니다");
+		}
+		TeamRow ours = board.team(fromTeamId).orElseThrow(ApiException::notFound);
+		TeamRow author = board.team(p.teamId()).orElseThrow(ApiException::notFound);
+		boolean promo = promo(ours, author, new HashMap<>());
+		String league = author.league() != null ? author.league() : p.league(); // 글쓴 팀이 배치 중이면 글의 리그
+		if (!promo && !boardLeague(ours).equals(league)) {
+			throw new ApiException(HttpStatus.CONFLICT, "LEAGUE_MISMATCH", "같은 리그 팀끼리만 대전할 수 있습니다");
+		}
+		String msg = message == null ? null : message.strip();
+		if (msg != null && msg.length() > WAR_MESSAGE_MAX) {
+			msg = msg.substring(0, WAR_MESSAGE_MAX);
+		}
+		UUID warId = wars.create(ours.id(), author.id(), p.startsAt(), p.format(), msg, promo, true, p.id());
+		board.close(p.id());
+		return warId;
 	}
 
 	// ─────────── 리그 · 승강전 ───────────
