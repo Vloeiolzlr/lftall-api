@@ -60,10 +60,19 @@
 - 공고: `POST /api/postings` (ORG 만, 201 `{ postingId }`) · `PATCH /api/postings/{id}` (`{ postingId }`) · `DELETE` · `PATCH …/close` · `…/reopen` (204, API.md 의 POST 줄은 틀림) — 올린 구단만, 아니면 403 `NOT_POSTING_OWNER` · 구단이 아니면 403 `NOT_ORG` — 2026-10-11 결정
 - 공고 요청 = 프론트 `PostingForm.tsx` 의 `PostingFormValues` 그대로 (`game` · `tier` · `career` · `always` · `discord` · `email` · `blocks`) · 스태프 공고는 `career` 가 `requiredTier` 자리에 · 인증 안 된 구단도 등록 가능(구단 인증 단계에서 다시)
 - 공고 연락처: V9 `postings.contact_discord` · `contact_email` (하나는 필수) → 상세의 `org.discord` · `org.email` · 비로그인이면 뺌
-- 공고 마감일: 날짜 + 올린 사람 `users.timezone` · 마감일 당일까지 모집, 다음 날 0시(그 시간대)가 `closes_at` · 지난 공고는 읽을 때 `CLOSED` (자동 마감 작업은 나중) · 지난 공고 다시 모집 · 지난 날짜로 등록은 400 `DEADLINE_PASSED`
+- 공고 마감일: 날짜 + 올린 사람 `users.timezone` · 마감일 당일까지 모집, 다음 날 0시(그 시간대)가 `closes_at` · 지난 공고는 읽을 때 `CLOSED` + 자동 마감 작업이 5분마다 DB 값도 `CLOSED` 로 · 지난 공고 다시 모집 · 지난 날짜로 등록은 400 `DEADLINE_PASSED`
 - 목록 카드 `description` = 첫 문단 블록 앞 200자 · 이미지 블록은 내가 `POSTING_IMAGE` 로 올린 url 만 (400 `INVALID_UPLOAD`)
 - 숨긴 공고 · 숨긴 구단의 공고는 목록에서 빠지고 올린 구단 말고 404 · 남이 상세를 열면 조회수 +1 · 내 공고(`/api/orgs/me/postings`)만 `views` 포함
 - `GET /api/players/{id}/matches`: 게임 · 레벨 · 지역이 같고 포지션(선수) · 직무(스태프)가 같은 모집 중 공고 20개까지, 마감 임박순
+- 지원: `POST /api/postings/{id}/applications` (PLAYER 만, 201 `{ applicationId, appliedAt }`) · `GET` · `DELETE …/applications/me` (지원 중이 아니면 404) — 2026-10-12 결정
+- 지원 에러 code: `NOT_PLAYER`(403) · `POSTING_CLOSED`(400) · `PROFILE_INCOMPLETE`(400) · `ALREADY_APPLIED`(409) · 없거나 숨긴 공고 404
+- `PROFILE_INCOMPLETE` = 선수 목록 노출 조건과 같음 (게임 · 지역 · 레벨 + 선수면 포지션 · 티어, 스태프면 직무) · 스태프 공고는 STAFF 역할도 필요 · 공고와 게임이 달라도 지원 가능
+- 지원 스냅샷(`applications.snapshot`): playerId · 닉네임 · 레벨 · 게임 · 포지션 · 티어 · 지역 (값은 코드, 응답은 표시값) · 스태프 공고면 포지션 = 스태프 직무, 티어 = 스태프 경력 · 메시지 1000자, 비워도 됨
+- 시각 `appliedAt` · `notices[].at` 은 UTC ISO (`2026-10-12T04:20:15Z`) — 타입 주석의 `YYYY-MM-DD` 는 7단계(프론트 연결)에서 고침 · `MyApplication` 은 타입대로 status 없음
+- 지원자 처리: `GET /api/org/postings/{id}/applications` (취소 제외, 최근 지원순, 연락처는 지금 값 · 영입 제안 꺼도 보임) · `PATCH …/{applicationId}` → `{ notified }` · `PUT …/memo` → 204 (300자, 비우면 지움) — 공고를 올린 구단만 (403 `NOT_POSTING_OWNER`), 마감된 공고도 됨, 그 공고의 지원이 아니면 404
+- 결과 알림: PASS · FAIL 이고 마지막으로 보낸 결과와 다를 때만 `application_notices` 에 기록 → `notified: { kind, at }`, 그 외 `notified: null` · **지금은 기록만**, 사이트 알림 · 디스코드 DM · 이메일 발송은 5단계(알림)에서
+- 예약 작업: `common.scheduling.SchedulingConfig` (`@EnableScheduling` + ShedLock 7, 잠금은 `shedlock` 표 · DB 시계) · 공고 자동 마감 `posting.PostingCloseJob` 5분마다 (`lftall.jobs.posting-close-interval`, 켜고 1분 뒤 시작)
+- 통합 테스트는 DB 를 같이 씀 → 목록 개수를 세는 테스트가 있으니, 공고를 만드는 테스트는 `@AfterEach` 로 지움
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -76,17 +85,17 @@
 - [x] 2단계-1: 인증 · 세션 · 권한 (#5 · PR #6)
 - [x] 2단계-2: 공용 파일 업로드 (#7 · PR #8)
 - [x] 2단계-3: 선수 프로필 (#9 · PR #10)
+- [x] 2단계-4: 공고 (#11 · PR #12)
 
 ## 진행 중
-- [ ] 2단계-4: 공고 (#11, 브랜치 `feat/11-posting`)
-  - [x] 조각 1: V9 (공고 연락처 · 조회수 트리거) · `posting/PostingDtos` · `FlywayMigrationTest` (V9)
-  - [x] 조각 2: `posting/PostingRepository` · `PostingService` (등록 · 수정 · 마감 · 목록 필터 · 상세 · matches)
-  - [x] 조각 3: `PostingController` · `PostingFlowTest` · `PlayerController` 주석
-  - [x] 조각 4: PROGRESS.md
+- [ ] 2단계-5: 지원 · 지원자 처리 · 공고 자동 마감 (#13, 브랜치 `feat/13-application`)
+  - [x] 조각 1: ShedLock 의존성 · `application/ApplicationDtos` · `ApplicationRepository`
+  - [x] 조각 2: `ApplicationService` · `ApplicationController` (지원 · 내 지원 · 취소 · 지원자 목록 · 상태 · 메모)
+  - [x] 조각 3: `common/scheduling/SchedulingConfig` · `posting/PostingCloseJob` · `PostingRepository.closeExpired`
+  - [x] 조각 4: `ApplicationFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-2. 지원 → 지원자 처리 (공고 자동 마감 `@Scheduled` 도 여기서)
 3. 구단 인증 · 구단 관리
 4. 클랜 → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
@@ -97,5 +106,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-11
-- 한 일: 2단계-4 공고 — 등록 · 수정 · 삭제 · 마감/다시 모집 · 목록 · 상세 · 내 공고 · matches (테스트 33개 통과)
+- 날짜: 2026-10-12
+- 한 일: 2단계-5 지원 — 지원 · 내 지원 · 취소 · 지원자 목록 · 상태(결과 알림 기록) · 메모 · 공고 자동 마감 작업 (테스트 35개 통과)
+- 남은 것: 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → `SchedulingConfig` 가 생겼으니 알림 단계에서 붙이기
