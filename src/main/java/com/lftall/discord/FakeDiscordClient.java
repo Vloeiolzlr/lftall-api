@@ -1,0 +1,121 @@
+package com.lftall.discord;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.ThreadLocalRandom;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.util.UriComponentsBuilder;
+
+/**
+ * 가짜 디스코드 — 봇 토큰 없이 개발 · 테스트용. DM 은 보낸 척 기록만 (로그 + sent()).
+ * - 승인 화면 없이 우리 콜백으로 바로 돌아감 (code = fake-…). 봇 초대는 ?serverId= 로 고른 서버
+ * - 서버 확인 (프론트 목업 MOCK_DISCORD 와 같은 세 가지): id 끝 …000 → 멤버 3명, …999 → 초대한 사람이 관리자 아님, 그 밖 → 통과
+ * - DM: 디스코드 id 끝이 …403 이면 "DM 막힘" (permanent), …500 이면 일시 실패
+ */
+public class FakeDiscordClient implements DiscordClient {
+
+	private static final Logger log = LoggerFactory.getLogger(FakeDiscordClient.class);
+
+	public record SentDm(String userId, String content) {
+	}
+
+	private final Deque<SentDm> sent = new ConcurrentLinkedDeque<>();
+	private final Deque<DiscordUser> nextUsers = new ConcurrentLinkedDeque<>();
+	private final Deque<String> joined = new ConcurrentLinkedDeque<>();
+
+	@Override
+	public String authorizeUrl(String scope, String redirectUri, String state, String fakeServerId) {
+		var b = UriComponentsBuilder.fromUriString(redirectUri)
+				.queryParam("code", "fake-" + ThreadLocalRandom.current().nextInt(1_000_000))
+				.queryParam("state", state);
+		if (fakeServerId != null) {
+			b.queryParam("guild_id", fakeServerId);
+		}
+		return b.encode().build().toUriString();
+	}
+
+	@Override
+	public Token exchange(String code, String redirectUri) {
+		if (code == null || !code.startsWith("fake-")) {
+			throw new DiscordException("가짜 디스코드: 잘못된 code", true, null);
+		}
+		return new Token("token-" + code, null);
+	}
+
+	@Override
+	public DiscordUser me(String accessToken) {
+		DiscordUser next = nextUsers.pollFirst();
+		if (next != null) {
+			return next;
+		}
+		String id = String.valueOf(100_000_000_000_000_000L + ThreadLocalRandom.current().nextLong(800_000_000_000_000_000L));
+		return new DiscordUser(id, "@fake_" + id.substring(id.length() - 4), "Fake " + id.substring(id.length() - 4));
+	}
+
+	@Override
+	public void addToGuild(String guildId, String userId, String accessToken) {
+		joined.add(guildId + "/" + userId);
+	}
+
+	@Override
+	public void sendDm(String userId, String content) {
+		if (userId.endsWith("403")) {
+			throw new DiscordException("가짜 디스코드: DM 막힘", true, null);
+		}
+		if (userId.endsWith("500")) {
+			throw new DiscordException("가짜 디스코드: 일시 실패", false, null);
+		}
+		log.info("[가짜 DM → {}]\n{}", userId, content);
+		sent.add(new SentDm(userId, content));
+	}
+
+	@Override
+	public Optional<GuildSnapshot> guild(String guildId, String inviterUserId) {
+		if (guildId == null || !guildId.matches("^\\d{17,20}$")) {
+			return Optional.empty();
+		}
+		try {
+			DiscordClient.createdAt(guildId);
+		}
+		catch (NumberFormatException e) { // 20자리인데 64비트를 넘는 값
+			return Optional.empty();
+		}
+		int members = guildId.endsWith("000") ? 3 : 38;
+		boolean admin = !guildId.endsWith("999");
+		return Optional.of(new GuildSnapshot("Discord " + guildId.substring(guildId.length() - 4), members, admin,
+				Instant.now()));
+	}
+
+	@Override
+	public String createInvite(String guildId) {
+		return "https://discord.gg/fake" + guildId.substring(Math.max(0, guildId.length() - 4));
+	}
+
+	// ─────────── 테스트용 ───────────
+
+	/** 보낸 척한 DM (오래된 순) */
+	public List<SentDm> sent() {
+		return new ArrayList<>(sent);
+	}
+
+	public List<SentDm> sentTo(String userId) {
+		return sent.stream().filter(s -> s.userId().equals(userId)).toList();
+	}
+
+	/** 다음 me() 가 돌려줄 계정 */
+	public void nextUser(DiscordUser user) {
+		nextUsers.add(user);
+	}
+
+	/** addToGuild 기록 ("서버id/회원id") */
+	public List<String> joined() {
+		return new ArrayList<>(joined);
+	}
+
+}
