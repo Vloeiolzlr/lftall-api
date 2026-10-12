@@ -24,6 +24,7 @@ import com.lftall.war.WarDtos.ClanWarMatch;
 import com.lftall.war.WarDtos.LineupForm;
 import com.lftall.war.WarDtos.ReportForm;
 import com.lftall.war.WarDtos.WarHistory;
+import com.lftall.war.WarDtos.WarReq;
 import com.lftall.war.WarDtos.WarTeam;
 import com.lftall.war.WarRepository.ActiveRow;
 import com.lftall.war.WarRepository.LineupRow;
@@ -42,6 +43,7 @@ import com.lftall.war.WarRules.Rules;
  * - 결과: 경기 시각이 지나야 (409 WAR_NOT_STARTED). 상대가 넣기 전엔 고칠 수 있음. 같으면 확정, 다르면 DISPUTE,
  *   한쪽만이면 처음 입력 + 48시간 뒤 그 결과로 확정 (WarJob)
  * - 확정: Elo K=32 (승강전 48), 배치 5경기가 끝나면 주전 평균 티어로 리그 배정, 승강전에서 아래 리그가 이기면 리그 맞바꿈
+ * 일정 변경 · 취소 · 노쇼(#27)는 WarRequestService
  */
 @Service
 public class WarService {
@@ -50,10 +52,12 @@ public class WarService {
 	private static final int MESSAGE_MAX = 300;
 
 	private final WarRepository wars;
+	private final WarRequestRepository requests;
 	private final FileStorage storage;
 
-	public WarService(WarRepository wars, FileStorage storage) {
+	public WarService(WarRepository wars, WarRequestRepository requests, FileStorage storage) {
 		this.wars = wars;
+		this.requests = requests;
 		this.storage = storage;
 	}
 
@@ -110,9 +114,13 @@ public class WarService {
 			default -> w.state(); // DISPUTE
 		};
 		List<LineupRow> lineup = wars.lineup(w.id(), t.id());
+		WarReq req = requests.pending(w.id())
+			.map(r -> new WarReq(r.type(), r.byTeam().equals(t.id()) ? "MINE" : "THEIRS", r.proposedAt(), r.note()))
+			.orElse(null);
+		Boolean noShow = "DISPUTE".equals(w.state()) && requests.noShow(w.id()).isPresent() ? true : null;
 		return new ClanWarMatch(w.id().toString(), state, kind(w.kind()), w.promo() ? true : null, a.oppTag(),
 				a.oppName(), a.oppRating(), w.startsAt(), w.format(), w.message(), ours, theirs,
-				lineup.isEmpty() ? null : ordered(WarRules.of(t.game()), lineup));
+				lineup.isEmpty() ? null : ordered(WarRules.of(t.game()), lineup), req, noShow);
 	}
 
 	// ─────────── 만들기 (서비스 안쪽) ───────────
@@ -256,7 +264,7 @@ public class WarService {
 		List<String> shots = screenshots(viewer, form.screenshots());
 		wars.report(w.id(), s.sideA(), score);
 		if (!shots.isEmpty()) {
-			wars.insertEvidence(w.id(), s.team().id(), shots);
+			wars.insertEvidence(w.id(), s.team().id(), "REPORT", null, shots);
 		}
 		String theirs = s.sideA() ? w.bReport() : w.aReport();
 		if (theirs == null) {
@@ -282,8 +290,15 @@ public class WarService {
 		return true;
 	}
 
-	/** 확정 — scoreA 는 a 기준. 레이팅 · 승패 · 배치 · 승강전 · 선수 경기 수 */
 	private void finish(WarRow w, String scoreA) {
+		finish(w, scoreA, true);
+	}
+
+	/**
+	 * 확정 — scoreA 는 a 기준. 레이팅 · 승패 · 배치 · 승강전, countPlayers 면 출전 선수 경기 수 +1
+	 * (노쇼 몰수승은 경기를 안 했으니 false)
+	 */
+	void finish(WarRow w, String scoreA, boolean countPlayers) {
 		wars.lockTeams(w.teamA(), w.teamB());
 		TeamRow a = wars.team(w.teamA()).orElseThrow();
 		TeamRow b = wars.team(w.teamB()).orElseThrow();
@@ -291,7 +306,9 @@ public class WarService {
 		int aDelta = WarRules.delta(a.rating(), b.rating(), aWon, w.promo());
 		int bDelta = WarRules.delta(b.rating(), a.rating(), !aWon, w.promo());
 		wars.confirm(w.id(), scoreA, aWon ? a.id() : b.id(), aDelta, bDelta);
-		wars.countMatches(w.id());
+		if (countPlayers) {
+			wars.countMatches(w.id());
+		}
 		int aPlayed = wars.applyResult(a.id(), aDelta, aWon);
 		int bPlayed = wars.applyResult(b.id(), bDelta, !aWon);
 		place(a, aPlayed, w.id());
@@ -323,11 +340,15 @@ public class WarService {
 	// ─────────── 안쪽 ───────────
 
 	/** 보는 사람 쪽 팀 */
-	private record Side(WarRow war, TeamRow team, boolean sideA) {
+	record Side(WarRow war, TeamRow team, boolean sideA) {
+
+		UUID otherTeam() {
+			return sideA ? war.teamB() : war.teamA();
+		}
 	}
 
 	/** 대전을 잠그고 보는 사람이 다룰 수 있는 쪽을 찾음. 클랜원이지만 권한 없으면 403, 남이면 404 */
-	private Side side(String warId, AuthSession viewer) {
+	Side side(String warId, AuthSession viewer) {
 		if (viewer == null) {
 			throw ApiException.unauthorized();
 		}
@@ -343,8 +364,8 @@ public class WarService {
 		throw ApiException.notFound();
 	}
 
-	/** 결과 스크린샷: 내가 WAR_SHOT 으로 올린 공개 파일만 5장까지 */
-	private List<String> screenshots(AuthSession viewer, List<String> urls) {
+	/** 결과 · 노쇼 · 소명 스크린샷: 내가 WAR_SHOT 으로 올린 공개 파일만 5장까지 */
+	List<String> screenshots(AuthSession viewer, List<String> urls) {
 		if (urls == null || urls.isEmpty()) {
 			return List.of();
 		}
