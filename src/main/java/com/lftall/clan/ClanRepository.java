@@ -16,6 +16,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * clans · clan_teams · clan_members · clan_team_members · clan_reviews 표 읽기 · 쓰기 (SQL 직접).
+ * 가입 신청(requests 표)은 JoinRequestRepository.
  * 값은 DB 모양 그대로(게임 OW2 · 서버 KR) — 화면 표시값으로 바꾸는 건 ClanService.
  */
 @Repository
@@ -26,10 +27,10 @@ public class ClanRepository {
 			String status, String recruitResponse, Instant activeAt, Instant createdAt) {
 	}
 
-	/** 게임 팀. leadPlayerId = 팀장의 선수 프로필 id */
+	/** 게임 팀. leadPlayerId = 팀장의 선수 프로필 id, status = PENDING · ACTIVE */
 	record TeamRow(UUID id, UUID clanId, String game, String server, UUID leadPlayerId, int rating, String league,
 			int placementPlayed, int wins, int losses, boolean recruitOpen, List<String> recruitWant,
-			String recruitMinTier) {
+			String recruitMinTier, String status) {
 	}
 
 	record MemberRow(UUID userId, UUID playerId, String nickname, String role, Instant joinedAt) {
@@ -174,11 +175,12 @@ public class ClanRepository {
 				userId).stream().findFirst();
 	}
 
-	/** 클랜 프로필로 보낸 내 가입 신청이 대기 중인지 */
+	/** 클랜 프로필로 보낸 내 가입 신청이 대기 중인지 (48시간 기한 안) */
 	public boolean joinPending(UUID clanId, UUID userId) {
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT 1 FROM requests
-				               WHERE kind = 'JOIN' AND to_clan_id = ? AND from_user_id = ? AND status = 'PENDING')""",
+				               WHERE kind = 'JOIN' AND to_clan_id = ? AND from_user_id = ? AND status = 'PENDING'
+				                 AND expires_at > now())""",
 				Boolean.class, clanId, userId));
 	}
 
@@ -190,7 +192,7 @@ public class ClanRepository {
 				ORDER BY posted_at DESC LIMIT 1""", UUID.class, clanId).stream().findFirst();
 	}
 
-	// ─────────── 쓰기 (등록) ───────────
+	// ─────────── 쓰기 (등록 · 가입) ───────────
 
 	/** 클랜 1줄 (PENDING). 태그 · 디스코드 중복은 uq_clans_tag · uq_clans_discord 에 걸림 (DuplicateKeyException) */
 	public UUID insertClan(String tag, String name, String intro, String discordServerId, UUID leaderUserId) {
@@ -202,6 +204,13 @@ public class ClanRepository {
 
 	public void insertMember(UUID clanId, UUID userId, String role) {
 		jdbc.update("INSERT INTO clan_members (clan_id, user_id, role) VALUES (?, ?, ?)", clanId, userId, role);
+	}
+
+	/** 클랜원 1줄 (가입 승인) — 이미 클랜원이면(다른 팀) 그대로 둠 */
+	public void addMember(UUID clanId, UUID userId) {
+		jdbc.update("""
+				INSERT INTO clan_members (clan_id, user_id, role) VALUES (?, ?, 'MEMBER')
+				ON CONFLICT (clan_id, user_id) DO NOTHING""", clanId, userId);
 	}
 
 	/** 게임 팀 1줄 (PENDING — 승인되면 ACTIVE) */
@@ -240,7 +249,7 @@ public class ClanRepository {
 				rs.getString("server"), rs.getObject("lead_player_id", UUID.class), rs.getInt("rating"),
 				rs.getString("league"), rs.getInt("placement_played"), rs.getInt("wins"), rs.getInt("losses"),
 				rs.getBoolean("recruit_open"), Arrays.asList((String[]) rs.getArray("recruit_want").getArray()),
-				rs.getString("recruit_min_tier"));
+				rs.getString("recruit_min_tier"), rs.getString("status"));
 	}
 
 	private static Instant instant(ResultSet rs, String column) throws SQLException {
