@@ -26,6 +26,7 @@ import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.Notifier;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -36,8 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
  * - 프로필이 선수 목록에 나올 만큼 채워져 있어야 함 (아니면 PROFILE_INCOMPLETE). 공고와 게임이 달라도 지원 가능
  * - 취소하면 구단 목록에서 빠지고, 같은 공고에 다시 지원할 수 있음
  * - 지원자 목록 · 상태 · 메모는 공고를 올린 구단만. 마감된 공고도 가능
- * - 결과 알림은 결과마다 한 번: 지금은 application_notices 기록 + 응답 notified 까지만.
- *   실제 사이트 알림 · 디스코드 DM · 이메일은 알림 단계에서 붙임
+ * - 결과 알림은 결과마다 한 번: application_notices 기록 + 응답 notified + 선수에게 사이트 알림 (#33).
+ *   새 지원자는 구단에게 사이트 알림 (#33). 디스코드 DM · 이메일은 5-2 단계
  */
 @Service
 public class ApplicationService {
@@ -53,10 +54,12 @@ public class ApplicationService {
 
 	private final ApplicationRepository applications;
 	private final JsonMapper json;
+	private final Notifier notifier;
 
-	public ApplicationService(ApplicationRepository applications, JsonMapper json) {
+	public ApplicationService(ApplicationRepository applications, JsonMapper json, Notifier notifier) {
 		this.applications = applications;
 		this.json = json;
+		this.notifier = notifier;
 	}
 
 	/** POST /api/postings/{id}/applications */
@@ -79,6 +82,7 @@ public class ApplicationService {
 		}
 		try {
 			AppRow row = applications.insert(posting.id(), viewer.userId(), text, json.writeValueAsString(snapshot));
+			notifier.applicationReceived(row.id(), viewer.userId());
 			return new Applied(row.id().toString(), row.appliedAt());
 		}
 		catch (DuplicateKeyException e) { // 동시에 두 번 누른 경우
@@ -132,8 +136,9 @@ public class ApplicationService {
 		if (status.equals(last)) {
 			return new Notified(null); // 같은 결과는 다시 안 보냄
 		}
-		// 처음이면 결과 알림, 뒤집혔으면(last != null) "결과 변경" 알림 — 문구 · 발송은 알림 단계에서
+		// 처음이면 결과 알림, 뒤집혔으면(last != null) "결과 변경" 알림
 		NoticeRow sent = applications.addNotice(app.id(), status);
+		notifier.applicationResult(app.id(), status, last != null, viewer.userId());
 		return new Notified(new Notice(sent.kind(), sent.sentAt()));
 	}
 

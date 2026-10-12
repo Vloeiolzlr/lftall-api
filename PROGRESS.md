@@ -157,6 +157,14 @@
 - 상태: 거절은 신청한 쪽에 `CLOSED` · 기한이 지난 대기 신청은 양쪽 다 `CLOSED` · 디스코드: 받은 신청 = 대기 · 수락 동안 신청자 것, 보낸 신청 = 수락된 뒤 수락한 사람 것
 - 안 읽음: 목록을 열면 읽음 처리 (응답엔 열기 전 상태) · 결과가 나면 신청한 쪽 다시 안 읽음 · 배지 `{ pending }` = 답하지 않은 받은 신청 수
 - 응답 모양 바뀜 (프론트는 7단계): `at` = 신청 시각 (UTC ISO) · `whoMeta` · `targetMeta` · `facts` · `note` 대신 `detail { game, server, startsAt, format, position, tier, minTier, league, promo, rosterSize, interestGames }` (있는 것만) · `war` 없음 · `href` = `/clans/{clanId}` · `/players/{profileId}` · `target` = 글 제목 (팀 가입이면 클랜 이름, 모집 글 가입이면 모집 글 제목)
+- 사이트 알림: `GET /api/notifications?cursor=` · `POST /api/notifications/{id}/read` · `POST /api/notifications/read-all` · 알림 스위치 `GET /api/me/settings` · `PATCH /api/me/settings/alerts` — `com.lftall.notification` (`NotificationDtos` · `NotificationRepository` · `NotificationService` · `NotificationController` · `Notifier` · `NotifierRepository` · `PartitionJob`), DB 변경 없음 — 2026-10-12 결정 (#33)
+- 문구: 서버가 알림을 만들 때 한국어 제목 · 본문 · 버튼 문구를 만들어 저장 (5-2 DM 도 같은 문구) · 경기 시각은 받는 사람 시간대 + 약자 (`10.11(토) 20:00 KST`, 약자 없는 곳은 `UTC+08:00`) · 일이 생긴 트랜잭션 안에서 쌓음 · 일을 한 사람 본인에게는 안 보냄 · `dm` 은 5-2 전까지 늘 false
+- 알림을 남기는 일: 받은 신청(대전 · 용병 · 용병 제안 · 가입) → 글쓴이 / 클랜장 · 운영진 (+ 상대 구함 · 용병 구함 글 팀장) · 수락 → 신청자 · 마감(거절 · 글 마감 · 48시간 만료 · 경기 시각 지남 · 모집 글 삭제 · 클랜 해체 · 다른 클랜 가입) → 신청자 · 게시판 글 수정 → 대기 중 신청자 · 클랜대전 확정 · 상대가 결과 먼저 입력(처음 한 번) · 결과 확정(양쪽 일치 · 48시간 자동 · 노쇼 몰수) · 분쟁 · 일정 변경 / 취소 요청과 답 · 노쇼 신고 → 그 팀 클랜장 · 운영진 · 팀장 · 새 지원자 → 구단 · 합격 / 마감 / 결과 변경 → 선수 · 공지 · 신고 결과 · 분쟁 판정은 관리자 단계
+- `href`: 신청 = `/inbox?id={requestId}` · 클랜대전 = `/clans/war` · 새 지원자 = `/me/org/postings/{id}/applicants` · 지원 결과 = `/postings/{id}`
+- 목록: 최신순 50개, `cursor` = 마지막으로 받은 알림 id (남의 것 · 이상한 값 400 `VALIDATION_FAILED`), 90일 지난 건 안 보임 · 안 읽은 수 API 없음 (프론트가 셈) · 읽음: 남의 · 없는 알림 404, 이미 읽은 건 204
+- 스위치: 줄이 없으면 프론트 목업 기본값 (선수: 신청 · 결과 · 지원 이메일+DM, 대전 DM만, 공지 · 신고 이메일만 / 구단: 공고 이메일+DM, 공지 · 신고 이메일만) · 구단이 APPLY · RESULT · WAR 를 바꾸면 400 · 관리자는 404
+- 설정 응답: `loginMethod` 에 이메일 가입자용 `"EMAIL"` 추가 (프론트 타입은 7단계) · `roleLabel` = `"선수"` / `"구단 ({구단 이름} 관리자)"` · `discord.connectedAt` = 그 회원 시간대 날짜
+- 파티션 예약 작업: 매일 03:00 UTC (`lftall.jobs.partition-cron`, ShedLock `partitions`) — 알림 · 처리 기록 파티션 3달 앞까지 만들기 + 90일 지난 알림 파티션 지우기
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -179,17 +187,23 @@
 - [x] 4단계-5: 클랜대전 기본 (#25 · PR #26)
 - [x] 4단계-6: 클랜대전 일정 변경 · 취소 · 노쇼 (#27 · PR #28)
 - [x] 4단계-7: 대전 게시판 (#29 · PR #30)
+- [x] 4단계-8: 신청함 (#31 · PR #32)
 
 ## 진행 중
-- [ ] 4단계-8: 신청함 (#31, 브랜치 `feat/31-inbox`)
-  - [x] 조각 1: V12 · `FlywayMigrationTest` · `InboxDtos`
-  - [x] 조각 2: `InboxRepository` · `BoardService` (상대 구함 수락)
-  - [x] 조각 3: `InboxService` · `InboxController`
-  - [x] 조각 4: `InboxFlowTest` · PROGRESS.md
+- [ ] 5단계-1: 사이트 알림 (#33, 브랜치 `feat/33-notification`)
+  - [x] 조각 1: `NotificationDtos` · `NotificationRepository` · `NotificationService`
+  - [x] 조각 2: `NotificationController` · `PartitionJob`
+  - [x] 조각 3: `NotifierRepository` · `Notifier`
+  - [x] 조각 4: `BoardRepository` · `BoardJob`
+  - [x] 조각 5: `BoardService` · `InboxService`
+  - [x] 조각 6: `JoinRequestRepository` · `JoinRequestExpireJob` · `ClanJoinService`
+  - [x] 조각 7: `RecruitRepository` · `RecruitService` · `ApplicationService`
+  - [x] 조각 8: `ClanManageRepository` · `ClanManageService` · `WarService`
+  - [x] 조각 9: `WarRequestService` · `NotificationFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
+5-2. 알림 발송 (진짜 디스코드 봇 DM · 이메일, 스위치 따름)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
@@ -198,5 +212,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 4-8 신청함 — 받은 · 보낸 신청 목록 · 배지 개수 · 수락 · 거절 · 취소, 상대 구함 수락 → 클랜대전 SCHEDULED, 디스코드 공개 (테스트 53개 통과)
-- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`)은 7단계(프론트 연결)에서 · 신청 · 수락 · 노쇼 소명 요청 · 게시판 수정 알림은 알림 단계에서 · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 5-1 사이트 알림 — 신청 · 클랜대전 · 지원에서 알림 쌓기, 알림 목록 · 읽음 · 모두 읽음, 알림 스위치 조회 · 저장, 파티션 예약 작업 (테스트 55개 통과)
+- 남은 것: 5-2 진짜 디스코드 봇 (DM 발송 · 클랜 서버 확인을 `DiscordServerChecker` 로 바꿔 끼우기) · 이메일 발송 · 디스코드 연결 `POST /api/me/discord` · `DELETE /api/me/discord` · 공지 · 신고 결과 · 분쟁 판정 알림은 관리자 단계 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 설정 `loginMethod: "EMAIL"` 은 7단계(프론트 연결)에서 · 용병을 클랜대전 출전 명단에 넣기는 나중

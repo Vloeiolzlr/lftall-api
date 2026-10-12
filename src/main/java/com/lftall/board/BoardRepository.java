@@ -111,20 +111,26 @@ public class BoardRepository {
 				rosterJson, minTier, mercTierJson, id);
 	}
 
-	/** 마감 + 받은 대기 신청 CLOSED */
-	public void close(UUID id) {
+	/** 마감 + 받은 대기 신청 CLOSED. 마감된 신청 id (알림용) */
+	public List<UUID> close(UUID id) {
 		jdbc.update("UPDATE board_posts SET status = 'CLOSED', closed_at = now() WHERE id = ?", id);
-		jdbc.update("""
+		return jdbc.queryForList("""
 				UPDATE requests SET status = 'CLOSED', decided_at = now(), from_unread = true
-				WHERE board_post_id = ? AND status = 'PENDING'""", id);
+				WHERE board_post_id = ? AND status = 'PENDING'
+				RETURNING id""", UUID.class, id);
 	}
 
-	/** 경기 시각이 지난 열린 글 → CLOSED (받은 대기 신청도). 내린 글 수 */
-	public int closePast() {
-		jdbc.update("""
+	/** 경기 시각이 지난 열린 글의 대기 신청 → CLOSED. 마감된 신청 id (closePastPosts 보다 먼저) */
+	public List<UUID> closePastRequests() {
+		return jdbc.queryForList("""
 				UPDATE requests r SET status = 'CLOSED', decided_at = now(), from_unread = true
 				FROM board_posts b
-				WHERE r.board_post_id = b.id AND r.status = 'PENDING' AND b.status = 'OPEN' AND b.starts_at <= now()""");
+				WHERE r.board_post_id = b.id AND r.status = 'PENDING' AND b.status = 'OPEN' AND b.starts_at <= now()
+				RETURNING r.id""", UUID.class);
+	}
+
+	/** 경기 시각이 지난 열린 글 → CLOSED. 내린 글 수 */
+	public int closePastPosts() {
 		return jdbc.update("""
 				UPDATE board_posts SET status = 'CLOSED', closed_at = now()
 				WHERE status = 'OPEN' AND starts_at <= now()""");
@@ -181,11 +187,12 @@ public class BoardRepository {
 				WHERE id = ? AND status = 'PENDING'""", id);
 	}
 
-	/** 기한(48시간 · 경기 시각)이 지난 게시판 대기 신청 → CLOSED */
-	public int closeExpiredRequests() {
-		return jdbc.update("""
+	/** 기한(48시간 · 경기 시각)이 지난 게시판 대기 신청 → CLOSED. 마감된 신청 id */
+	public List<UUID> closeExpiredRequests() {
+		return jdbc.queryForList("""
 				UPDATE requests SET status = 'CLOSED', decided_at = now(), from_unread = true
-				WHERE kind IN ('MATCH', 'MERC', 'OFFER') AND status = 'PENDING' AND expires_at <= now()""");
+				WHERE kind IN ('MATCH', 'MERC', 'OFFER') AND status = 'PENDING' AND expires_at <= now()
+				RETURNING id""", UUID.class);
 	}
 
 	// ─────────── 팀 · 클랜 ───────────

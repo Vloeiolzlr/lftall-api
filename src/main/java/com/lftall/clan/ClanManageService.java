@@ -25,6 +25,7 @@ import com.lftall.clan.ClanRepository.ClanRow;
 import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.Notifier;
 
 /**
  * 클랜 관리 (2026-10-12 결정, #21)
@@ -35,7 +36,7 @@ import com.lftall.common.error.ApiException;
  * - 역할 바꾸기 · 클랜장 넘기기는 클랜장만. 대상은 이 클랜 클랜원, 다른 클랜의 클랜장 · 운영진이면 409 ALREADY_CLAN_STAFF
  * - 내보내기: 클랜장은 운영진 · 클랜원, 운영진은 클랜원만. 팀장이던 팀은 클랜장에게. 바로 다시 신청 가능
  * - 해체: 클랜장만, 심사 중 · 인증 클랜. DISBANDED 로 남기고 클랜원 · 명단은 지움, 대기 신청 · 열린 모집 글 마감
- * - 디스코드 역할 회수 · 알림은 로그만 (발송은 5단계)
+ * - 해체로 마감된 가입 신청은 신청자에게 마감 알림 (#33). 디스코드 역할 회수는 로그만 (5-2 단계)
  */
 @Service
 public class ClanManageService {
@@ -45,10 +46,13 @@ public class ClanManageService {
 	private final ClanRepository clans;
 	private final ClanManageRepository manage;
 	private final ClanService profiles;
+	private final Notifier notifier;
 
-	public ClanManageService(ClanRepository clans, ClanManageRepository manage, ClanService profiles) {
+	public ClanManageService(ClanRepository clans, ClanManageRepository manage, ClanService profiles,
+			Notifier notifier) {
 		this.clans = clans;
 		this.manage = manage;
+		this.notifier = notifier;
 		this.profiles = profiles;
 	}
 
@@ -200,8 +204,8 @@ public class ClanManageService {
 			throw ApiException.notFound(); // 남의 심사 중 클랜은 있는지도 숨김 (프로필과 같음)
 		}
 		requireLeader(clan.id(), viewer);
-		manage.disband(clan.id());
-		log.info("clan {} disbanded — 디스코드 역할 회수 · 알림은 5단계", clan.id());
+		notifier.requestsClosed(manage.disband(clan.id()), viewer.userId());
+		log.info("clan {} disbanded — 디스코드 역할 회수는 5-2 단계", clan.id());
 	}
 
 	// ─────────── 안쪽 ───────────

@@ -18,6 +18,7 @@ import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.clan.JoinRequestRepository.JoinRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.Notifier;
 
 /**
  * 클랜 가입 신청 · 취소 · 승인 · 거절 (2026-10-12 결정, #19)
@@ -30,7 +31,7 @@ import com.lftall.common.error.ApiException;
  * - 모집 글로 들어온 신청(#23)도 같은 승인 · 거절 API. 승인하면 clan_members(MEMBER) + 관심 게임 팀 명단
  *   (포지션 · 티어는 프로필 대표 게임과 같을 때만, 아니면 빈 값). 그 게임으로 다른 클랜에 있으면 409 ALREADY_IN_CLAN_GAME,
  *   이 클랜 그 팀에 이미 있으면 건너뜀. 관심 게임이 없으면 클랜원만
- * - 알림 · 디스코드 DM 은 requests 의 안 읽음 표시까지만 (발송은 5단계)
+ * - 사이트 알림 (#33): 신청 → 클랜장 · 운영진, 승인 → 신청자, 거절 · 다른 곳 대기 신청 마감 → 신청자 (DM 은 5-2)
  */
 @Service
 public class ClanJoinService {
@@ -40,10 +41,12 @@ public class ClanJoinService {
 
 	private final ClanRepository clans;
 	private final JoinRequestRepository joins;
+	private final Notifier notifier;
 
-	public ClanJoinService(ClanRepository clans, JoinRequestRepository joins) {
+	public ClanJoinService(ClanRepository clans, JoinRequestRepository joins, Notifier notifier) {
 		this.clans = clans;
 		this.joins = joins;
+		this.notifier = notifier;
 	}
 
 	/** POST /api/clans/{id}/join-requests */
@@ -79,7 +82,7 @@ public class ClanJoinService {
 			throw new ApiException(HttpStatus.CONFLICT, "TEAM_NOT_RECRUITING", "이 팀은 지금 클랜원을 모집하지 않습니다");
 		}
 		try {
-			joins.insert(clan.id(), team.id(), game, me, position, tier, message);
+			notifier.requestReceived(joins.insert(clan.id(), team.id(), game, me, position, tier, message), me);
 		}
 		catch (DuplicateKeyException e) {
 			throw new ApiException(HttpStatus.CONFLICT, "JOIN_REQUEST_PENDING", "이 팀에 대기 중인 가입 신청이 있습니다");
@@ -107,12 +110,15 @@ public class ClanJoinService {
 		if (!r.pending()) {
 			throw new ApiException(HttpStatus.CONFLICT, "REQUEST_NOT_PENDING", "이미 처리했거나 마감된 신청입니다");
 		}
+		UUID me = viewer.userId();
 		if (!approve) {
 			joins.decide(r.id(), "DECLINED");
+			notifier.requestsClosed(List.of(r.id()), me);
 			return;
 		}
 		if (r.teamId() == null) {
 			approveRecruitJoin(clan, r);
+			notifier.requestAccepted(r.id(), me);
 			return;
 		}
 		if (clans.inClanGame(r.fromUserId(), r.game())) {
@@ -121,7 +127,8 @@ public class ClanJoinService {
 		clans.addMember(clan.id(), r.fromUserId());
 		clans.insertTeamMember(r.teamId(), clan.id(), r.game(), r.fromUserId(), r.position(), r.tier());
 		joins.decide(r.id(), "ACCEPTED");
-		joins.closeOthersForGame(r.fromUserId(), r.game(), r.id());
+		notifier.requestAccepted(r.id(), me);
+		notifier.requestsClosed(joins.closeOthersForGame(r.fromUserId(), r.game(), r.id()), me);
 	}
 
 	/** 모집 글 신청 승인 — 클랜원 + 관심 게임 팀 명단 */
@@ -150,7 +157,7 @@ public class ClanJoinService {
 		}
 		joins.decide(r.id(), "ACCEPTED");
 		for (TeamRow team : add) {
-			joins.closeOthersForGame(user, team.game(), r.id());
+			notifier.requestsClosed(joins.closeOthersForGame(user, team.game(), r.id()), null);
 		}
 	}
 
