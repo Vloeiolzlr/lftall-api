@@ -17,6 +17,7 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.clan.ClanDtos.Record;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.Notifier;
 import com.lftall.upload.FileStorage;
 import com.lftall.war.WarDtos.ClanBrief;
 import com.lftall.war.WarDtos.ClanWarData;
@@ -44,6 +45,7 @@ import com.lftall.war.WarRules.Rules;
  *   한쪽만이면 처음 입력 + 48시간 뒤 그 결과로 확정 (WarJob)
  * - 확정: Elo K=32 (승강전 48), 배치 5경기가 끝나면 주전 평균 티어로 리그 배정, 승강전에서 아래 리그가 이기면 리그 맞바꿈
  * 일정 변경 · 취소 · 노쇼(#27)는 WarRequestService
+ * 알림 (#33): 상대가 결과를 먼저 넣음 → 우리 팀, 확정 · 분쟁 → 양쪽 (확정 알림은 게시판 수락에서)
  */
 @Service
 public class WarService {
@@ -54,11 +56,13 @@ public class WarService {
 	private final WarRepository wars;
 	private final WarRequestRepository requests;
 	private final FileStorage storage;
+	private final Notifier notifier;
 
-	public WarService(WarRepository wars, WarRequestRepository requests, FileStorage storage) {
+	public WarService(WarRepository wars, WarRequestRepository requests, FileStorage storage, Notifier notifier) {
 		this.wars = wars;
 		this.requests = requests;
 		this.storage = storage;
+		this.notifier = notifier;
 	}
 
 	// ─────────── 화면 ───────────
@@ -267,14 +271,20 @@ public class WarService {
 			wars.insertEvidence(w.id(), s.team().id(), "REPORT", null, shots);
 		}
 		String theirs = s.sideA() ? w.bReport() : w.aReport();
+		String mine = s.sideA() ? w.aReport() : w.bReport();
 		if (theirs == null) {
+			if (mine == null) { // 처음 넣을 때만 상대에게 알림 (고칠 때는 안 보냄)
+				notifier.warReported(w.id(), s.team().id(), viewer.userId());
+			}
 			return; // 상대 입력 대기 (48시간 뒤 자동 확정)
 		}
 		if (WarRules.flip(theirs).equals(score)) {
 			finish(w, s.sideA() ? score : WarRules.flip(score));
+			notifier.warConfirmed(w.id(), viewer.userId(), false);
 		}
 		else {
 			wars.dispute(w.id());
+			notifier.warDisputed(w.id(), viewer.userId());
 		}
 	}
 
@@ -287,6 +297,7 @@ public class WarService {
 			return false;
 		}
 		finish(w, w.aReport() != null ? w.aReport() : WarRules.flip(w.bReport()));
+		notifier.warConfirmed(w.id(), null, false);
 		return true;
 	}
 

@@ -162,14 +162,16 @@ public class ClanManageRepository {
 	 * 해체 — 클랜 · 팀 줄은 기록으로 남기고 DISBANDED. 대기 가입 신청 · 열린 모집 글은 마감,
 	 * 클랜원 · 팀 명단은 지워서 다른 클랜에 바로 들어갈 수 있게. 태그 · 디스코드 서버는 부분 인덱스라 다시 쓸 수 있음
 	 */
-	public void disband(UUID clanId) {
-		jdbc.update("""
+	public List<UUID> disband(UUID clanId) {
+		List<UUID> closed = jdbc.queryForList("""
 				UPDATE requests SET status = 'CLOSED', decided_at = now(), from_unread = true
-				WHERE kind = 'JOIN' AND to_clan_id = ? AND status = 'PENDING'""", clanId);
+				WHERE kind = 'JOIN' AND to_clan_id = ? AND status = 'PENDING'
+				RETURNING id""", UUID.class, clanId);
 		jdbc.update("UPDATE clan_recruits SET status = 'CLOSED', closed_at = now() WHERE clan_id = ? AND status = 'OPEN'", clanId);
 		jdbc.update("UPDATE clan_teams SET recruit_open = false WHERE clan_id = ?", clanId);
 		jdbc.update("DELETE FROM clan_members WHERE clan_id = ?", clanId);
 		jdbc.update("UPDATE clans SET status = 'DISBANDED', disbanded_at = now() WHERE id = ?", clanId);
+		return closed;
 	}
 
 }
