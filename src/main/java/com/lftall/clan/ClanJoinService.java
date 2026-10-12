@@ -1,5 +1,6 @@
 package com.lftall.clan;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,6 +27,9 @@ import com.lftall.common.error.ApiException;
  * - 거절 · 취소 · 만료 뒤에는 바로 다시 신청 가능. 48시간 답이 없으면 CLOSED (JoinRequestExpireJob)
  * - 승인 · 거절은 클랜장 · 운영진만 (403 NOT_CLAN_STAFF). 승인하면 clan_members(MEMBER) + 팀 명단,
  *   그 사람이 같은 게임으로 다른 곳에 넣어 둔 대기 신청은 CLOSED
+ * - 모집 글로 들어온 신청(#23)도 같은 승인 · 거절 API. 승인하면 clan_members(MEMBER) + 관심 게임 팀 명단
+ *   (포지션 · 티어는 프로필 대표 게임과 같을 때만, 아니면 빈 값). 그 게임으로 다른 클랜에 있으면 409 ALREADY_IN_CLAN_GAME,
+ *   이 클랜 그 팀에 이미 있으면 건너뜀. 관심 게임이 없으면 클랜원만
  * - 알림 · 디스코드 DM 은 requests 의 안 읽음 표시까지만 (발송은 5단계)
  */
 @Service
@@ -107,6 +111,10 @@ public class ClanJoinService {
 			joins.decide(r.id(), "DECLINED");
 			return;
 		}
+		if (r.teamId() == null) {
+			approveRecruitJoin(clan, r);
+			return;
+		}
 		if (clans.inClanGame(r.fromUserId(), r.game())) {
 			throw inClanGame();
 		}
@@ -116,11 +124,41 @@ public class ClanJoinService {
 		joins.closeOthersForGame(r.fromUserId(), r.game(), r.id());
 	}
 
-	/** 클랜 프로필 requests — 대기 중인 신청 (클랜장 · 운영진에게만 보임) */
+	/** 모집 글 신청 승인 — 클랜원 + 관심 게임 팀 명단 */
+	private void approveRecruitJoin(ClanRow clan, JoinRow r) {
+		UUID user = r.fromUserId();
+		List<TeamRow> teams = clans.teams(clan.id());
+		var add = new ArrayList<TeamRow>();
+		for (String game : r.interestGames()) {
+			TeamRow team = teams.stream().filter(t -> t.game().equals(game) && "ACTIVE".equals(t.status())).findFirst()
+				.orElse(null);
+			if (team == null || joins.inThisClanGame(clan.id(), user, game)) {
+				continue; // 그 사이 팀이 없어졌거나 이미 그 팀에 있음
+			}
+			if (clans.inClanGame(user, game)) {
+				throw inClanGame();
+			}
+			add.add(team);
+		}
+		var profile = clans.player(user);
+		clans.addMember(clan.id(), user);
+		for (TeamRow team : add) {
+			boolean mainGame = profile.map(p -> team.game().equals(p.game())).orElse(false);
+			String position = mainGame && profile.get().position() != null ? profile.get().position() : "";
+			String tier = mainGame && profile.get().tier() != null ? profile.get().tier() : "";
+			clans.insertTeamMember(team.id(), clan.id(), team.game(), user, position, tier);
+		}
+		joins.decide(r.id(), "ACCEPTED");
+		for (TeamRow team : add) {
+			joins.closeOthersForGame(user, team.game(), r.id());
+		}
+	}
+
+	/** 클랜 프로필 requests — 대기 중인 신청 (클랜장 · 운영진에게만 보임). 모집 글 신청은 game 이 null */
 	public List<JoinRequest> pending(UUID clanId) {
 		return joins.pending(clanId).stream()
 			.map(p -> new JoinRequest(p.id().toString(), p.playerId().toString(), p.nickname(), p.position(),
-					p.tier(), p.createdAt(), p.message(), Game.valueOf(p.game()).label()))
+					p.tier(), p.createdAt(), p.message(), p.game() == null ? null : Game.valueOf(p.game()).label()))
 			.toList();
 	}
 

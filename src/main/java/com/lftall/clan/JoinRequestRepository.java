@@ -2,6 +2,7 @@ package com.lftall.clan;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,7 +12,8 @@ import org.springframework.stereotype.Repository;
 
 /**
  * 클랜 가입 신청 = requests 표의 kind 'JOIN' 줄 (clan_team_id = 들어가려는 팀, to_clan_id = 받는 클랜).
- * 팀마다 대기 신청 1개는 uq_requests_team_join 이 막음. 48시간 답이 없으면 CLOSED (expires_at, JoinRequestExpireJob).
+ * 모집 글로 들어온 신청은 clan_team_id 대신 recruit_id (팀 지정 없음, 관심 게임은 payload.interestGames) — #23.
+ * 팀마다 대기 신청 1개는 uq_requests_team_join, 모집 글마다 1개는 uq_requests_recruit 이 막음. 48시간 답이 없으면 CLOSED (expires_at, JoinRequestExpireJob).
  * 신청 시점 티어 · 게임은 payload 에 사본으로.
  */
 @Repository
@@ -20,12 +22,15 @@ public class JoinRequestRepository {
 	/** 대기 시간 — BACKEND.md 4장 "받은 신청은 48시간 답이 없으면 자동 마감" */
 	static final String EXPIRES_IN = "48 hours";
 
-	/** 신청 1건. pending = 대기 중이고 아직 기한 안 지남 */
+	/**
+	 * 신청 1건. pending = 대기 중이고 아직 기한 안 지남.
+	 * 모집 글 신청이면 teamId · game 은 null, interestGames = 관심 게임 코드 (팀 신청이면 빈 목록)
+	 */
 	record JoinRow(UUID id, UUID clanId, UUID teamId, String game, UUID fromUserId, String position, String tier,
-			boolean pending) {
+			boolean pending, List<String> interestGames) {
 	}
 
-	/** 클랜장 · 운영진이 보는 대기 신청 한 줄 (game 은 코드) */
+	/** 클랜장 · 운영진이 보는 대기 신청 한 줄 (game 은 코드, 모집 글 신청이면 null) */
 	record PendingRow(UUID id, UUID playerId, String nickname, String position, String tier, Instant createdAt,
 			String message, String game) {
 	}
@@ -60,7 +65,41 @@ public class JoinRequestRepository {
 				RETURNING id""", UUID.class, userId, clanId, teamId, position, message, game, tier, EXPIRES_IN);
 	}
 
-	/** 이 클랜으로 보낸 내 대기 신청을 모두 취소. 바뀐 줄 수 */
+	/**
+	 * 모집 글로 신청 1건 (PENDING, 48시간 뒤 만료). 같은 글에 대기 신청이 있으면 uq_requests_recruit 에 걸림
+	 * (DuplicateKeyException). position · tier 는 신청 시점 프로필 사본, interestGames 는 게임 코드
+	 */
+	public UUID insertRecruit(UUID clanId, UUID recruitId, UUID userId, String position, String tier, String message,
+			List<String> interestGames) {
+		jdbc.update("""
+				UPDATE requests SET status = 'CLOSED', decided_at = now(), from_unread = true
+				WHERE kind = 'JOIN' AND recruit_id = ? AND from_user_id = ? AND status = 'PENDING'
+				  AND expires_at <= now()""", recruitId, userId);
+		return jdbc.queryForObject("""
+				INSERT INTO requests (kind, from_user_id, to_clan_id, recruit_id, position, message, payload, expires_at)
+				VALUES ('JOIN', ?, ?, ?, ?, ?,
+				        jsonb_build_object('tier', ?::text, 'interestGames', to_jsonb(?::text[])),
+				        now() + ?::interval)
+				RETURNING id""", UUID.class, userId, clanId, recruitId, position, message, tier,
+				interestGames.toArray(String[]::new), EXPIRES_IN);
+	}
+
+	/** 이 모집 글로 보낸 내 대기 신청 취소. 바뀐 줄 수 */
+	public int cancelMineForRecruit(UUID recruitId, UUID userId) {
+		return jdbc.update("""
+				UPDATE requests SET status = 'CANCELED', decided_at = now()
+				WHERE kind = 'JOIN' AND recruit_id = ? AND from_user_id = ? AND status = 'PENDING'
+				  AND expires_at > now()""", recruitId, userId);
+	}
+
+	/** 이 클랜의 그 게임 팀 명단에 이미 있는지 (모집 글 신청 승인 때 건너뛰기용) */
+	public boolean inThisClanGame(UUID clanId, UUID userId, String game) {
+		return Boolean.TRUE.equals(jdbc.queryForObject(
+				"SELECT EXISTS (SELECT 1 FROM clan_team_members WHERE clan_id = ? AND user_id = ? AND game = ?)",
+				Boolean.class, clanId, userId, game));
+	}
+
+	/** 이 클랜으로 보낸 내 대기 신청을 모두 취소 (모집 글 신청 포함). 바뀐 줄 수 */
 	public int cancelMine(UUID clanId, UUID userId) {
 		return jdbc.update("""
 				UPDATE requests SET status = 'CANCELED', decided_at = now()
@@ -73,14 +112,15 @@ public class JoinRequestRepository {
 		return jdbc.query("""
 				SELECT r.id, r.to_clan_id, r.clan_team_id, t.game, r.from_user_id, r.position,
 				       r.payload ->> 'tier' AS tier,
-				       (r.status = 'PENDING' AND r.expires_at > now()) AS pending
-				FROM requests r JOIN clan_teams t ON t.id = r.clan_team_id
+				       (r.status = 'PENDING' AND r.expires_at > now()) AS pending,
+				       ARRAY(SELECT jsonb_array_elements_text(coalesce(r.payload -> 'interestGames', '[]'))) AS interest
+				FROM requests r LEFT JOIN clan_teams t ON t.id = r.clan_team_id
 				WHERE r.id = ? AND r.to_clan_id = ? AND r.kind = 'JOIN'
 				FOR UPDATE OF r""",
 				(rs, i) -> new JoinRow(rs.getObject("id", UUID.class), rs.getObject("to_clan_id", UUID.class),
 						rs.getObject("clan_team_id", UUID.class), rs.getString("game"),
 						rs.getObject("from_user_id", UUID.class), rs.getString("position"), rs.getString("tier"),
-						rs.getBoolean("pending")),
+						rs.getBoolean("pending"), Arrays.asList((String[]) rs.getArray("interest").getArray())),
 				requestId, clanId).stream().findFirst();
 	}
 
@@ -103,10 +143,10 @@ public class JoinRequestRepository {
 	/** 클랜장 · 운영진이 보는 대기 신청 — 최신순 */
 	public List<PendingRow> pending(UUID clanId) {
 		return jdbc.query("""
-				SELECT r.id, p.id AS player_id, p.nickname::text AS nickname, r.position,
-				       r.payload ->> 'tier' AS tier, r.created_at, r.message, t.game
+				SELECT r.id, p.id AS player_id, p.nickname::text AS nickname, coalesce(r.position, '') AS position,
+				       coalesce(r.payload ->> 'tier', '') AS tier, r.created_at, r.message, t.game
 				FROM requests r
-				JOIN clan_teams t ON t.id = r.clan_team_id
+				LEFT JOIN clan_teams t ON t.id = r.clan_team_id
 				JOIN player_profiles p ON p.user_id = r.from_user_id
 				WHERE r.kind = 'JOIN' AND r.to_clan_id = ? AND r.status = 'PENDING' AND r.expires_at > now()
 				ORDER BY r.created_at DESC, r.id""",
