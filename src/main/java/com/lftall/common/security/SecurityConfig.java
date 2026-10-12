@@ -13,6 +13,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
@@ -27,6 +28,7 @@ import com.lftall.auth.OAuthLoginHandler;
 import com.lftall.auth.SessionAuthFilter;
 import com.lftall.auth.SessionService;
 import com.lftall.auth.UserRepository;
+import com.lftall.discord.DiscordLinkService;
 import com.lftall.player.PlayerService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -99,8 +101,9 @@ public class SecurityConfig {
 	@Bean
 	OAuthLoginHandler oauthLoginHandler(UserRepository users, SessionService sessions, AuthCookies cookies,
 			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, PlayerService players,
-			@Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
-		return new OAuthLoginHandler(users, sessions, cookies, oauthCookies, jdbc, tx, players, webUrl);
+			@Value("${lftall.web-url:http://localhost:3000}") String webUrl, OAuth2AuthorizedClientService clients,
+			DiscordLinkService discord) {
+		return new OAuthLoginHandler(users, sessions, cookies, oauthCookies, jdbc, tx, players, webUrl, clients, discord);
 	}
 
 	/** 프론트 주소에서만 쿠키 포함 요청 허용 (여러 개면 쉼표로) */
