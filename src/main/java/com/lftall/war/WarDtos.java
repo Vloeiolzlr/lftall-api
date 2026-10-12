@@ -1,0 +1,69 @@
+package com.lftall.war;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lftall.clan.ClanDtos.Record;
+
+/**
+ * 클랜대전 요청 · 응답 — 프론트 src/lib/clan-war.ts 와 같은 이름 · 모양.
+ * 2026-10-12 결정(#25)으로 바뀐 점: when · date 는 UTC ISO 시각, record 는 { w, l },
+ * WarTeam 에 league(null = 배치 중) · placementPlayed 추가, opponents 는 항상 [] (상대 찾기는 대전 게시판에서만)
+ */
+public final class WarDtos {
+
+	private WarDtos() {
+	}
+
+	// ─────────── 요청 ───────────
+
+	/** PUT /api/clan-wars/{id}/lineup — 팀 명단의 닉네임, 포지션마다 앞에 온 사람이 주전 */
+	public record LineupForm(List<String> members) {
+	}
+
+	/** POST /api/clan-wars/{id}/report — 우리 기준 스코어 "3 : 2" + 스크린샷(WAR_SHOT) 5장까지 */
+	public record ReportForm(String score, List<String> screenshots) {
+	}
+
+	// ─────────── 응답: GET /api/clan-wars/me ───────────
+
+	public record ClanWarData(ClanBrief clan, List<WarTeam> teams) {
+	}
+
+	public record ClanBrief(String tag, String name) {
+	}
+
+	/**
+	 * 클랜의 게임 팀 하나. leagues 는 [이름, 최소 레이팅] (프론트 상수와 같은 값, 실제 리그는 league),
+	 * roster 는 [닉네임, 포지션, 티어], formats 는 [방식, 보조 설명]
+	 */
+	public record WarTeam(String game, String logo, String server, List<List<Object>> leagues, List<String> tiers,
+			Map<String, Integer> need, List<List<String>> formats, String unit, String needNote, int rating, int rank,
+			int size, Record record, String league, int placementPlayed, List<List<String>> roster,
+			List<ClanWarMatch> matches, List<WarOpponent> opponents, List<WarHistory> history) {
+	}
+
+	/**
+	 * 진행 중 대전 한 개 — state 는 보는 팀 기준 (INCOMING · OUTGOING · SCHEDULED · REPORT · CONFIRM · WAITING · DISPUTE).
+	 * ourReport · theirReport 는 각 팀 기준 스코어, lineup 은 우리 명단 (주전 먼저, 정하지 않았으면 null).
+	 * req · noShow 는 4-6 에서
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClanWarMatch(String id, String state, String kind, Boolean promo, String tag, String opp,
+			int oppRating, Instant when, String format, String msg, String ourReport, String theirReport,
+			@JsonInclude(JsonInclude.Include.ALWAYS) List<String> lineup) {
+	}
+
+	/** 상대 후보 — 지금은 쓰지 않음 (항상 빈 배열) */
+	public record WarOpponent(String tag, String name, int rating, int rank, int size, Record record, int members,
+			String block) {
+	}
+
+	/** 확정된 대전 — date 는 경기 시각, score · delta 는 우리 기준, judged = 운영팀 판정으로 정해짐 */
+	public record WarHistory(String res, String tag, String opp, String kind, Instant date, String score, int delta,
+			boolean judged) {
+	}
+
+}
