@@ -47,7 +47,7 @@ class TestcontainersConfiguration {
 		};
 	}
 
-	// PC 의 .env 에 진짜 봇 토큰이 있어도 테스트는 가짜 디스코드 · 가짜 메일로. 발송 작업은 테스트가 직접 부름
+	// PC 의 .env 에 진짜 봇 토큰 · 첫 SUPER 값이 있어도 테스트는 가짜 디스코드 · 가짜 메일 · 관리자 없음으로 시작. 발송 작업은 테스트가 직접 부름
 	@Bean
 	DynamicPropertyRegistrar deliveryProperties() {
 		return registry -> {
@@ -55,6 +55,7 @@ class TestcontainersConfiguration {
 			registry.add("lftall.discord.home-guild-id", () -> "100000000000000777");
 			registry.add("lftall.mail.enabled", () -> "false");
 			registry.add("lftall.jobs.delivery-delay", () -> "1d");
+			registry.add("lftall.admin.bootstrap.email", () -> "");
 		};
 	}
 

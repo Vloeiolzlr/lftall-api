@@ -85,6 +85,9 @@ class UploadFlowTest {
 		// 관리자 → 302 서명 URL → 열림
 		Cookie admin = signup("upload-admin@lftall.gg");
 		jdbc.update("UPDATE users SET role = 'ADMIN' WHERE email = 'upload-admin@lftall.gg'");
+		jdbc.update("""
+				INSERT INTO admin_accounts (user_id, name, email, level, status, joined_at)
+				SELECT id, '업로드', email, 'OPERATOR', 'ACTIVE', now() FROM users WHERE email = 'upload-admin@lftall.gg'""");
 		String signed = mvc.perform(get(path).cookie(admin))
 				.andExpect(status().isFound())
 				.andReturn().getResponse().getHeader("Location");

@@ -177,6 +177,15 @@
 - `POST /api/me/discord` → `{ handle }` 또는 400 `DISCORD_NOT_LINKED` · `DELETE /api/me/discord` → 204, 디스코드로 가입한 계정(비밀번호 · 구글 없음)은 409 `DISCORD_LOGIN_ACCOUNT` · 해제하면 모든 종류 DM 스위치 끔 · 프로필 디스코드는 연결된 핸들이라 함께 사라짐
 - 클랜 봇 초대: `GET /api/clans/discord/invite?redirect=` (가짜면 `&serverId=`) → 디스코드 봇 초대(bot identify) → `GET /api/clans/discord/callback` → `{WEB_URL}/me/clan/new?discord=invited` · `GET /api/clans/discord/verify` 는 파라미터 없이 30분 안에 초대한 서버 (없으면 400 `DISCORD_NOT_INVITED`, `?serverId=` 도 받음) · 관리자 = 서버 주인 · 관리자 · 서버 관리 권한, 최근 활동 = 7일 안 어느 채널이든 메시지(마지막 메시지 시각만 봄)
 - 이번에 안 한 것: 서비스 공지 · 광고 공지 발송, 클랜 심사 결과 이메일 · DM → 관리자 단계 · 이메일 인증 · 비밀번호 설정 API → 나중
+- 관리자 기본: `POST /api/auth/admin/login` · `POST /api/auth/admin/verify` (API.md 에 없던 주소) · `GET /api/admin/me` — `com.lftall.admin` (`Totp` · `AdminDtos` · `AdminRepository` · `AuditLog` · `AdminAuthService` · `AdminAuthController` · `AdminBootstrap` · `AdminService` · `AdminController`), V14 `admin_login_challenges` · `admin_accounts.totp_last_step` — 2026-10-12 결정 (#37)
+- 로그인: 비밀번호 → `{ challenge, setup, otpauthUrl? }` (5분 · 1회용) → 인증 앱 6자리 코드 → 쿠키 + `AuthTokens` (일반 로그인과 같은 모양) · 일반 `/api/auth/login` · 구글 · 디스코드 로그인은 관리자 계정을 막음 (일반 로그인은 `INVALID_CREDENTIALS` 401 로 관리자 계정이 있는지 숨김) · 프론트 `/admin/login` 화면은 7단계
+- 2단계 인증: TOTP (RFC 6238, 6자리 · 30초 · SHA1) 직접 구현 · 앞뒤 30초까지 인정 · 한 번 쓴 코드는 다시 못 씀 (`totp_last_step`) · 5번 틀리면 challenge 폐기 (`TOO_MANY_ATTEMPTS`, 그다음 `CHALLENGE_EXPIRED`) · 처음 로그인이면 새 비밀 키를 challenge 에 들고 있다가 코드가 맞을 때 등록 · 비밀 키는 AES-256-GCM 암호화(`v1:…`), 키 = env `ADMIN_TOTP_KEY` (바꾸면 인증 앱 다시 등록)
+- 첫 SUPER: `.env` 의 `ADMIN_BOOTSTRAP_EMAIL` · `ADMIN_BOOTSTRAP_PASSWORD`(8자 이상) · `ADMIN_BOOTSTRAP_NAME` → 관리자가 한 명도 없을 때 서버가 켜지면서 만듦 (회원 줄 role ADMIN + 관리자 줄 SUPER · ACTIVE) · 이메일 형식이 아니거나 이미 가입된 이메일이면 안 만들고 경고 로그 · `.env` 는 한글을 못 읽으므로 이름은 영어로 (한글 이름은 6-8 에서 바꾸게) · 다음 관리자부터는 초대 (6-8)
+- 관리자 세션: 12시간 고정 (연장 · refresh 해도 끝나는 시각 그대로), 쿠키도 12시간 · 비활성화(DISABLED)되면 다음 요청부터 끊김 · `/api/admin/**` 는 role ADMIN + ACTIVE 관리자 줄이 아니면 404
+- 처리 기록: `AuditLog.write(관리자, Entry, ip)` — INSERT 만, 처리와 같은 트랜잭션 · `actor_name` = 그때 이름 (`운영자 민지` / `최고관리자 준호`) · SUPER 만 되는 처리는 `AdminService.requireSuper` (아니면 404)
+- 구단 인증 심사: `GET /api/admin/verifications?status=` · `POST /api/admin/verifications/{id}/approve { memo }` · `POST …/reject { reasons, message, allowResubmit }` — `VerifyRepository` · `VerifyService` · SUPER · OPERATOR 둘 다
+- 목록 응답 (`VerifyRequest`): 최신 제출순 · 시간은 ISO UTC · `game` · `level` · `region` 은 한글 표기 · `initials` = 단어 앞글자(최대 3) · 서류 `fileName` = `{종류}.{확장자}` (원래 이름은 저장 안 함) · `ext` 에 `WEBP` 도 (프론트 타입은 7단계) · `sizeLabel` = `640KB` / `1.2MB` · `url` = `/api/admin/uploads/{id}` · `resubmit` 이면 `history` = `2026.10.04 반려 · 사유 (운영자 서연)` (관리자 시간대 날짜) · `decidedBy` = `운영자 민지`
+- 승인: 인증 배지 (`verified_at` 은 처음 받은 시각) · `decisionNote` = memo · 반려: `decisionNote` = `사유 · 사유 · 재제출 가능`, 이미 있던 배지는 그대로 · 이미 처리됨 409 `ALREADY_DECIDED` · 없는 id 404 · 구단 알림 `NOTICE` (사이트 + 이메일 기본) `/me/org`, 반려 본문 = 관리자가 보낸 안내문 · 처리 기록 `승인` / `반려` · `REVIEW` · `구단 인증 · 구단명` · 바로가기 `verify`
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -201,25 +210,23 @@
 - [x] 4단계-7: 대전 게시판 (#29 · PR #30)
 - [x] 4단계-8: 신청함 (#31 · PR #32)
 - [x] 5단계-1: 사이트 알림 (#33 · PR #34)
+- [x] 5단계-2: 디스코드 DM · 이메일 (#35 · PR #36)
 
 ## 진행 중
-- [ ] 5단계-2: 디스코드 DM · 이메일 (#35, 브랜치 `feat/35-notification-dm`)
-  - [x] 조각 1: `.gitignore` · `.env.example` · `application.yaml` (키를 .env 에서)
-  - [x] 조각 2: `build.gradle.kts` · `compose.yaml` · `V13__notification_delivery.sql`
-  - [x] 조각 3: `application.yaml` · `Mailer`
-  - [x] 조각 4: `DiscordClient` · `RestDiscordClient` · `FakeDiscordClient`
-  - [x] 조각 5: `DiscordConfig` · `DeliveryRepository` · `TestcontainersConfiguration`
-  - [x] 조각 6: `DeliveryService` · `NotificationRepository` · `NotificationService`
-  - [x] 조각 7: `DeliveryJob` · `NotifierRepository` · `Notifier`
-  - [x] 조각 8: `PartitionJob` · `OAuthCookieRepository` · `DiscordLinkRepository`
-  - [x] 조각 9: `DiscordLinkService` · `DiscordController`
-  - [x] 조각 10: `OAuthLoginHandler` · `SecurityConfig`
-  - [x] 조각 11: `BotDiscordServerChecker` · `DiscordServerChecker` · `ClanService` (`FakeDiscordServerChecker` 삭제)
-  - [x] 조각 12: `FlywayMigrationTest` · `DeliveryFlowTest` · PROGRESS.md
+- [ ] 6단계-1: 관리자 기본 · 구단 인증 심사 (#37, 브랜치 `feat/37-admin`)
+  - [x] 조각 1: `V14__admin_login.sql` · `FlywayMigrationTest` · `application.yaml`
+  - [x] 조각 2: `.env.example` · `Totp` · `AdminDtos`
+  - [x] 조각 3: `AdminRepository` · `AuditLog`
+  - [x] 조각 4: `SessionService` · `AuthCookies` · `AuthService`
+  - [x] 조각 5: `AdminAuthService` · `AdminAuthController` · `SecurityConfig`
+  - [x] 조각 6: `AdminBootstrap` · `OAuthLoginHandler`
+  - [x] 조각 7: `AdminService` · `VerifyRepository` · `Notifier`
+  - [x] 조각 8: `VerifyService` · `AdminController`
+  - [x] 조각 9: `AdminFlowTest` · `UploadFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
+6. 관리자: 6-2 클랜 심사 · 6-3 신고 · 6-4 분쟁 판정 · 6-5 회원 관리 · 6-6 공고 관리 · 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
 ## 막힌 것 · 물어볼 것
@@ -227,5 +234,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 5-2 디스코드 DM · 이메일 — 진짜 디스코드 봇 · 로그인 키 준비(.env), 알림을 스위치대로 DM · 이메일로 발송(대기표 · 재시도 · 이메일 대체), 디스코드 연결 · 해제, 클랜 봇 초대 · 진짜 서버 확인 (테스트 58개 통과)
-- 남은 것: 공지 · 신고 결과 · 분쟁 판정 · 클랜 심사 결과 알림은 관리자 단계 · 운영 이메일 발송 서비스 고르기 (배포 때) · 프론트(7단계): 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 6-1 관리자 기본 — 관리자 로그인(비밀번호 + 인증 앱 2단계 인증), 첫 SUPER 계정(.env), 12시간 관리자 세션, `GET /api/admin/me`, 처리 기록 남기기, 구단 인증 심사 목록 · 승인 · 반려 (+ 구단 알림 · 처리 기록) (테스트 60개 통과)
+- 남은 것: 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
