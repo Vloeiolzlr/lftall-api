@@ -1,0 +1,58 @@
+package com.lftall.org;
+
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.org.OrgDtos.OrgForm;
+import com.lftall.org.OrgDtos.OrgProfile;
+import com.lftall.org.OrgDtos.OrgSummary;
+import com.lftall.org.OrgDtos.Saved;
+
+/**
+ * GET   /api/orgs/me    → OrgSummary (ORG 만)
+ * GET   /api/orgs/{id}  → OrgProfile (누구나. 연락처는 로그인해야 보임 · API.md 에 없던 주소, 수정 화면 초기값용)
+ * POST  /api/orgs       → { orgId } (ORG 만 — 가입 때 만든 내 구단을 채움)
+ * PATCH /api/orgs/{id}  → { orgId } (본인 구단만. {id} 자리에 me 도 됨)
+ * 두 저장 모두 verify 가 BUSINESS · LEAGUE 면 인증 신청까지 함께
+ * GET /api/orgs/me/postings 는 posting.PostingController
+ */
+@RestController
+@RequestMapping("/api/orgs")
+public class OrgController {
+
+	private final OrgService orgs;
+
+	public OrgController(OrgService orgs) {
+		this.orgs = orgs;
+	}
+
+	// GET 은 SecurityConfig 에서 열려 있음 → 비로그인이면 me 는 null (서비스에서 401)
+	@GetMapping("/me")
+	public OrgSummary me(@AuthenticationPrincipal AuthSession me) {
+		return orgs.me(me);
+	}
+
+	@GetMapping("/{id}")
+	public OrgProfile get(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
+		return orgs.get(id, me);
+	}
+
+	// POST · PATCH 는 로그인 필요 → me 는 항상 있음
+	@PostMapping
+	public Saved register(@AuthenticationPrincipal AuthSession me, @RequestBody OrgForm form) {
+		return new Saved(orgs.register(me, form));
+	}
+
+	@PatchMapping("/{id}")
+	public Saved update(@PathVariable String id, @AuthenticationPrincipal AuthSession me, @RequestBody OrgForm form) {
+		return new Saved(orgs.update(id, me, form));
+	}
+
+}
