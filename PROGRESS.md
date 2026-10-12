@@ -149,6 +149,14 @@
 - 응답 모양 바뀜 (프론트는 7단계): `when` → `startsAt` (UTC ISO) · `meta` → `format` · `authorMeta` → `rank`(클랜 글, 배치 중 0) · `warMatches`(선수 글) · `game` · `server` 코드 추가 · `BoardViewer.clan.rank` 숫자 · `BoardGameData.cfg` = `{ game, server }` 코드 (LOL 포함) · `mine` · `promo` 는 로그인했을 때 true 인 것만
 - 목록은 로그인 없이도 (`game` · `server` 를 빼면 전체, 경기 시각 순 200개) · `/games` · `/me` 는 선수만 (ORG 403 `NOT_PLAYER`) · `/games` = 내가 다루는 팀 게임마다, 없으면 프로필 주 게임 하나 · `/me` = 처음 만든 팀 게임 기준
 - 신청 수락(상대 구함 → 클랜대전 SCHEDULED) · 거절은 신청함 단계, 알림 발송은 알림 단계
+- 신청함: `GET /api/inbox` · `GET /api/inbox/count` · `POST /api/inbox/{id}/accept` · `POST …/decline` · `DELETE /api/inbox/{id}` — `com.lftall.inbox` (`InboxDtos` · `InboxRepository` · `InboxService` · `InboxController`), V12 `requests.decided_by_user_id` — 2026-10-12 결정 (#31)
+- 받은 신청: 나에게 온 것 · 내가 클랜장 · 운영진인 클랜 앞 (상대 구함 · 용병 구함은 그 글 팀의 팀장도) / 보낸 신청: 내가 보낸 것 · 내가 다루는 팀(팀장 · 그 클랜 클랜장 · 운영진)으로 보낸 것 · 최신순 200개 · 클랜대전(`WAR`)은 신청함에 안 나옴 (게시판 상대 구함으로만 생기고 수락하면 바로 SCHEDULED)
+- 수락 · 거절은 받은 쪽, 취소는 보낸 쪽만 (안 보이는 신청 · 반대쪽은 404) · 대기 중(기한 안)만 (409 `REQUEST_NOT_PENDING`) · 수락 · 거절한 사람은 `decided_by_user_id`
+- 상대 구함 수락: 지금 리그로 다시 검사 (409 `LEAGUE_MISMATCH`, 신청은 대기 그대로, 승강전이면 통과) → 클랜대전 SCHEDULED (a = 신청 팀, 경기 시각 · 방식 = 글, 메시지 300자까지, 승강전이면 promo) → 글 마감 · 그 글의 다른 대기 신청 CLOSED
+- 용병 구함 · 용병 지원 수락은 글을 열어 둠 (여러 명) · 용병을 출전 명단에 넣기는 나중 · 가입 신청 수락 · 거절은 클랜 관리 승인 · 거절과 같은 코드 (`ClanJoinService.decide`)
+- 상태: 거절은 신청한 쪽에 `CLOSED` · 기한이 지난 대기 신청은 양쪽 다 `CLOSED` · 디스코드: 받은 신청 = 대기 · 수락 동안 신청자 것, 보낸 신청 = 수락된 뒤 수락한 사람 것
+- 안 읽음: 목록을 열면 읽음 처리 (응답엔 열기 전 상태) · 결과가 나면 신청한 쪽 다시 안 읽음 · 배지 `{ pending }` = 답하지 않은 받은 신청 수
+- 응답 모양 바뀜 (프론트는 7단계): `at` = 신청 시각 (UTC ISO) · `whoMeta` · `targetMeta` · `facts` · `note` 대신 `detail { game, server, startsAt, format, position, tier, minTier, league, promo, rosterSize, interestGames }` (있는 것만) · `war` 없음 · `href` = `/clans/{clanId}` · `/players/{profileId}` · `target` = 글 제목 (팀 가입이면 클랜 이름, 모집 글 가입이면 모집 글 제목)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -170,17 +178,17 @@
 - [x] 4단계-4: 클랜원 모집 글 (#23 · PR #24)
 - [x] 4단계-5: 클랜대전 기본 (#25 · PR #26)
 - [x] 4단계-6: 클랜대전 일정 변경 · 취소 · 노쇼 (#27 · PR #28)
+- [x] 4단계-7: 대전 게시판 (#29 · PR #30)
 
 ## 진행 중
-- [ ] 4단계-7: 대전 게시판 (#29, 브랜치 `feat/29-board`)
-  - [x] 조각 1: `BoardDtos` · `BoardRules`
-  - [x] 조각 2: `BoardRepository` · `BoardService`
-  - [x] 조각 3: `BoardController` · `BoardJob`
-  - [x] 조각 4: `BoardFlowTest` · PROGRESS.md
+- [ ] 4단계-8: 신청함 (#31, 브랜치 `feat/31-inbox`)
+  - [x] 조각 1: V12 · `FlywayMigrationTest` · `InboxDtos`
+  - [x] 조각 2: `InboxRepository` · `BoardService` (상대 구함 수락)
+  - [x] 조각 3: `InboxService` · `InboxController`
+  - [x] 조각 4: `InboxFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-4. 클랜 (신청함 — 게시판 신청 수락 → 클랜대전 만들기)
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
@@ -190,5 +198,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 4-7 대전 게시판 — 목록 · 게임별 화면 · 보는 사람 · 글쓰기 · 수정 · 마감 · 자동 내림 · 신청 · 신청 취소 (테스트 51개 통과)
-- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`)은 7단계(프론트 연결)에서 · 노쇼 소명 요청 · 게시판 신청 · 수정 알림은 알림 단계에서 · 게시판 신청 수락은 신청함 단계에서
+- 한 일: 4-8 신청함 — 받은 · 보낸 신청 목록 · 배지 개수 · 수락 · 거절 · 취소, 상대 구함 수락 → 클랜대전 SCHEDULED, 디스코드 공개 (테스트 53개 통과)
+- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`)은 7단계(프론트 연결)에서 · 신청 · 수락 · 노쇼 소명 요청 · 게시판 수정 알림은 알림 단계에서 · 용병을 클랜대전 출전 명단에 넣기는 나중
