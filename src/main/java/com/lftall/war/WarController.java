@@ -1,0 +1,76 @@
+package com.lftall.war;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.war.WarDtos.ClanWarData;
+import com.lftall.war.WarDtos.LineupForm;
+import com.lftall.war.WarDtos.ReportForm;
+
+/**
+ * 클랜대전 기본 (#25) — 대전 만들기(POST /api/clan-wars)는 게시판 단계에서, 일정 변경 · 취소 · 노쇼는 4-6
+ * GET    /api/clan-wars/me            → ClanWarData (클랜장 · 운영진 · 팀장, 아니면 404)
+ * POST   /api/clan-wars/{id}/accept   → 204 (받은 신청)
+ * POST   /api/clan-wars/{id}/decline  → 204 (받은 신청)
+ * DELETE /api/clan-wars/{id}          → 204 (보낸 신청 취소)
+ * PUT    /api/clan-wars/{id}/lineup   → 204 { members }
+ * POST   /api/clan-wars/{id}/report   → 204 { score, screenshots }
+ */
+@RestController
+public class WarController {
+
+	private final WarService wars;
+
+	public WarController(WarService wars) {
+		this.wars = wars;
+	}
+
+	@GetMapping("/api/clan-wars/me")
+	@PreAuthorize("isAuthenticated()")
+	public ClanWarData me(@AuthenticationPrincipal AuthSession me) {
+		return wars.me(me);
+	}
+
+	@PostMapping("/api/clan-wars/{id}/accept")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void accept(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
+		wars.accept(id, me);
+	}
+
+	@PostMapping("/api/clan-wars/{id}/decline")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void decline(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
+		wars.decline(id, me);
+	}
+
+	@DeleteMapping("/api/clan-wars/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void cancel(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
+		wars.cancel(id, me);
+	}
+
+	@PutMapping("/api/clan-wars/{id}/lineup")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void lineup(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
+			@RequestBody LineupForm form) {
+		wars.saveLineup(id, me, form);
+	}
+
+	@PostMapping("/api/clan-wars/{id}/report")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void report(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
+			@RequestBody ReportForm form) {
+		wars.report(id, me, form);
+	}
+
+}
