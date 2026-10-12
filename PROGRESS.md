@@ -105,6 +105,16 @@
 - 내보내기: 클랜장은 운영진 · 클랜원, 운영진은 클랜원만 (403 `NOT_CLAN_LEADER`) · 클랜장은 못 내보냄 (400) · 팀장이던 팀은 클랜장에게 · 팀 명단에서도 빠짐 · 바로 다시 신청 가능
 - 해체: 클랜장만 · 인증 · 심사 중 클랜 (남의 심사 중 클랜은 404) · `DISBANDED` 로 남김 (프로필 404) · 클랜원 · 명단 지움 · 대기 가입 신청 · 열린 모집 글 마감 · 태그 · 디스코드 서버 다시 쓸 수 있음 · 되돌리기 없음
 - 디스코드 클랜원 역할 회수 · 알림은 로그만 (발송은 5단계)
+- 클랜원 모집 글: `GET /api/clans/me/role` · `GET /api/clans/me/brief` · `POST|PATCH|DELETE /api/clans/{clanId}/recruits[/{recruitId}]` · `POST …/{recruitId}/close` · `GET /api/clans/{clanId}/recruits?status=ALL` (관리 탭 `MyRecruitRow[]`, API.md 에 없던 것 추가) · `GET /api/recruits` · `GET /api/recruits/{id}` · `POST|DELETE /api/recruits/{id}/join` — V10 (`deleted_at` · `closed_at` · 클랜당 OPEN 1개 인덱스) — 2026-10-12 결정 (#23)
+- 쓰기 · 수정 · 마감 · 삭제 · 관리 탭: 인증 클랜의 클랜장 · 운영진만 (403 `NOT_CLAN_STAFF`, 심사 중 클랜 404) · 게시 중(OPEN) 글은 클랜당 1개 (409 `RECRUIT_ALREADY_OPEN`) · 임시저장 제한 없음 · POST 201 `{ recruitId }`, PATCH `{ recruitId }`
+- 게시는 제목 4~40자 · 본문 600자 · 기타 게임 5개 · 20자 · 활동 / 조건은 정해진 값만 · 임시저장은 길이만 · 홍보 이미지는 내가 `RECRUIT_IMAGE` 로 올린 공개 파일만 (400 `INVALID_UPLOAD`, 안 바뀐 이미지는 다시 안 봄) + 원본 가로 · 세로 · GIF 안 받음 (프론트 `RECRUIT_IMAGE_TYPES` 는 7단계에서)
+- 마감일: `closesAt`(YYYY-MM-DD)을 글쓴이 시간대로 읽고 그날 끝까지 열림 · 오늘~31일 뒤 · 상시면 null · `close` 값은 화면용이라 안 봄 · 지나면 읽을 때 CLOSED + `clan.RecruitCloseJob` 5분마다 (`lftall.jobs.recruit-close-interval`)
+- 마감된 글 수정 · 재게시 409 `RECRUIT_CLOSED` · 게시 중 아닌 글 마감 409 `RECRUIT_NOT_OPEN` · 삭제 = 숨김(`deleted_at`, 어디서도 404) + 대기 가입 신청 `CLOSED` · 마감해도 대기 신청은 그대로 (48시간 만료)
+- 상세: 그 클랜 클랜장 · 운영진(owner)은 임시저장 · 마감 글도 봄, 나머지는 게시 중 · 안 숨긴 글만 (아니면 404) · 조회수는 owner 아닌 사람이 볼 때 +1 · `joinCount` 는 owner 만 (취소 뺀 받은 신청 수) · 이미지 칸은 없으면 빠짐 · `teams[].record` 는 `"18승 7패"` 대신 `{ w, l }` (응답 모양 바뀜, 프론트는 7단계) · `logo` 는 목업과 같은 경로
+- 목록: 인증 클랜의 게시 중 글, 최근 게시 순 · 필터 game · server · act · cond · q (제목 · 클랜 이름 · 태그) 서버에서도 처리 · `games` 는 운영 중 팀 게임 · `servers` 는 팀 서버
+- `me/role`: 인증 클랜에서 가장 높은 역할, 비로그인 · 없음이면 `{ role: null }` · `me/brief`: 내가 클랜장 · 운영진인 인증 클랜, 없으면 404
+- 모집 글 가입 신청: `requests` kind `JOIN` + `recruit_id` (팀 없음, 관심 게임은 `payload.interestGames`, 포지션 · 티어는 신청 때 프로필 사본) · 선수만 · 디스코드 연결 필수 · 이미 그 클랜 클랜원 409 `ALREADY_CLAN_MEMBER` · 글마다 대기 1개 409 `JOIN_REQUEST_PENDING` · 관심 게임은 그 클랜 팀 게임 중에서 (0개도 됨) · 한마디 0~150자 · 마감 글 409 `RECRUIT_CLOSED` · 48시간 만료는 4-2 와 같음
+- 모집 글 신청 승인 · 거절은 기존 `…/join-requests/{requestId}/approve|decline` · 관리 화면 · 클랜 프로필 신청 목록에 `game` 없이 보임 · 승인하면 클랜원 + 관심 게임 팀 명단 (포지션 · 티어는 프로필 대표 게임과 같을 때만) · 그 게임으로 다른 클랜에 있으면 409 `ALREADY_IN_CLAN_GAME` · 관심 게임 없으면 클랜원만
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -122,16 +132,19 @@
 - [x] 3단계: 구단 등록 · 수정 · 인증 신청 (#15 · PR #16)
 - [x] 4단계-1: 클랜 등록 · 조회 (#17 · PR #18)
 - [x] 4단계-2: 클랜 가입 신청 (#19 · PR #20)
+- [x] 4단계-3: 클랜 관리 (#21 · PR #22)
 
 ## 진행 중
-- [ ] 4단계-3: 클랜 관리 (#21, 브랜치 `feat/21-clan-manage`)
-  - [x] 조각 1: `clan/ClanDtos` · `ClanManageRepository`
-  - [x] 조각 2: `ClanManageService` · `ClanController`
-  - [x] 조각 3: `ClanManageFlowTest` · PROGRESS.md
+- [ ] 4단계-4: 클랜원 모집 글 (#23, 브랜치 `feat/23-clan-recruit`)
+  - [x] 조각 1: V10 · `clan/RecruitDtos` · `RecruitRepository`
+  - [x] 조각 2: `JoinRequestRepository` · `ClanJoinService` (모집 글 신청 승인)
+  - [x] 조각 3: `ClanManageRepository` · `ClanManageService` · `ClanRepository` (신청 목록 · 열린 글)
+  - [x] 조각 4: `RecruitService` · `RecruitController` · `RecruitCloseJob`
+  - [x] 조각 5: `RecruitFlowTest` · `FlywayMigrationTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-4. 클랜 (클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함)
+4. 클랜 (클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함)
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
