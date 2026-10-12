@@ -34,13 +34,26 @@ spring:
             client-secret: ${DISCORD_CLIENT_SECRET:local-discord-client-secret}
             authorization-grant-type: authorization_code
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
-            scope: identify, email
+            scope: identify, email, guilds.join   # guilds.join: 로그인할 때 LFTALL 공식 서버에 넣어서 봇 DM 이 닿게
         provider:
           discord:
             authorization-uri: https://discord.com/oauth2/authorize
             token-uri: https://discord.com/api/oauth2/token
             user-info-uri: https://discord.com/api/users/@me
             user-name-attribute: id
+
+  # 알림 이메일 (SMTP). 로컬은 compose.yaml 의 Mailpit(1025, 받은 메일은 http://localhost:8025). 운영은 발송 서비스 SMTP
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
   # 파일 업로드: 용도별 크기(5MB · 10MB)는 코드에서 확인. 여기는 전체 상한
   servlet:
@@ -68,6 +81,9 @@ management:
     web:
       exposure:
         include: health
+  health:
+    mail:
+      enabled: false   # 메일 서버가 잠깐 안 돼도 앱은 정상 (발송은 재시도)
 
 # ─────────── LFTALL 설정 ───────────
 lftall:
@@ -78,6 +94,16 @@ lftall:
     cookie-domain: ${COOKIE_DOMAIN:}       # 프론트 · API 도메인이 다르면 상위 도메인 (예: .lftall.gg)
     oauth-cookie-secret: ${OAUTH_COOKIE_SECRET:}   # OAuth 중간 상태 쿠키 서명 키. 비면 켤 때마다 임의 생성 (서버 1대일 때만 OK)
   api-url: ${API_URL:http://localhost:8080}         # 이 서버 주소 (인증 서류 url 에 씀)
+  # 디스코드 봇 (5-2). 토큰이 비면 가짜 디스코드 (DM 은 로그로만)
+  # 디스코드 개발자 포털 Redirects 에 추가: http://localhost:8080/api/me/discord/callback · …/api/clans/discord/callback
+  discord:
+    bot-token: ${DISCORD_BOT_TOKEN:}
+    home-guild-id: ${DISCORD_HOME_GUILD_ID:}   # LFTALL 공식 서버 — 디스코드를 연결한 회원을 여기 넣어서 봇 DM 이 닿게
+  mail:
+    enabled: ${MAIL_ENABLED:true}
+    from: ${MAIL_FROM:LFTALL <no-reply@lftall.gg>}
+  jobs:
+    delivery-delay: ${DELIVERY_DELAY:10s}     # DM · 이메일 발송 작업 간격
   # 파일 저장소 (S3 호환). 기본값은 로컬 RustFS (compose.yaml)
   storage:
     endpoint: ${STORAGE_ENDPOINT:http://localhost:9000}   # AWS S3 는 비워 둠, R2 는 https://<계정ID>.r2.cloudflarestorage.com
