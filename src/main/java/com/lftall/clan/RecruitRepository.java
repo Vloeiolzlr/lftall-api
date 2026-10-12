@@ -213,10 +213,11 @@ public class RecruitRepository {
 	}
 
 	/** 지운 글로 들어와 대기 중인 가입 신청 → CLOSED */
-	public int closePendingJoins(UUID recruitId) {
-		return jdbc.update("""
+	public List<UUID> closePendingJoins(UUID recruitId) {
+		return jdbc.queryForList("""
 				UPDATE requests SET status = 'CLOSED', decided_at = now(), from_unread = true
-				WHERE recruit_id = ? AND status = 'PENDING'""", recruitId);
+				WHERE recruit_id = ? AND status = 'PENDING'
+				RETURNING id""", UUID.class, recruitId);
 	}
 
 	/** 마감일 자정이 지난 게시 중 글 → CLOSED. clanId 가 있으면 그 클랜만 (새 글 게시 전 정리) */
