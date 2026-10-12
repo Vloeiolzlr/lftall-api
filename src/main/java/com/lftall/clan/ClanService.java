@@ -41,12 +41,13 @@ import com.lftall.clan.ClanRepository.TeamMemberRow;
 import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
+import com.lftall.discord.DiscordLinkRepository;
 
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 클랜 등록 · 찾기 · 프로필 (2026-10-12 결정, #17)
- * - 디스코드 확인은 DiscordServerChecker (지금은 가짜). 등록 때도 다시 확인
+ * - 디스코드 확인은 DiscordServerChecker (봇). 등록 때도 다시 확인
  * - 등록은 선수(PLAYER)만 · PENDING 으로 생성 · 클랜장은 clan_members(LEADER) + 모든 게임 팀 명단에 들어감
  *   (포지션 · 티어는 선수 프로필의 대표 게임이면 거기서, 아니면 빈 값)
  * - 한 사람이 관리하는 클랜은 1곳 (심사 중 · 인증 클랜의 클랜장 · 운영진이면 409 ALREADY_CLAN_STAFF)
@@ -65,22 +66,29 @@ public class ClanService {
 
 	private final ClanRepository clans;
 	private final DiscordServerChecker discord;
+	private final DiscordLinkRepository invites;
 	private final ClanJoinService joins;
 	private final JsonMapper json;
 
-	public ClanService(ClanRepository clans, DiscordServerChecker discord, ClanJoinService joins, JsonMapper json) {
+	public ClanService(ClanRepository clans, DiscordServerChecker discord, DiscordLinkRepository invites,
+			ClanJoinService joins, JsonMapper json) {
+		this.invites = invites;
 		this.clans = clans;
 		this.discord = discord;
 		this.joins = joins;
 		this.json = json;
 	}
 
-	/** GET /api/clans/discord/verify?serverId= — 봇이 들어간 서버의 정보 · 조건 */
+	/**
+	 * GET /api/clans/discord/verify — 봇이 들어간 서버의 정보 · 조건.
+	 * 서버는 30분 안에 이 회원이 봇을 초대한 곳 (봇 초대 콜백이 기록). ?serverId= 를 주면 그 서버 (가짜 디스코드 · 테스트용)
+	 */
 	public DiscordServerCheck verifyDiscord(AuthSession viewer, String serverId) {
 		requirePlayer(viewer);
 		String id = strip(serverId);
 		if (id == null) {
-			throw invalid("디스코드 서버(serverId)를 보내 주세요");
+			id = invites.recentInvite(viewer.userId()).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST,
+					"DISCORD_NOT_INVITED", "디스코드 서버에 봇을 먼저 초대해 주세요"));
 		}
 		return discord.check(id, viewer.userId()).orElseThrow(ClanService::serverNotFound);
 	}
