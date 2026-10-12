@@ -115,6 +115,16 @@
 - `me/role`: 인증 클랜에서 가장 높은 역할, 비로그인 · 없음이면 `{ role: null }` · `me/brief`: 내가 클랜장 · 운영진인 인증 클랜, 없으면 404
 - 모집 글 가입 신청: `requests` kind `JOIN` + `recruit_id` (팀 없음, 관심 게임은 `payload.interestGames`, 포지션 · 티어는 신청 때 프로필 사본) · 선수만 · 디스코드 연결 필수 · 이미 그 클랜 클랜원 409 `ALREADY_CLAN_MEMBER` · 글마다 대기 1개 409 `JOIN_REQUEST_PENDING` · 관심 게임은 그 클랜 팀 게임 중에서 (0개도 됨) · 한마디 0~150자 · 마감 글 409 `RECRUIT_CLOSED` · 48시간 만료는 4-2 와 같음
 - 모집 글 신청 승인 · 거절은 기존 `…/join-requests/{requestId}/approve|decline` · 관리 화면 · 클랜 프로필 신청 목록에 `game` 없이 보임 · 승인하면 클랜원 + 관심 게임 팀 명단 (포지션 · 티어는 프로필 대표 게임과 같을 때만) · 그 게임으로 다른 클랜에 있으면 409 `ALREADY_IN_CLAN_GAME` · 관심 게임 없으면 클랜원만
+- 클랜대전 기본: `GET /api/clan-wars/me` · `POST /api/clan-wars/{id}/accept|decline` · `DELETE /api/clan-wars/{id}` · `PUT …/lineup` · `POST …/report` — 패키지 `com.lftall.war` · DB 변경 없음 — 2026-10-12 결정 (#25)
+- 대전은 게임 팀 단위 · 그 클랜 클랜장 · 운영진 또는 그 팀 팀장만 (클랜원이면 403 `NOT_CLAN_STAFF`, 남이면 404) · 화면의 "우리 클랜" = 내가 클랜장 · 운영진인 인증 클랜, 없으면 내가 팀장인 클랜 (없으면 404)
+- 대전 만들기는 서비스 안쪽 `WarService.create` 만 (대전 게시판 단계에서 연결, `POST /api/clan-wars` 는 안 만듦) · 같은 게임 · 서버의 다른 클랜 운영 중 팀끼리 · 방식은 게임별 (오버워치 3판 · 5판 / 발로란트 단판 · 3판 / 롤 단판 · 3판 · 5판) · PROPOSED(받은 쪽 INCOMING · 보낸 쪽 OUTGOING) 또는 바로 SCHEDULED
+- 받은 신청: 받은 팀이 수락 → SCHEDULED · 거절 → CANCELED (보낸 쪽은 409 `WAR_NOT_INCOMING`) · 보낸 팀만 취소 (409 `WAR_NOT_OUTGOING`) · 만든 뒤 48시간 또는 경기 시각 중 빠른 쪽이 지나면 화면에서 빠지고 `war.WarJob` 이 CANCELED (5분마다, `lftall.jobs.war-interval`)
+- 출전 명단: `members` = 그 팀 명단 닉네임 · 오버워치 탱1 딜2 힐2 · 발로란트 아무 5명 · 롤 탑 · 정글 · 미드 · 원딜 · 서포터 1명씩 · 포지션마다 앞에 온 사람이 주전, 나머지 교체 (2명까지) · 틀리면 400 `LINEUP_INVALID` · SCHEDULED 이고 경기 전에만 (409 `LINEUP_LOCKED`) · 응답은 주전 먼저
+- 평균 티어: 주전 티어 이름 순서 번호 평균(반올림)이 리그보다 2칸 이상 높으면 400 `LINEUP_TIER_TOO_HIGH` · 빈 티어는 뺌 · 배치 중이면 검사 안 함
+- 결과: 경기 시각이 지나야 (409 `WAR_NOT_STARTED`) · 우리 기준 `"3 : 2"` (`"3:2"` 도 받음), 방식별 고를 수 있는 값만 · 상대가 넣기 전엔 고칠 수 있음 · 같으면 확정, 다르면 DISPUTE + `clan_war_disputes` MISMATCH (판정은 6단계) · 그 뒤 입력 409 `WAR_NOT_REPORTABLE` · 스크린샷은 내가 `WAR_SHOT` 으로 올린 공개 파일 5장까지 (`clan_war_evidence`)
+- 한쪽만 입력: 처음 입력 + 48시간(`auto_confirm_at`)에 `WarJob` 이 그 결과로 확정
+- 확정: Elo K=32 (승강전 48, 프론트 `ratingDeltas` 와 같은 반올림) · 승패 · `last_match_at` · 명단 선수 `clan_team_members.matches` +1 · 레이팅은 1경기부터 바뀜 · 배치 5경기가 끝나면 그 5경기 주전 평균 티어로 리그 (명단 없으면 팀 명단 평균, 그것도 없으면 골드, `clan_team_league_changes` PLACEMENT) · 승강전에서 아래 리그가 이기면 리그 맞바꿈
+- 응답 모양 바뀜 (프론트는 7단계): `when` · `history[].date` 는 UTC ISO · `record` 는 `{ w, l }` · `WarTeam.league`(null = 배치 중) · `placementPlayed` 추가 · `opponents` 는 항상 `[]` · `rank` · `size` 는 같은 게임 · 서버 · 리그 운영 중 팀 레이팅 순 (배치 중 0 · 0) · `req` · `noShow` 는 4-6
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -133,18 +143,18 @@
 - [x] 4단계-1: 클랜 등록 · 조회 (#17 · PR #18)
 - [x] 4단계-2: 클랜 가입 신청 (#19 · PR #20)
 - [x] 4단계-3: 클랜 관리 (#21 · PR #22)
+- [x] 4단계-4: 클랜원 모집 글 (#23 · PR #24)
 
 ## 진행 중
-- [ ] 4단계-4: 클랜원 모집 글 (#23, 브랜치 `feat/23-clan-recruit`)
-  - [x] 조각 1: V10 · `clan/RecruitDtos` · `RecruitRepository`
-  - [x] 조각 2: `JoinRequestRepository` · `ClanJoinService` (모집 글 신청 승인)
-  - [x] 조각 3: `ClanManageRepository` · `ClanManageService` · `ClanRepository` (신청 목록 · 열린 글)
-  - [x] 조각 4: `RecruitService` · `RecruitController` · `RecruitCloseJob`
-  - [x] 조각 5: `RecruitFlowTest` · `FlywayMigrationTest` · PROGRESS.md
+- [ ] 4단계-5: 클랜대전 기본 (#25, 브랜치 `feat/25-clan-war`)
+  - [x] 조각 1: `war/WarDtos` · `WarRules`
+  - [x] 조각 2: `WarRepository` · `WarService`
+  - [x] 조각 3: `WarController` · `WarJob`
+  - [x] 조각 4: `ClanWarFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-4. 클랜 (클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함)
+4. 클랜 (클랜대전 일정 변경 · 취소 · 노쇼 (4-6) → 대전 게시판 (대전 만들기 연결) → 신청함)
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
@@ -154,5 +164,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 4-3 클랜 관리 — 관리 화면 · 설정 · 역할 · 내보내기 · 클랜장 넘기기 · 해체 (테스트 43개 통과)
-- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택은 7단계(프론트 연결)에서
+- 한 일: 4-5 클랜대전 기본 — 우리 클랜 대전 화면 · 받은 신청 수락 · 거절 · 취소 · 출전 명단 · 결과 · 분쟁 · 48시간 자동 확정 · Elo · 배치 리그 (테스트 47개 통과)
+- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시는 7단계(프론트 연결)에서 · 경기 1시간 전 명단 자동 채우기는 아직 없음
