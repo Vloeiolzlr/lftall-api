@@ -26,7 +26,8 @@ public class NotifierRepository {
 	public record RequestCtx(UUID id, String kind, UUID fromUserId, UUID toUserId, UUID toClanId, String position,
 			String tier, String league, boolean promo, String postTitle, Instant startsAt, String format,
 			UUID postLeadUserId, String fromNickname, String authorNickname, String fromClanTag, String fromClanName,
-			String toClanTag, String toClanName, String joinGame, String recruitTitle) {
+			String toClanTag, String toClanName, String joinGame, String recruitTitle, String fromDiscord,
+			String toClanServerId, String toClanInvite) {
 	}
 
 	/** 클랜대전 한 쪽 팀 */
@@ -47,7 +48,7 @@ public class NotifierRepository {
 
 	/** 지원 한 건 — snapshot 의 닉네임 · 포지션 · 티어 */
 	public record ApplicationCtx(UUID id, UUID postingId, String postingTitle, UUID orgOwnerUserId, String orgName,
-			UUID playerUserId, String nickname, String position, String tier) {
+			UUID playerUserId, String nickname, String position, String tier, String contactEmail) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -74,7 +75,9 @@ public class NotifierRepository {
 				       fp.nickname::text AS from_nickname, ap.nickname::text AS author_nickname,
 				       fc.tag::text AS from_tag, fc.name AS from_clan,
 				       tc.tag::text AS to_tag, tc.name AS to_clan,
-				       jt.game AS join_game, rc.title AS recruit_title
+				       jt.game AS join_game, rc.title AS recruit_title,
+				       (SELECT handle FROM user_identities WHERE user_id = r.from_user_id AND provider = 'DISCORD') AS from_discord,
+				       tc.discord_server_id AS to_server, tc.discord_invite AS to_invite
 				FROM requests r
 				LEFT JOIN board_posts b ON b.id = r.board_post_id
 				LEFT JOIN clan_teams bt ON bt.id = b.clan_team_id
@@ -144,13 +147,13 @@ public class NotifierRepository {
 		return jdbc.query("""
 				SELECT a.id, p.id AS posting_id, p.title, o.owner_user_id, o.name AS org_name, a.player_user_id,
 				       a.snapshot ->> 'nickname' AS nickname, a.snapshot ->> 'position' AS position,
-				       a.snapshot ->> 'currentTier' AS tier
+				       a.snapshot ->> 'currentTier' AS tier, p.contact_email
 				FROM applications a JOIN postings p ON p.id = a.posting_id JOIN orgs o ON o.id = p.org_id
 				WHERE a.id = ?""",
 				(rs, i) -> new ApplicationCtx(rs.getObject("id", UUID.class), rs.getObject("posting_id", UUID.class),
 						rs.getString("title"), rs.getObject("owner_user_id", UUID.class), rs.getString("org_name"),
 						rs.getObject("player_user_id", UUID.class), rs.getString("nickname"),
-						rs.getString("position"), rs.getString("tier")),
+						rs.getString("position"), rs.getString("tier"), rs.getString("contact_email")),
 				id).stream().findFirst();
 	}
 
@@ -164,7 +167,8 @@ public class NotifierRepository {
 				rs.getString("format"), rs.getObject("post_lead", UUID.class), rs.getString("from_nickname"),
 				rs.getString("author_nickname"), rs.getString("from_tag"), rs.getString("from_clan"),
 				rs.getString("to_tag"), rs.getString("to_clan"), rs.getString("join_game"),
-				rs.getString("recruit_title"));
+				rs.getString("recruit_title"), rs.getString("from_discord"), rs.getString("to_server"),
+				rs.getString("to_invite"));
 	}
 
 	private static Instant instant(ResultSet rs, String column) throws SQLException {
