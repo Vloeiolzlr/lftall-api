@@ -1,5 +1,8 @@
 package com.lftall.war;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +32,12 @@ public final class WarRules {
 
 	/** 승강전 K (1.5배) */
 	public static final int K_PROMO = 48;
+
+	/** 일정 변경 · 역제안 날짜는 한국 날짜 기준 (2026-10-12 결정, #27) */
+	public static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+	/** 일정 변경 · 역제안: 내일 ~ 14일 뒤 */
+	public static final int RESCHEDULE_DAYS_MAX = 14;
 
 	/**
 	 * 게임 하나의 규칙. leagues 는 [이름, 최소 레이팅] — 프론트가 쓰는 표시용 상수 (실제 리그는 배정값).
@@ -109,6 +118,27 @@ public final class WarRules {
 	public static boolean wins(String score) {
 		String[] p = score.split(" : ");
 		return Integer.parseInt(p[0]) > Integer.parseInt(p[1]);
+	}
+
+	/** 노쇼 몰수승 스코어 (이긴 팀 기준, 프론트 forfeitScore 와 같은 값) — 단판 1:0 · 3판 2:0 · 5판 3:0 */
+	public static String forfeitScore(String format) {
+		return switch (format) {
+			case "단판" -> "1 : 0";
+			case "3판 2선승" -> "2 : 0";
+			default -> "3 : 0";
+		};
+	}
+
+	// ─────────── 일정 ───────────
+
+	/** 바꾸려는 시각이 한국 날짜로 내일 0시 ~ 14일 뒤 23:59 안인지 */
+	public static boolean inRescheduleRange(Instant at, Instant now) {
+		if (at == null) {
+			return false;
+		}
+		LocalDate today = now.atZone(KST).toLocalDate();
+		LocalDate day = at.atZone(KST).toLocalDate();
+		return day.isAfter(today) && !day.isAfter(today.plusDays(RESCHEDULE_DAYS_MAX));
 	}
 
 	// ─────────── Elo ───────────
