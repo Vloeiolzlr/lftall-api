@@ -24,7 +24,7 @@ import com.lftall.board.BoardDtos.Created;
 import com.lftall.board.BoardDtos.PostForm;
 
 /**
- * 대전 게시판 (#29) — 신청 수락(상대 구함 → 클랜대전)은 신청함 단계에서
+ * 대전 게시판 (#29) — 신청 수락(상대 구함 → 클랜대전)은 신청함 (#31, POST /api/inbox/{id}/accept)
  * GET    /api/board?game=&server=  → BoardPost[] (로그인 없이도, 경기 시각 안 지난 열린 글)
  * GET    /api/board/games          → BoardGameData[] (선수)
  * GET    /api/board/me             → BoardViewer (선수)
