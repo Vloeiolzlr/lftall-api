@@ -2,6 +2,10 @@ spring:
   application:
     name: lftall-api
 
+  # 프로젝트 폴더의 .env (KEY=값 형식, 깃 제외)를 읽음. 없으면 그냥 넘어감. 진짜 환경 변수가 있으면 그게 우선
+  config:
+    import: optional:file:.env[.properties]
+
   # 앱 → PgBouncer(6432, transaction 모드)
   datasource:
     url: jdbc:postgresql://localhost:6432/lftall?prepareThreshold=0
