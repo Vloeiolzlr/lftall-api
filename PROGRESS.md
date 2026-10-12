@@ -81,6 +81,14 @@
 - 구단 공개 프로필: 숨긴 구단은 본인 말고 404 · 비로그인이면 `discord` · `email` 뺌 · 인증 서류는 넣지 않음 · `region` · `league` 는 타입 주석대로 코드(`KR` · `TIER1`)
 - 구단 인증 신청: 저장할 때 `verify` 가 BUSINESS · LEAGUE 면 `org_verifications` 1건 + 서류(`org_verification_docs`) · `verifyRef` 는 facts 로 · 신청 이메일 = 계정 이메일 · 서류 없음 400 `VERIFY_DOC_REQUIRED` · 남의 서류 400 `INVALID_UPLOAD` · 대기 중 409 `VERIFICATION_PENDING` · 반려 + 재제출 불가 409 `RESUBMIT_NOT_ALLOWED` · 인증된 구단도 다시 낼 수 있음 · 막히면 구단 정보 저장도 같이 취소
 - 인증 안 된 구단도 공고 등록 가능 (2-4 결정 유지) · 승인 · 반려 · `/api/admin/verifications` 는 6단계
+- 클랜: `GET /api/clans/discord/verify?serverId=` (선수만, `DiscordServerCheck`) · `POST /api/clans` (선수만, `{ clanId }`, 심사 대기 PENDING + `clan_reviews` NEW 1건) · `GET /api/clans` (인증 클랜만, 필터 game · server · league · recruiting · q · sort=rating|active|members 서버에서도 처리) · `GET /api/clans/{id}` (`ClanProfile`) — 2026-10-12 결정
+- 디스코드 봇: 지금은 `clan.FakeDiscordServerChecker` (서버 id 숫자 17~20자리면 통과 · 끝 000 = 멤버 3명 · 끝 999 = 관리자 아님) · 진짜 봇(JDA) · 봇 초대 콜백은 알림 단계에서 `DiscordServerChecker` 로 바꿔 끼움 · 등록 때도 다시 확인 (조건: 멤버 5명 이상 · 초대한 사람 관리자 · 최근 7일 활동)
+- `DiscordServerCheck.age`(화면 문자열) 대신 `createdAt`(UTC ISO, 디스코드 id 에서 꺼냄) — 응답 모양 바뀜, 프론트는 7단계에서
+- 클랜 등록: 클랜장은 `clan_members`(LEADER) + 모든 게임 팀 명단에 들어감 · 포지션 · 티어는 선수 프로필 대표 게임이면 거기서, 아니면 빈 값 · 팀은 PENDING (승인되면 ACTIVE)
+- 클랜 에러 code: `NOT_PLAYER`(403) · `INVALID_CLAN_TAG` · `DISCORD_SERVER_NOT_FOUND` · `DISCORD_CHECK_FAILED`(400) · `ALREADY_CLAN_STAFF` · `ALREADY_IN_CLAN_GAME` · `CLAN_TAG_TAKEN` · `DISCORD_SERVER_TAKEN` · `DISCORD_SERVER_BLOCKED`(409)
+- 한 사람이 관리하는 클랜은 1곳 (심사 중 · 인증 클랜의 클랜장 · 운영진) · 게임마다 클랜 1곳 · 태그는 대소문자 무시 · 반려 · 해체된 클랜의 태그 · 서버는 다시 씀 (재제출 불가 반려 서버만 막음)
+- 클랜 프로필: 심사 중 · 반려는 클랜장 말고 404 · `discordInvite` 는 클랜원만 · `requests` 는 클랜장 · 운영진만(지금은 `[]`) · `myRequestPending` 은 클랜원이 아닌 선수만 · 대표 팀 = 처음 만든 팀 · `joinedAt` UTC ISO
+- 클랜대전 전이라 레이팅 1000 · 2부 · 순위 0/0 · `matches: []` · 리그 없으면 `"배치 중"` (클랜대전 단계에서 채움) · 승인 · 반려(관리자)는 6단계
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -95,16 +103,17 @@
 - [x] 2단계-3: 선수 프로필 (#9 · PR #10)
 - [x] 2단계-4: 공고 (#11 · PR #12)
 - [x] 2단계-5: 지원 · 지원자 처리 · 공고 자동 마감 (#13 · PR #14)
+- [x] 3단계: 구단 등록 · 수정 · 인증 신청 (#15 · PR #16)
 
 ## 진행 중
-- [ ] 3단계: 구단 등록 · 수정 · 인증 신청 (#15, 브랜치 `feat/15-org`)
-  - [x] 조각 1: `org/OrgDtos` · `OrgRepository`
-  - [x] 조각 2: `OrgService` · `OrgController` (내 구단 · 공개 프로필 · 등록 · 수정 · 인증 신청)
-  - [x] 조각 3: `OrgFlowTest` · PROGRESS.md
+- [ ] 4단계-1: 클랜 등록 · 조회 (#17, 브랜치 `feat/17-clan`)
+  - [x] 조각 1: `clan/ClanDtos` · `DiscordServerChecker` · `FakeDiscordServerChecker`
+  - [x] 조각 2: `ClanRepository` · `ClanService` · `ClanController`
+  - [x] 조각 3: `ClanFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-4. 클랜 → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
+4. 클랜 (4-2 가입 신청 · 4-3 클랜 관리) → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
@@ -114,5 +123,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 3단계 구단 — 내 구단 · 공개 프로필 · 등록 · 수정 · 인증 신청 (테스트 37개 통과)
-- 남은 것: 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택은 7단계(프론트 연결)에서
+- 한 일: 4-1 클랜 — 디스코드 확인(가짜) · 등록 · 목록 · 프로필 (테스트 39개 통과)
+- 남은 것: 진짜 디스코드 봇 · 선수 프로필의 `clan` 표시는 클랜 가입 단계에서 · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택은 7단계(프론트 연결)에서

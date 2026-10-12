@@ -1,0 +1,251 @@
+package com.lftall.clan;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * clans · clan_teams · clan_members · clan_team_members · clan_reviews 표 읽기 · 쓰기 (SQL 직접).
+ * 값은 DB 모양 그대로(게임 OW2 · 서버 KR) — 화면 표시값으로 바꾸는 건 ClanService.
+ */
+@Repository
+public class ClanRepository {
+
+	record ClanRow(UUID id, String tag, String name, String intro, String about, Integer foundedYear,
+			String schedule, String voice, String discordServerId, String discordInvite, UUID leaderUserId,
+			String status, String recruitResponse, Instant activeAt, Instant createdAt) {
+	}
+
+	/** 게임 팀. leadPlayerId = 팀장의 선수 프로필 id */
+	record TeamRow(UUID id, UUID clanId, String game, String server, UUID leadPlayerId, int rating, String league,
+			int placementPlayed, int wins, int losses, boolean recruitOpen, List<String> recruitWant,
+			String recruitMinTier) {
+	}
+
+	record MemberRow(UUID userId, UUID playerId, String nickname, String role, Instant joinedAt) {
+	}
+
+	record TeamMemberRow(UUID userId, String game, String position, String tier, int matches) {
+	}
+
+	/** 등록할 때 쓰는 클랜장 선수 정보 (대표 게임 · 포지션 · 티어) */
+	record Player(UUID playerId, String nickname, String game, String position, String tier) {
+	}
+
+	private static final String CLAN_COLUMNS = """
+			c.id, c.tag::text AS tag, c.name, c.intro, c.about, c.founded_year, c.schedule, c.voice,
+			c.discord_server_id, c.discord_invite, c.leader_user_id, c.status, c.recruit_response,
+			coalesce(c.last_active_at, c.verified_at, c.created_at) AS active_at, c.created_at""";
+
+	private static final String TEAM_SELECT = """
+			SELECT t.*, p.id AS lead_player_id FROM clan_teams t
+			JOIN player_profiles p ON p.user_id = t.lead_user_id
+			""";
+
+	private final JdbcTemplate jdbc;
+
+	public ClanRepository(JdbcTemplate jdbc) {
+		this.jdbc = jdbc;
+	}
+
+	// ─────────── 읽기 ───────────
+
+	public Optional<ClanRow> findById(UUID id) {
+		return jdbc.query("SELECT " + CLAN_COLUMNS + " FROM clans c WHERE c.id = ?", this::clan, id).stream()
+			.findFirst();
+	}
+
+	/** 인증 클랜 전부 (클랜 찾기 — 지금은 전체를 받아 화면에서 거름) */
+	public List<ClanRow> findApproved() {
+		return jdbc.query("SELECT " + CLAN_COLUMNS + " FROM clans c WHERE c.status = 'APPROVED'", this::clan);
+	}
+
+	/** 인증 클랜들의 운영 중(ACTIVE) 팀 — 만든 순서 */
+	public List<TeamRow> activeTeamsOfApproved() {
+		return jdbc.query(TEAM_SELECT + """
+				JOIN clans c ON c.id = t.clan_id
+				WHERE c.status = 'APPROVED' AND t.status = 'ACTIVE'
+				ORDER BY t.created_at, t.id""", this::team);
+	}
+
+	/** 한 클랜의 팀 전부 — 만든 순서 (첫 팀 = 대표 팀) */
+	public List<TeamRow> teams(UUID clanId) {
+		return jdbc.query(TEAM_SELECT + "WHERE t.clan_id = ? ORDER BY t.created_at, t.id", this::team, clanId);
+	}
+
+	public Map<UUID, Integer> memberCountsOfApproved() {
+		Map<UUID, Integer> out = new HashMap<>();
+		jdbc.query("""
+				SELECT m.clan_id, count(*) AS n FROM clan_members m
+				JOIN clans c ON c.id = m.clan_id WHERE c.status = 'APPROVED'
+				GROUP BY m.clan_id""",
+				rs -> {
+					out.put(rs.getObject("clan_id", UUID.class), rs.getInt("n"));
+				});
+		return out;
+	}
+
+	/** 클랜원 — 클랜장 · 운영진 · 클랜원 순, 같은 역할은 먼저 들어온 순 */
+	public List<MemberRow> members(UUID clanId) {
+		return jdbc.query("""
+				SELECT m.user_id, p.id AS player_id, p.nickname::text AS nickname, m.role, m.joined_at
+				FROM clan_members m JOIN player_profiles p ON p.user_id = m.user_id
+				WHERE m.clan_id = ?
+				ORDER BY array_position(ARRAY['LEADER', 'STAFF', 'MEMBER'], m.role), m.joined_at""",
+				(rs, i) -> new MemberRow(rs.getObject("user_id", UUID.class), rs.getObject("player_id", UUID.class),
+						rs.getString("nickname"), rs.getString("role"), instant(rs, "joined_at")),
+				clanId);
+	}
+
+	public List<TeamMemberRow> teamMembers(UUID clanId) {
+		return jdbc.query("""
+				SELECT user_id, game, position, tier, matches FROM clan_team_members WHERE clan_id = ?""",
+				(rs, i) -> new TeamMemberRow(rs.getObject("user_id", UUID.class), rs.getString("game"),
+						rs.getString("position"), rs.getString("tier"), rs.getInt("matches")),
+				clanId);
+	}
+
+	/** 이 클랜에서 내 역할 (LEADER · STAFF · MEMBER), 클랜원이 아니면 빈 값 */
+	public Optional<String> roleOf(UUID clanId, UUID userId) {
+		return jdbc.queryForList("SELECT role FROM clan_members WHERE clan_id = ? AND user_id = ?", String.class,
+				clanId, userId).stream().findFirst();
+	}
+
+	/** 심사 중 · 인증 클랜의 클랜장이나 운영진인지 */
+	public boolean isClanStaff(UUID userId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM clan_members m JOIN clans c ON c.id = m.clan_id
+				               WHERE m.user_id = ? AND m.role IN ('LEADER', 'STAFF')
+				                 AND c.status IN ('PENDING', 'APPROVED'))""", Boolean.class, userId));
+	}
+
+	/** 이미 이 게임 팀에 속한 클랜이 있는지 (게임마다 클랜 1곳) */
+	public boolean inClanGame(UUID userId, String game) {
+		return Boolean.TRUE.equals(jdbc.queryForObject(
+				"SELECT EXISTS (SELECT 1 FROM clan_team_members WHERE user_id = ? AND game = ?)", Boolean.class,
+				userId, game));
+	}
+
+	/** 심사 중 · 인증 클랜이 이미 쓰는 태그 (대소문자 무시 — citext) */
+	public boolean tagTaken(String tag) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM clans WHERE tag = ?::citext AND status IN ('PENDING', 'APPROVED'))""",
+				Boolean.class, tag));
+	}
+
+	public boolean discordTaken(String serverId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM clans
+				               WHERE discord_server_id = ? AND status IN ('PENDING', 'APPROVED'))""",
+				Boolean.class, serverId));
+	}
+
+	/** 재제출 불가로 반려된 디스코드 서버 (같은 서버로 다시 신청 못 함) */
+	public boolean discordBlocked(String serverId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM clan_reviews r JOIN clans c ON c.id = r.clan_id
+				               WHERE c.discord_server_id = ? AND r.status = 'REJECTED'
+				                 AND r.allow_resubmit IS FALSE)""", Boolean.class, serverId));
+	}
+
+	public Optional<Player> player(UUID userId) {
+		return jdbc.query("""
+				SELECT id, nickname::text AS nickname, game, position, current_tier, tier_division
+				FROM player_profiles WHERE user_id = ?""",
+				(rs, i) -> {
+					String tier = rs.getString("current_tier");
+					String division = rs.getString("tier_division");
+					if (tier != null && division != null && !division.isBlank()) {
+						tier = tier + " " + division;
+					}
+					return new Player(rs.getObject("id", UUID.class), rs.getString("nickname"), rs.getString("game"),
+							rs.getString("position"), tier);
+				},
+				userId).stream().findFirst();
+	}
+
+	/** 클랜 프로필로 보낸 내 가입 신청이 대기 중인지 */
+	public boolean joinPending(UUID clanId, UUID userId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM requests
+				               WHERE kind = 'JOIN' AND to_clan_id = ? AND from_user_id = ? AND status = 'PENDING')""",
+				Boolean.class, clanId, userId));
+	}
+
+	/** 열려 있는 클랜원 모집 글 (숨긴 글 빼고, 최근 것) */
+	public Optional<UUID> openRecruitId(UUID clanId) {
+		return jdbc.queryForList("""
+				SELECT id FROM clan_recruits
+				WHERE clan_id = ? AND status = 'OPEN' AND hidden_at IS NULL
+				ORDER BY posted_at DESC LIMIT 1""", UUID.class, clanId).stream().findFirst();
+	}
+
+	// ─────────── 쓰기 (등록) ───────────
+
+	/** 클랜 1줄 (PENDING). 태그 · 디스코드 중복은 uq_clans_tag · uq_clans_discord 에 걸림 (DuplicateKeyException) */
+	public UUID insertClan(String tag, String name, String intro, String discordServerId, UUID leaderUserId) {
+		return jdbc.queryForObject("""
+				INSERT INTO clans (tag, name, intro, discord_server_id, leader_user_id)
+				VALUES (?, ?, ?, ?, ?) RETURNING id""", UUID.class, tag, name, intro, discordServerId,
+				leaderUserId);
+	}
+
+	public void insertMember(UUID clanId, UUID userId, String role) {
+		jdbc.update("INSERT INTO clan_members (clan_id, user_id, role) VALUES (?, ?, ?)", clanId, userId, role);
+	}
+
+	/** 게임 팀 1줄 (PENDING — 승인되면 ACTIVE) */
+	public UUID insertTeam(UUID clanId, String game, String server, UUID leadUserId) {
+		return jdbc.queryForObject("""
+				INSERT INTO clan_teams (clan_id, game, server, lead_user_id)
+				VALUES (?, ?, ?, ?) RETURNING id""", UUID.class, clanId, game, server, leadUserId);
+	}
+
+	/** 팀 명단 1줄. 같은 게임의 다른 클랜에 이미 있으면 (game, user_id) UNIQUE 에 걸림 */
+	public void insertTeamMember(UUID teamId, UUID clanId, String game, UUID userId, String position, String tier) {
+		jdbc.update("""
+				INSERT INTO clan_team_members (team_id, clan_id, game, user_id, position, tier)
+				VALUES (?, ?, ?, ?, ?, ?)""", teamId, clanId, game, userId, position, tier);
+	}
+
+	/** 관리자 심사 1건 (NEW). teams = ClanTeamApplication[] · discordCheck = 봇 확인 결과 사본 */
+	public void insertReview(UUID clanId, String teamsJson, String discordCheckJson, UUID applicantUserId) {
+		jdbc.update("""
+				INSERT INTO clan_reviews (clan_id, kind, teams, discord_check, applicant_user_id)
+				VALUES (?, 'NEW', ?::jsonb, ?::jsonb, ?)""", clanId, teamsJson, discordCheckJson, applicantUserId);
+	}
+
+	// ─────────── 안쪽 ───────────
+
+	private ClanRow clan(ResultSet rs, int i) throws SQLException {
+		return new ClanRow(rs.getObject("id", UUID.class), rs.getString("tag"), rs.getString("name"),
+				rs.getString("intro"), rs.getString("about"), (Integer) rs.getObject("founded_year", Integer.class),
+				rs.getString("schedule"), rs.getString("voice"), rs.getString("discord_server_id"),
+				rs.getString("discord_invite"), rs.getObject("leader_user_id", UUID.class), rs.getString("status"),
+				rs.getString("recruit_response"), instant(rs, "active_at"), instant(rs, "created_at"));
+	}
+
+	private TeamRow team(ResultSet rs, int i) throws SQLException {
+		return new TeamRow(rs.getObject("id", UUID.class), rs.getObject("clan_id", UUID.class), rs.getString("game"),
+				rs.getString("server"), rs.getObject("lead_player_id", UUID.class), rs.getInt("rating"),
+				rs.getString("league"), rs.getInt("placement_played"), rs.getInt("wins"), rs.getInt("losses"),
+				rs.getBoolean("recruit_open"), Arrays.asList((String[]) rs.getArray("recruit_want").getArray()),
+				rs.getString("recruit_min_tier"));
+	}
+
+	private static Instant instant(ResultSet rs, String column) throws SQLException {
+		var t = rs.getObject(column, OffsetDateTime.class);
+		return t == null ? null : t.toInstant();
+	}
+
+}
