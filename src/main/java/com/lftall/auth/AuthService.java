@@ -78,9 +78,10 @@ public class AuthService {
 	public LoggedIn login(String email, String password, String userAgent, String ip) {
 		User user = users.findByEmail(email.trim()).orElse(null);
 		String hash = (user == null || user.getPasswordHash() == null) ? dummyHash : user.getPasswordHash();
-		boolean ok = encoder.matches(password, hash) && user != null && user.getPasswordHash() != null;
+		boolean ok = encoder.matches(password, hash) && user != null && user.getPasswordHash() != null
+				&& user.getRole() != User.Role.ADMIN; // 관리자는 2단계 인증이 있는 /api/auth/admin/login 으로만 (#37)
 		if (!ok) {
-			// 이메일이 없는지 · 비밀번호가 틀렸는지 · 소셜 전용인지 구분하지 않음
+			// 이메일이 없는지 · 비밀번호가 틀렸는지 · 소셜 전용인지 · 관리자인지 구분하지 않음
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 맞지 않습니다");
 		}
 		checkCanLogin(user);
@@ -88,7 +89,7 @@ public class AuthService {
 	}
 
 	/** 정지 · 탈퇴 대기 회원은 로그인 막음 */
-	static void checkCanLogin(User user) {
+	public static void checkCanLogin(User user) {
 		switch (user.getStatus()) {
 			case ACTIVE -> {
 			}
