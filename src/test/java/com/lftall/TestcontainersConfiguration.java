@@ -47,4 +47,15 @@ class TestcontainersConfiguration {
 		};
 	}
 
+	// PC 의 .env 에 진짜 봇 토큰이 있어도 테스트는 가짜 디스코드 · 가짜 메일로. 발송 작업은 테스트가 직접 부름
+	@Bean
+	DynamicPropertyRegistrar deliveryProperties() {
+		return registry -> {
+			registry.add("lftall.discord.bot-token", () -> "");
+			registry.add("lftall.discord.home-guild-id", () -> "100000000000000777");
+			registry.add("lftall.mail.enabled", () -> "false");
+			registry.add("lftall.jobs.delivery-delay", () -> "1d");
+		};
+	}
+
 }
