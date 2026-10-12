@@ -1,0 +1,246 @@
+package com.lftall.notification;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
+
+import com.lftall.common.mail.Mailer;
+import com.lftall.common.mail.Mailer.Mail;
+import com.lftall.discord.DiscordClient;
+import com.lftall.discord.DiscordClient.DiscordException;
+import com.lftall.notification.DeliveryRepository.Content;
+import com.lftall.notification.DeliveryRepository.Due;
+import com.lftall.notification.DeliveryRepository.Recipient;
+import com.lftall.notification.NotificationDtos.AlertPref;
+
+/**
+ * 사이트 알림을 디스코드 DM · 이메일로도 보내기 (2026-10-12 결정, #35)
+ * - 쌓기: 알림과 같은 트랜잭션에서 종류별 스위치를 보고 발송 대기표에 넣음. DM 스위치가 켜졌는데 디스코드 미연결이면 이메일로 대신
+ * - 보내기: 예약 작업이 10초마다. 실패하면 1분 · 5분 · 30분 뒤 다시 (총 4번). DM 이 막혔거나(디스코드 4xx) 끝내 실패하면 이메일로 대신
+ * - 하나라도 실제로 보내면 그 알림 dm = true. 문구는 사이트 알림과 같음 + "확인하기" 링크
+ * - 활동 중(ACTIVE)이 아닌 회원 · 관리자에게는 안 보냄
+ */
+@Service
+public class DeliveryService {
+
+	private static final Logger log = LoggerFactory.getLogger(DeliveryService.class);
+
+	static final int MAX_ATTEMPTS = 4;
+	static final int BATCH = 50;
+
+	/** 알림과 함께 넘기는 것. emailTo = 회원 이메일 대신 보낼 곳, note = DM · 이메일에 덧붙일 줄, invite = DM 에 클랜 서버 초대 링크 */
+	public record Extras(String emailTo, String note, String inviteServerId, String inviteFallback) {
+
+		public static final Extras NONE = new Extras(null, null, null, null);
+
+	}
+
+	/** 알림 한 건 = 받는 사람 한 명 */
+	public record Created(UUID notificationId, Instant createdAt, UUID userId) {
+	}
+
+	private final DeliveryRepository deliveries;
+	private final NotificationRepository notifications;
+	private final DiscordClient discord;
+	private final Mailer mailer;
+	private final String webUrl;
+
+	public DeliveryService(DeliveryRepository deliveries, NotificationRepository notifications, DiscordClient discord,
+			Mailer mailer, @Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
+		this.deliveries = deliveries;
+		this.notifications = notifications;
+		this.discord = discord;
+		this.mailer = mailer;
+		this.webUrl = webUrl;
+	}
+
+	// ─────────── 쌓기 (NotificationService.send 가 같은 트랜잭션에서 부름) ───────────
+
+	public void enqueue(String kind, List<Created> created, Extras extras) {
+		Map<UUID, Recipient> who = deliveries.recipients(created.stream().map(Created::userId).toList());
+		for (Created c : created) {
+			Recipient r = who.get(c.userId());
+			if (r == null || !r.active()) {
+				continue;
+			}
+			AlertPref pref = prefs(r).get(kind);
+			if (pref == null) { // 관리자 · 그 역할에 없는 종류
+				continue;
+			}
+			boolean dm = pref.dm() && r.discordId() != null;
+			boolean email = pref.email() || (pref.dm() && r.discordId() == null); // DM 을 못 보내면 이메일로 대신
+			if (dm) {
+				deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "DM", null, extras.note(),
+						extras.inviteServerId(), extras.inviteFallback());
+			}
+			if (email) {
+				deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "EMAIL", extras.emailTo(),
+						extras.note(), null, extras.inviteFallback());
+			}
+		}
+	}
+
+	private Map<String, AlertPref> prefs(Recipient r) {
+		Map<String, AlertPref> defaults = NotificationService.DEFAULTS.get(r.role());
+		if (defaults == null) {
+			return Map.of();
+		}
+		Map<String, AlertPref> saved = notifications.prefs(r.userId());
+		var out = new java.util.HashMap<String, AlertPref>(defaults);
+		out.putAll(saved);
+		return out;
+	}
+
+	// ─────────── 보내기 (DeliveryJob) ───────────
+
+	/** 보낼 차례인 것 BATCH 개씩, 없을 때까지. 보낸(시도한) 개수 */
+	public int sendDue() {
+		int total = 0;
+		List<Due> batch;
+		do {
+			batch = deliveries.claim(BATCH);
+			batch.forEach(this::deliver);
+			total += batch.size();
+		}
+		while (batch.size() == BATCH);
+		return total;
+	}
+
+	private void deliver(Due d) {
+		Content c = deliveries.content(d.notificationId(), d.notificationAt()).orElse(null);
+		if (c == null) { // 90일이 지나 알림이 지워짐
+			deliveries.close(d.id(), "FAILED", "알림이 없음");
+			return;
+		}
+		if ("DM".equals(d.channel())) {
+			dm(d, c);
+		}
+		else {
+			email(d, c);
+		}
+	}
+
+	private void dm(Due d, Content c) {
+		String discordId = deliveries.discordId(d.userId()).orElse(null);
+		if (discordId == null) { // 그사이 연결 해제
+			deliveries.close(d.id(), "SKIPPED", "디스코드 미연결");
+			fallbackToEmail(d);
+			return;
+		}
+		try {
+			discord.sendDm(discordId, dmText(c, d.note(), invite(d)));
+			deliveries.sent(d.id());
+			deliveries.markDm(d.notificationId(), d.notificationAt());
+		}
+		catch (DiscordException e) {
+			fail(d, e.getMessage(), e.permanent(), true);
+		}
+		catch (RuntimeException e) {
+			fail(d, e.toString(), false, true);
+		}
+	}
+
+	private void email(Due d, Content c) {
+		String to = d.emailTo() != null ? d.emailTo() : deliveries.email(d.userId()).orElse(null);
+		if (to == null) {
+			deliveries.close(d.id(), "SKIPPED", "보낼 이메일 없음");
+			return;
+		}
+		try {
+			mailer.send(mail(to, c, d.note(), d.inviteFallback()));
+			deliveries.sent(d.id());
+			deliveries.markDm(d.notificationId(), d.notificationAt());
+		}
+		catch (RuntimeException e) {
+			fail(d, e.getMessage(), false, false);
+		}
+	}
+
+	/** permanent 거나 횟수를 다 쓰면 FAILED (DM 이면 이메일로 대신), 아니면 다음 시도 */
+	private void fail(Due d, String error, boolean permanent, boolean dm) {
+		if (permanent || d.attempts() >= MAX_ATTEMPTS) {
+			log.warn("{} 발송 포기 ({}회): {}", d.channel(), d.attempts(), error);
+			deliveries.close(d.id(), "FAILED", error);
+			if (dm) {
+				fallbackToEmail(d);
+			}
+		}
+		else {
+			deliveries.retryLater(d.id(), error);
+		}
+	}
+
+	private void fallbackToEmail(Due d) {
+		deliveries.insert(d.notificationId(), d.notificationAt(), d.userId(), "EMAIL", d.emailTo(), d.note(), null,
+				d.inviteFallback());
+	}
+
+	/** 클랜 가입 승인 DM: 봇이 1회용 초대 링크를 만들고, 안 되면 클랜에 저장된 링크 */
+	private String invite(Due d) {
+		if (d.inviteServerId() != null) {
+			try {
+				return discord.createInvite(d.inviteServerId());
+			}
+			catch (RuntimeException e) {
+				log.info("초대 링크 만들기 실패 → 저장된 링크: {}", e.getMessage());
+			}
+		}
+		return d.inviteFallback();
+	}
+
+	// ─────────── 문구 ───────────
+
+	String dmText(Content c, String note, String invite) {
+		var s = new StringBuilder("**").append(c.title()).append("**");
+		line(s, c.body());
+		line(s, note);
+		if (invite != null) {
+			line(s, "클랜 디스코드 초대 링크: " + invite);
+		}
+		line(s, c.cta() + " → " + webUrl + c.href());
+		return s.toString();
+	}
+
+	Mail mail(String to, Content c, String note, String invite) {
+		String link = webUrl + c.href();
+		var text = new StringBuilder(c.title());
+		line(text, c.body());
+		line(text, note);
+		if (invite != null) {
+			line(text, "클랜 디스코드 초대 링크: " + invite);
+		}
+		text.append("\n\n").append(c.cta()).append(": ").append(link);
+
+		var html = new StringBuilder("<div style=\"font-family:sans-serif;font-size:15px;line-height:1.6\">")
+				.append("<p style=\"font-size:17px;font-weight:700\">").append(esc(c.title())).append("</p>");
+		for (String p : new String[] { c.body(), note, invite == null ? null : "클랜 디스코드 초대 링크: " + invite }) {
+			if (p != null && !p.isBlank()) {
+				html.append("<p>").append(esc(p)).append("</p>");
+			}
+		}
+		html.append("<p><a href=\"").append(esc(link))
+				.append("\" style=\"display:inline-block;padding:10px 16px;background:#111;color:#fff;"
+						+ "border-radius:8px;text-decoration:none\">")
+				.append(esc(c.cta())).append("</a></p>")
+				.append("<p style=\"color:#888;font-size:13px\">알림 설정에서 이메일 알림을 끌 수 있어요.</p></div>");
+		return new Mail(to, "[LFTALL] " + c.title(), text.toString(), html.toString());
+	}
+
+	private static void line(StringBuilder s, String text) {
+		if (text != null && !text.isBlank()) {
+			s.append('\n').append(text);
+		}
+	}
+
+	private static String esc(String s) {
+		return HtmlUtils.htmlEscape(s);
+	}
+
+}

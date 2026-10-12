@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.DeliveryService.Extras;
 import com.lftall.notification.NotificationDtos.AccountSettings;
 import com.lftall.notification.NotificationDtos.AlertForm;
 import com.lftall.notification.NotificationDtos.AlertPref;
@@ -30,7 +31,7 @@ import com.lftall.notification.NotificationRepository.NewNotification;
  * - 목록: 최신순 50개, ?cursor=마지막 알림 id 로 다음, 90일 지난 건 안 보임. 안 읽은 수 API 는 없음 (프론트가 셈)
  * - 읽음: 남의 알림 · 없는 알림 404, 이미 읽은 건 그냥 성공
  * - 스위치: 줄이 없으면 프론트 목업과 같은 기본값. 구단은 POSTING · NOTICE · REPORT 만 (다른 종류는 400)
- * - DM · 이메일 발송은 5-2 단계 (그때 dm = true)
+ * - DM · 이메일: 알림과 같은 트랜잭션에서 발송 대기표에 넣음 → DeliveryJob 이 보냄 (5-2, #35)
  */
 @Service
 public class NotificationService {
@@ -56,9 +57,11 @@ public class NotificationService {
 					NotificationDtos.REPORT, new AlertPref(true, false)));
 
 	private final NotificationRepository notifications;
+	private final DeliveryService deliveries;
 
-	public NotificationService(NotificationRepository notifications) {
+	public NotificationService(NotificationRepository notifications, DeliveryService deliveries) {
 		this.notifications = notifications;
+		this.deliveries = deliveries;
 	}
 
 	// ─────────── 쌓기 (다른 서비스가 부름) ───────────
@@ -70,6 +73,13 @@ public class NotificationService {
 	@Transactional
 	public void send(Collection<UUID> to, UUID actor, String kind, String href, String cta,
 			Function<ZoneId, Msg> text) {
+		send(to, actor, kind, href, cta, text, Extras.NONE);
+	}
+
+	/** extras: DM · 이메일에만 덧붙일 것 (신청자 디스코드 · 클랜 초대 링크 · 공고 연락 이메일) */
+	@Transactional
+	public void send(Collection<UUID> to, UUID actor, String kind, String href, String cta,
+			Function<ZoneId, Msg> text, Extras extras) {
 		var users = new LinkedHashSet<UUID>(to);
 		users.remove(null);
 		users.remove(actor);
@@ -83,7 +93,7 @@ public class NotificationService {
 			Msg m = cache.computeIfAbsent(zones.getOrDefault(u, NotificationRepository.zone(null)), text);
 			rows.add(new NewNotification(u, kind, m.title(), m.body(), href, cta));
 		}
-		notifications.insert(rows);
+		deliveries.enqueue(kind, notifications.insert(rows), extras);
 	}
 
 	// ─────────── 목록 · 읽음 ───────────
@@ -158,7 +168,12 @@ public class NotificationService {
 		notifications.savePref(me, f.alertId(), def, f.channel(), f.on());
 	}
 
-	/** 이 회원의 종류별 스위치 (기본값 + 저장한 값) — 5-2 발송에서도 씀 */
+	/** 역할별 기본값 (관리자 등 없는 역할은 빈 값) — 디스코드 해제가 씀 */
+	public static Map<String, AlertPref> defaults(String role) {
+		return DEFAULTS.getOrDefault(role, Map.of());
+	}
+
+	/** 이 회원의 종류별 스위치 (기본값 + 저장한 값) */
 	public Map<String, AlertPref> alerts(UUID userId, String role) {
 		Map<String, AlertPref> saved = notifications.prefs(userId);
 		var out = new LinkedHashMap<String, AlertPref>();
