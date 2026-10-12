@@ -135,6 +135,20 @@
 - 소명: 신고당한 팀만, 24시간 안에 한 번, 글 필수 · 스크린샷 5장까지 (아니면 409 `EXPLAIN_NOT_ALLOWED`) → 운영팀 판정 대기 (6단계)
 - 몰수승: 소명 없이 24시간 → `WarJob` 이 신고한 팀 승리 (단판 1:0 · 3판 2:0 · 5판 3:0) · 레이팅 · 승패 · 배치 · 승강전은 보통 승리와 같고 선수 경기 수는 안 셈 · 분쟁 DECIDED (`decided_by` 없음) · 기록의 `judged` = 운영팀 판정(`decided_by` 있음)만 true
 - 명단 자동 채우기는 넣지 않음 (배치 때 명단이 없으면 팀 명단 평균을 씀)
+- 대전 게시판: `GET /api/board?game=&server=` · `/api/board/games` · `/api/board/me` · `POST /api/board` · `PATCH /api/board/{id}` · `POST …/close` · `POST · DELETE …/apply` — `com.lftall.board` (`BoardDtos` · `BoardRules` · `BoardRepository` · `BoardService` · `BoardController` · `BoardJob`), DB 변경 없음 — 2026-10-12 결정 (#29)
+- 글쓴이: 상대 구함 · 용병 구함 = 그 게임 팀의 클랜장 · 운영진 · 팀장 (403 `NOT_CLAN_STAFF`), 서버 = 팀 서버 · 리그 = 팀 리그 (배치 중이면 명단 평균 티어로 임시 리그, 없으면 골드) · 용병 지원 = 프로필 주 게임만 (그 게임 클랜 명단에 있으면 409 `ALREADY_IN_CLAN_GAME`), 서버 = 프로필 지역 (KR · ASIA · NA)
+- 요청에 `game` 추가 (요청 모양 바뀜, 프론트는 7단계) · `needs` 대신 `positions` 도 받음 · 포지션은 게임별 (OW 탱커 · 딜러 · 힐러 / VAL 타격대 · 척후대 · 감시자 · 전략가 / LOL 탑 · 정글 · 미드 · 원딜 · 서포터)
+- 글: 제목 60 · 본문 1000 · 경기 시각은 지금 이후 ~ 작성자 시간대로 14일 뒤 23:59 · 방식은 그 게임 것 (용병 지원은 비워도 됨) · 상대 구함 명단 5 ~ 12명 · 용병 구함 명단 1 ~ 12명 + 구하는 포지션 1 ~ 5개 · `minTier` 는 용병 구함만 ("상관없음" = 없음)
+- 용병 지원: 포지션 1개, 티어는 프로필에서 (주 포지션 = 현재 티어 + 단계, 나머지 = 부 포지션 티어, 없으면 409 `TIER_MISSING`) · 리그 = 그 티어 이름 · `mercTier = [포지션, 티어]`
+- 열린 글 수: 팀마다 3개 · 선수마다 용병 지원 1개 (409 `BOARD_POST_LIMIT`)
+- 수정 · 마감: 작성자만 (403 `NOT_BOARD_AUTHOR`) · 열린 글만 (409 `BOARD_POST_CLOSED`) · 종류 · 게임은 못 바꿈 (400) · 마감하면 받은 대기 신청 CLOSED · 수정 알림은 알림 단계
+- 자동 내림: 목록은 경기 시각 지난 글을 빼고, `BoardJob`(5분)이 그 글을 CLOSED + 대기 신청 CLOSED · 답 없는 신청도 기한(48시간 또는 경기 시각) 지나면 CLOSED
+- 신청 (`requests`): 상대 구함 = `MATCH` (신청 팀 → 글쓴 클랜) · 용병 구함 = `MERC` (선수 → 글쓴 클랜, 포지션 필수 · 글이 구하는 것만) · 용병 지원 = `OFFER` (클랜 팀 → 선수) · 디스코드 연결 필수 (409 `DISCORD_NOT_LINKED`) · 메시지 500자 · 글마다 대기 하나 (409 `BOARD_APPLY_PENDING`) · 우리 글 409 `OWN_BOARD_POST` · 취소 뒤 다시 신청 가능 · 취소할 게 없으면 409 `REQUEST_NOT_PENDING` · 신청 시점 사본은 `payload` (리그 · 승강전 · 팀 명단 / 포지션 · 티어)
+- 같은 리그: 상대 구함 신청 팀의 게시판 리그 = 글 리그 (아니면 409 `LEAGUE_MISMATCH`), 승강전 조건이면 통과 · `minTier` 미달은 막지 않음 (프론트 경고만) · 용병 구함에 그 클랜 클랜원이면 409 `ALREADY_CLAN_MEMBER`
+- `promo: true`: 보는 팀이 리그 1위이고 글쓴 팀이 바로 위 리그 최하위, 두 리그 모두 배치 끝난 팀 10팀 이상 (한 방향만)
+- 응답 모양 바뀜 (프론트는 7단계): `when` → `startsAt` (UTC ISO) · `meta` → `format` · `authorMeta` → `rank`(클랜 글, 배치 중 0) · `warMatches`(선수 글) · `game` · `server` 코드 추가 · `BoardViewer.clan.rank` 숫자 · `BoardGameData.cfg` = `{ game, server }` 코드 (LOL 포함) · `mine` · `promo` 는 로그인했을 때 true 인 것만
+- 목록은 로그인 없이도 (`game` · `server` 를 빼면 전체, 경기 시각 순 200개) · `/games` · `/me` 는 선수만 (ORG 403 `NOT_PLAYER`) · `/games` = 내가 다루는 팀 게임마다, 없으면 프로필 주 게임 하나 · `/me` = 처음 만든 팀 게임 기준
+- 신청 수락(상대 구함 → 클랜대전 SCHEDULED) · 거절은 신청함 단계, 알림 발송은 알림 단계
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -155,18 +169,18 @@
 - [x] 4단계-3: 클랜 관리 (#21 · PR #22)
 - [x] 4단계-4: 클랜원 모집 글 (#23 · PR #24)
 - [x] 4단계-5: 클랜대전 기본 (#25 · PR #26)
+- [x] 4단계-6: 클랜대전 일정 변경 · 취소 · 노쇼 (#27 · PR #28)
 
 ## 진행 중
-- [ ] 4단계-6: 클랜대전 일정 변경 · 취소 · 노쇼 (#27, 브랜치 `feat/27-clan-war-request`)
-  - [x] 조각 1: V11 · `FlywayMigrationTest` · `WarDtos`
-  - [x] 조각 2: `WarRules` · `WarRepository` · `WarRequestRepository`
-  - [x] 조각 3: `WarService` · `WarRequestService`
-  - [x] 조각 4: `WarController` · `WarJob`
-  - [x] 조각 5: `ClanWarRequestFlowTest` · `ClanWarFlowTest` · PROGRESS.md
+- [ ] 4단계-7: 대전 게시판 (#29, 브랜치 `feat/29-board`)
+  - [x] 조각 1: `BoardDtos` · `BoardRules`
+  - [x] 조각 2: `BoardRepository` · `BoardService`
+  - [x] 조각 3: `BoardController` · `BoardJob`
+  - [x] 조각 4: `BoardFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-4. 클랜 (대전 게시판 (대전 만들기 연결) → 신청함)
+4. 클랜 (신청함 — 게시판 신청 수락 → 클랜대전 만들기)
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
@@ -176,5 +190,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 4-6 클랜대전 일정 변경 · 취소 · 노쇼 — 역제안 · 일정 변경 · 취소 요청 · 답 · 철회 · 24시간 만료 · 노쇼 신고 · 소명 · 24시간 몰수승 (테스트 49개 통과)
-- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`)은 7단계(프론트 연결)에서 · 노쇼 소명 요청 알림은 알림 단계에서
+- 한 일: 4-7 대전 게시판 — 목록 · 게임별 화면 · 보는 사람 · 글쓰기 · 수정 · 마감 · 자동 내림 · 신청 · 신청 취소 (테스트 51개 통과)
+- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`)은 7단계(프론트 연결)에서 · 노쇼 소명 요청 · 게시판 신청 · 수정 알림은 알림 단계에서 · 게시판 신청 수락은 신청함 단계에서
