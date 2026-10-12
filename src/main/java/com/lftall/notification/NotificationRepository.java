@@ -15,6 +15,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.notification.DeliveryService.Created;
 import com.lftall.notification.NotificationDtos.AlertPref;
 import com.lftall.notification.NotificationDtos.AppNotification;
 
@@ -45,17 +46,13 @@ public class NotificationRepository {
 
 	// ─────────── 알림 ───────────
 
-	public void insert(List<NewNotification> list) {
-		jdbc.batchUpdate("""
-				INSERT INTO notifications (user_id, kind, title, body, href, cta) VALUES (?, ?, ?, ?, ?, ?)""",
-				list, list.size(), (ps, n) -> {
-					ps.setObject(1, n.userId());
-					ps.setString(2, n.kind());
-					ps.setString(3, n.title());
-					ps.setString(4, n.body());
-					ps.setString(5, n.href());
-					ps.setString(6, n.cta());
-				});
+	/** 한 건씩 넣고 (id, created_at) 을 돌려줌 — DM · 이메일 발송 대기표가 씀 */
+	public List<Created> insert(List<NewNotification> list) {
+		return list.stream().map(n -> jdbc.queryForObject("""
+				INSERT INTO notifications (user_id, kind, title, body, href, cta) VALUES (?, ?, ?, ?, ?, ?)
+				RETURNING id, created_at""",
+				(rs, i) -> new Created(rs.getObject("id", UUID.class), instant(rs, "created_at"), n.userId()),
+				n.userId(), n.kind(), n.title(), n.body(), n.href(), n.cta())).toList();
 	}
 
 	/** 최신순 limit 개. cursor 가 있으면 그 알림보다 오래된 것만 (커서 = 마지막으로 받은 알림 id) */

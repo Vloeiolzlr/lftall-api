@@ -165,6 +165,18 @@
 - 스위치: 줄이 없으면 프론트 목업 기본값 (선수: 신청 · 결과 · 지원 이메일+DM, 대전 DM만, 공지 · 신고 이메일만 / 구단: 공고 이메일+DM, 공지 · 신고 이메일만) · 구단이 APPLY · RESULT · WAR 를 바꾸면 400 · 관리자는 404
 - 설정 응답: `loginMethod` 에 이메일 가입자용 `"EMAIL"` 추가 (프론트 타입은 7단계) · `roleLabel` = `"선수"` / `"구단 ({구단 이름} 관리자)"` · `discord.connectedAt` = 그 회원 시간대 날짜
 - 파티션 예약 작업: 매일 03:00 UTC (`lftall.jobs.partition-cron`, ShedLock `partitions`) — 알림 · 처리 기록 파티션 3달 앞까지 만들기 + 90일 지난 알림 파티션 지우기
+- DM · 이메일 발송: V13 `notification_deliveries` (발송 대기표) · `discord_bot_invites` — `com.lftall.notification` (`DeliveryService` · `DeliveryRepository` · `DeliveryJob`), `com.lftall.discord` (`DiscordClient` · `RestDiscordClient` · `FakeDiscordClient` · `DiscordConfig` · `DiscordLinkService` · `DiscordLinkRepository` · `DiscordController`), `com.lftall.common.mail.Mailer` — 2026-10-12 결정 (#35)
+- 키: `.env` (깃 제외, `spring.config.import: optional:file:.env[.properties]`) · 양식 `.env.example` · `DISCORD_BOT_TOKEN` 이 비면 가짜 디스코드 (DM 은 로그로만, 서버 확인은 id 끝 …000 · …999 규칙) · 테스트는 늘 가짜 디스코드 · 가짜 메일
+- 봇: 라이브러리 없이 디스코드 REST v10 (`RestClient`) — 상시 접속 없음, 봇은 오프라인 표시 · 봇 권한 채널 보기 + 초대 링크 만들기 (1025) · "Server Members Intent" 켜야 멤버 수를 셈
+- DM 이 닿게: LFTALL 공식 서버(`DISCORD_HOME_GUILD_ID`)에 디스코드 연결 · 디스코드 로그인 때 넣음 (`guilds.join`, 실패해도 연결 · 로그인은 그대로)
+- 언제 보내나: 사이트 알림은 늘 쌓이고, 종류별 스위치대로 DM · 이메일 · DM 스위치가 켜졌는데 디스코드 미연결 · DM 막힘(디스코드 4xx) · 4번 실패면 이메일로 대신 (이메일 스위치가 꺼져 있어도) · 알림 하나에 DM · 이메일 한 번씩만 · 하나라도 보내면 그 알림 `dm: true` · 활동 중이 아닌 회원 · 관리자에게는 안 보냄
+- 발송: 알림과 같은 트랜잭션에서 대기표에 쌓고 10초마다 (`lftall.jobs.delivery-delay`) 50개씩 · 실패하면 1분 · 5분 · 30분 뒤 다시 (총 4번) 그다음 FAILED · `SKIP LOCKED` 라 서버 여러 대여도 ShedLock 없이 · 발송 기록은 90일 뒤 파티션 작업이 지움
+- 문구: 사이트 알림과 같은 제목 · 본문 + "{버튼 문구} → {WEB_URL}{href}" · 받은 신청엔 `신청자 디스코드: @…` · 클랜 가입 승인 DM 엔 봇이 만든 7일 · 1회용 초대 링크 (안 되면 클랜에 저장된 `discordInvite`, 이메일은 저장된 링크) · 이메일 제목 `[LFTALL] {제목}` · HTML + 글자 버전
+- 이메일: Spring Mail (SMTP) · 로컬 compose 의 Mailpit (SMTP 1025, 받은 메일은 http://localhost:8025) · 운영은 `MAIL_HOST` 등 env 만 바꿈 · 메일 서버 상태는 health 에서 뺌 · 새 지원자 이메일은 공고 연락 이메일로 (없으면 구단 로그인 이메일), 나머지는 로그인 이메일
+- 디스코드 연결: `GET /api/me/discord/connect?redirect=` → 디스코드 승인(identify guilds.join) → `GET /api/me/discord/callback` → `{WEB_URL}{redirect}?discord=connected` (실패면 `?discord=error&code=DISCORD_TAKEN | DISCORD_STATE | DISCORD_CANCELED | DISCORD_FAILED`) · 비로그인이면 프론트 `/login?next=` · 중간 상태는 10분 쿠키 `lftall_discord_oauth` · 디스코드 개발자 포털 Redirects 에 콜백 2개 등록
+- `POST /api/me/discord` → `{ handle }` 또는 400 `DISCORD_NOT_LINKED` · `DELETE /api/me/discord` → 204, 디스코드로 가입한 계정(비밀번호 · 구글 없음)은 409 `DISCORD_LOGIN_ACCOUNT` · 해제하면 모든 종류 DM 스위치 끔 · 프로필 디스코드는 연결된 핸들이라 함께 사라짐
+- 클랜 봇 초대: `GET /api/clans/discord/invite?redirect=` (가짜면 `&serverId=`) → 디스코드 봇 초대(bot identify) → `GET /api/clans/discord/callback` → `{WEB_URL}/me/clan/new?discord=invited` · `GET /api/clans/discord/verify` 는 파라미터 없이 30분 안에 초대한 서버 (없으면 400 `DISCORD_NOT_INVITED`, `?serverId=` 도 받음) · 관리자 = 서버 주인 · 관리자 · 서버 관리 권한, 최근 활동 = 7일 안 어느 채널이든 메시지(마지막 메시지 시각만 봄)
+- 이번에 안 한 것: 서비스 공지 · 광고 공지 발송, 클랜 심사 결과 이메일 · DM → 관리자 단계 · 이메일 인증 · 비밀번호 설정 API → 나중
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -188,22 +200,25 @@
 - [x] 4단계-6: 클랜대전 일정 변경 · 취소 · 노쇼 (#27 · PR #28)
 - [x] 4단계-7: 대전 게시판 (#29 · PR #30)
 - [x] 4단계-8: 신청함 (#31 · PR #32)
+- [x] 5단계-1: 사이트 알림 (#33 · PR #34)
 
 ## 진행 중
-- [ ] 5단계-1: 사이트 알림 (#33, 브랜치 `feat/33-notification`)
-  - [x] 조각 1: `NotificationDtos` · `NotificationRepository` · `NotificationService`
-  - [x] 조각 2: `NotificationController` · `PartitionJob`
-  - [x] 조각 3: `NotifierRepository` · `Notifier`
-  - [x] 조각 4: `BoardRepository` · `BoardJob`
-  - [x] 조각 5: `BoardService` · `InboxService`
-  - [x] 조각 6: `JoinRequestRepository` · `JoinRequestExpireJob` · `ClanJoinService`
-  - [x] 조각 7: `RecruitRepository` · `RecruitService` · `ApplicationService`
-  - [x] 조각 8: `ClanManageRepository` · `ClanManageService` · `WarService`
-  - [x] 조각 9: `WarRequestService` · `NotificationFlowTest` · PROGRESS.md
+- [ ] 5단계-2: 디스코드 DM · 이메일 (#35, 브랜치 `feat/35-notification-dm`)
+  - [x] 조각 1: `.gitignore` · `.env.example` · `application.yaml` (키를 .env 에서)
+  - [x] 조각 2: `build.gradle.kts` · `compose.yaml` · `V13__notification_delivery.sql`
+  - [x] 조각 3: `application.yaml` · `Mailer`
+  - [x] 조각 4: `DiscordClient` · `RestDiscordClient` · `FakeDiscordClient`
+  - [x] 조각 5: `DiscordConfig` · `DeliveryRepository` · `TestcontainersConfiguration`
+  - [x] 조각 6: `DeliveryService` · `NotificationRepository` · `NotificationService`
+  - [x] 조각 7: `DeliveryJob` · `NotifierRepository` · `Notifier`
+  - [x] 조각 8: `PartitionJob` · `OAuthCookieRepository` · `DiscordLinkRepository`
+  - [x] 조각 9: `DiscordLinkService` · `DiscordController`
+  - [x] 조각 10: `OAuthLoginHandler` · `SecurityConfig`
+  - [x] 조각 11: `BotDiscordServerChecker` · `DiscordServerChecker` · `ClanService` (`FakeDiscordServerChecker` 삭제)
+  - [x] 조각 12: `FlywayMigrationTest` · `DeliveryFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-5-2. 알림 발송 (진짜 디스코드 봇 DM · 이메일, 스위치 따름)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
@@ -212,5 +227,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 5-1 사이트 알림 — 신청 · 클랜대전 · 지원에서 알림 쌓기, 알림 목록 · 읽음 · 모두 읽음, 알림 스위치 조회 · 저장, 파티션 예약 작업 (테스트 55개 통과)
-- 남은 것: 5-2 진짜 디스코드 봇 (DM 발송 · 클랜 서버 확인을 `DiscordServerChecker` 로 바꿔 끼우기) · 이메일 발송 · 디스코드 연결 `POST /api/me/discord` · `DELETE /api/me/discord` · 공지 · 신고 결과 · 분쟁 판정 알림은 관리자 단계 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 설정 `loginMethod: "EMAIL"` 은 7단계(프론트 연결)에서 · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 5-2 디스코드 DM · 이메일 — 진짜 디스코드 봇 · 로그인 키 준비(.env), 알림을 스위치대로 DM · 이메일로 발송(대기표 · 재시도 · 이메일 대체), 디스코드 연결 · 해제, 클랜 봇 초대 · 진짜 서버 확인 (테스트 58개 통과)
+- 남은 것: 공지 · 신고 결과 · 분쟁 판정 · 클랜 심사 결과 알림은 관리자 단계 · 운영 이메일 발송 서비스 고르기 (배포 때) · 프론트(7단계): 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중

@@ -108,7 +108,7 @@ public class OAuthCookieRepository implements AuthorizationRequestRepository<OAu
 	}
 
 	/** 프론트 session.ts safeNextPath 와 같은 규칙: 같은 사이트의 절대 경로만 (오픈 리다이렉트 방지) */
-	static String safeNext(String next) {
+	public static String safeNext(String next) {
 		if (next == null || next.isBlank() || next.length() > 500) {
 			return null;
 		}

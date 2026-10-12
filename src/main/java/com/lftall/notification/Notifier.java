@@ -22,6 +22,7 @@ import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 
 import com.lftall.common.Codes.Game;
+import com.lftall.notification.DeliveryService.Extras;
 import com.lftall.notification.NotificationService.Msg;
 import com.lftall.notification.NotifierRepository.ApplicationCtx;
 import com.lftall.notification.NotifierRepository.RequestCtx;
@@ -34,6 +35,7 @@ import com.lftall.notification.NotifierRepository.WarTeam;
  * - 신청함: 받은 신청 → 받는 쪽 (글쓴이 / 클랜장 · 운영진 / 상대 구함 · 용병 구함 글 팀장), 수락 · 마감 · 글 수정 → 신청자
  * - 클랜대전: 확정 · 결과 먼저 입력 · 결과 확정 · 분쟁 · 일정 변경 / 취소 요청과 답 · 노쇼 신고 → 팀을 다루는 사람
  * - 지원: 새 지원자 → 구단, 합격 · 마감 · 결과 변경 → 선수
+ * DM · 이메일 (5-2): 받은 신청엔 신청자 디스코드, 가입 승인엔 클랜 초대 링크, 새 지원자 이메일은 공고 연락 이메일로
  */
 @Component
 public class Notifier {
@@ -66,6 +68,8 @@ public class Notifier {
 		if ("MATCH".equals(r.kind()) || "MERC".equals(r.kind())) {
 			to.add(r.postLeadUserId());
 		}
+		// DM · 이메일에는 신청자 디스코드를 넣음 (BACKEND.md 5장)
+		var extras = new Extras(null, r.fromDiscord() == null ? null : "신청자 디스코드: " + r.fromDiscord(), null, null);
 		notifications.send(to, actor, APPLY, inbox(r), INBOX_CTA, z -> switch (r.kind()) {
 			case "MATCH" -> new Msg(subject(clan(r.fromClanTag(), r.fromClanName())) + " 「" + r.postTitle()
 					+ "」에 대전 신청을 보냈어요",
@@ -79,7 +83,7 @@ public class Notifier {
 					? r.fromNickname() + " 님이 「" + r.recruitTitle() + "」 모집 글로 가입을 신청했어요"
 					: r.fromNickname() + " 님이 " + gameLabel(r.joinGame()) + " 팀 가입을 신청했어요",
 					join(r.position(), r.tier()));
-		});
+		}, extras);
 	}
 
 	/** 받은 쪽이 수락 → 신청자 (RESULT) */
@@ -98,7 +102,9 @@ public class Notifier {
 					case "OFFER" -> new Msg(r.authorNickname() + " 님이 용병 제안을 수락했어요",
 							join(when(r.startsAt(), z), "상대 디스코드가 공개됐어요"));
 					default -> new Msg(to + " 가입이 승인됐어요", null);
-				});
+				}, "JOIN".equals(r.kind()) // 가입 승인 DM 에는 클랜 디스코드 초대 링크 (봇이 1회용으로, 안 되면 저장된 링크)
+						? new Extras(null, null, r.toClanServerId(), r.toClanInvite())
+						: Extras.NONE);
 	}
 
 	/** 거절 · 글 마감 · 기한 만료 등으로 마감 → 신청자 (RESULT). 거절도 신청자에게는 "마감" */
@@ -218,7 +224,8 @@ public class Notifier {
 		}
 		notifications.send(List.of(a.orgOwnerUserId()), actor, POSTING,
 				"/me/org/postings/" + a.postingId() + "/applicants", "지원자 보기",
-				z -> new Msg("「" + a.postingTitle() + "」에 새 지원자가 있어요", join(a.nickname(), a.position(), a.tier())));
+				z -> new Msg("「" + a.postingTitle() + "」에 새 지원자가 있어요", join(a.nickname(), a.position(), a.tier())),
+				new Extras(a.contactEmail(), null, null, null)); // 이메일은 공고 연락 이메일로 (없으면 로그인 이메일)
 	}
 
 	/** 합격 · 불합격 (선수에게는 "마감") → 선수 (POSTING). changed = 앞서 보낸 결과가 뒤집힘 */

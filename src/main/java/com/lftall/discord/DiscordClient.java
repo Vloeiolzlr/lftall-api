@@ -1,0 +1,66 @@
+package com.lftall.discord;
+
+import java.time.Instant;
+import java.util.Optional;
+
+/**
+ * 디스코드와 주고받는 일 전부 (2026-10-12 결정, #35). 라이브러리(JDA) 없이 REST 로 — 상시 접속이 없어 봇은 늘 오프라인으로 보임.
+ * DISCORD_BOT_TOKEN 이 있으면 RestDiscordClient, 없으면 FakeDiscordClient (로컬 · 테스트)
+ */
+public interface DiscordClient {
+
+	/** 디스코드 승인 화면 주소. scope 예: "identify guilds.join" · "bot identify". fake 면 우리 콜백으로 바로 */
+	String authorizeUrl(String scope, String redirectUri, String state, String fakeServerId);
+
+	/** 승인 코드 → 회원 토큰 (봇 초대면 guildId 도 옴) */
+	Token exchange(String code, String redirectUri);
+
+	/** 토큰 주인의 디스코드 계정 */
+	DiscordUser me(String accessToken);
+
+	/** 회원을 서버에 넣기 (guilds.join 권한 토큰). 이미 있으면 그대로 */
+	void addToGuild(String guildId, String userId, String accessToken);
+
+	/** 봇 DM. 상대가 DM 을 막았거나 같은 서버가 없으면 permanent 예외 */
+	void sendDm(String userId, String content);
+
+	/** 봇이 들어가 있는 서버 정보. 봇이 없는 서버면 빈 값 */
+	Optional<GuildSnapshot> guild(String guildId, String inviterUserId);
+
+	/** 7일 · 1회용 초대 링크 (https://discord.gg/…) */
+	String createInvite(String guildId);
+
+	record Token(String accessToken, String guildId) {
+	}
+
+	/** handle = @이름 (옛 아이디는 이름#1234), name = 보이는 이름 */
+	record DiscordUser(String id, String handle, String name) {
+	}
+
+	/** humanMembers = 봇 뺀 멤버 수, lastActivityAt = 채널들의 마지막 메시지 시각 중 가장 최근 (없으면 null) */
+	record GuildSnapshot(String name, int humanMembers, boolean inviterIsAdmin, Instant lastActivityAt) {
+	}
+
+	/** 디스코드 쪽 실패. permanent = 다시 해도 안 됨 (DM 막힘 · 없는 서버 등) */
+	class DiscordException extends RuntimeException {
+
+		private final boolean permanent;
+
+		public DiscordException(String message, boolean permanent, Throwable cause) {
+			super(message, cause);
+			this.permanent = permanent;
+		}
+
+		public boolean permanent() {
+			return permanent;
+		}
+
+	}
+
+	/** 디스코드 id(snowflake) → 만든 시각 (앞쪽 42비트 = 2015-01-01 뒤 밀리초) */
+	static Instant createdAt(String snowflake) {
+		long id = Long.parseUnsignedLong(snowflake);
+		return Instant.ofEpochMilli((id >>> 22) + 1420070400000L);
+	}
+
+}

@@ -12,6 +12,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
@@ -19,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import com.lftall.common.error.ApiException;
+import com.lftall.discord.DiscordLinkService;
 import com.lftall.player.PlayerService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,6 +34,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * 3) 그것도 없으면 PLAYER 로 새로 가입 (비밀번호 없음)
  * → 세션 쿠키를 굽고 프론트로 돌려보냄: next 가 있으면 그쪽, 없으면 역할별 첫 화면
  * 실패하면 프론트 /login?error=코드
+ * 디스코드 로그인은 LFTALL 공식 서버에도 넣음 (guilds.join, 봇 DM 이 닿게 — #35). 받은 디스코드 토큰은 쓰고 바로 버림
  */
 public class OAuthLoginHandler implements AuthenticationSuccessHandler, AuthenticationFailureHandler {
 
@@ -49,9 +53,14 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 	private final TransactionTemplate tx;
 	private final PlayerService players;
 	private final String webOrigin;
+	private final OAuth2AuthorizedClientService clients;
+	private final DiscordLinkService discord;
 
 	public OAuthLoginHandler(UserRepository users, SessionService sessions, AuthCookies cookies,
-			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, PlayerService players, String webOrigin) {
+			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, PlayerService players, String webOrigin,
+			OAuth2AuthorizedClientService clients, DiscordLinkService discord) {
+		this.clients = clients;
+		this.discord = discord;
 		this.users = users;
 		this.sessions = sessions;
 		this.cookies = cookies;
@@ -73,6 +82,7 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 			AuthService.checkCanLogin(user);
 			String token = sessions.create(user.getId(), req.getHeader(HttpHeaders.USER_AGENT), req.getRemoteAddr());
 			cookies.set(res, token, user.getRole());
+			joinHome((OAuth2AuthenticationToken) authentication, p);
 			String landing = user.getRole() == User.Role.ORG ? "/me/org" : "/postings"; // session.ts landingPathFor
 			res.sendRedirect(webOrigin + (next != null ? next : landing));
 		}
@@ -131,6 +141,19 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 				VALUES (?, ?, ?, ?, ?)
 				""", user.getId(), p.provider(), p.providerUserId(), p.handle(), p.name());
 		return user;
+	}
+
+	/** 디스코드면 공식 서버에 넣기 (실패해도 로그인은 그대로). 토큰은 메모리에 남기지 않음 */
+	private void joinHome(OAuth2AuthenticationToken auth, Profile p) {
+		String registration = auth.getAuthorizedClientRegistrationId();
+		OAuth2AuthorizedClient client = clients.loadAuthorizedClient(registration, auth.getName());
+		if (client == null) {
+			return;
+		}
+		clients.removeAuthorizedClient(registration, auth.getName());
+		if ("DISCORD".equals(p.provider())) {
+			discord.joinHome(p.providerUserId(), client.getAccessToken().getTokenValue());
+		}
 	}
 
 	static Profile profile(OAuth2AuthenticationToken token) {
