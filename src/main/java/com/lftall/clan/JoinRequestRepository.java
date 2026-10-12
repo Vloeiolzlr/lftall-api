@@ -132,12 +132,13 @@ public class JoinRequestRepository {
 	}
 
 	/** 승인된 사람이 같은 게임으로 다른 클랜 · 팀에 넣어 둔 대기 신청 → CLOSED (게임마다 클랜 1곳) */
-	public int closeOthersForGame(UUID userId, String game, UUID exceptId) {
-		return jdbc.update("""
+	public List<UUID> closeOthersForGame(UUID userId, String game, UUID exceptId) {
+		return jdbc.queryForList("""
 				UPDATE requests r SET status = 'CLOSED', decided_at = now(), from_unread = true
 				FROM clan_teams t
 				WHERE t.id = r.clan_team_id AND t.game = ? AND r.kind = 'JOIN' AND r.from_user_id = ?
-				  AND r.status = 'PENDING' AND r.id <> ?""", game, userId, exceptId);
+				  AND r.status = 'PENDING' AND r.id <> ?
+				RETURNING r.id""", UUID.class, game, userId, exceptId);
 	}
 
 	/** 클랜장 · 운영진이 보는 대기 신청 — 최신순 */
@@ -157,11 +158,12 @@ public class JoinRequestRepository {
 				clanId);
 	}
 
-	/** 기한(48시간)이 지난 대기 신청 → CLOSED. 바뀐 줄 수 (JoinRequestExpireJob) */
-	public int closeExpired() {
-		return jdbc.update("""
+	/** 기한(48시간)이 지난 대기 신청 → CLOSED. 마감된 신청 id (JoinRequestExpireJob) */
+	public List<UUID> closeExpired() {
+		return jdbc.queryForList("""
 				UPDATE requests SET status = 'CLOSED', decided_at = now(), from_unread = true
-				WHERE kind = 'JOIN' AND status = 'PENDING' AND expires_at <= now()""");
+				WHERE kind = 'JOIN' AND status = 'PENDING' AND expires_at <= now()
+				RETURNING id""", UUID.class);
 	}
 
 }
