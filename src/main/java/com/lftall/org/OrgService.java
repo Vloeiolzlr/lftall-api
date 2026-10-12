@@ -1,0 +1,330 @@
+package com.lftall.org;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.auth.User;
+import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Region;
+import com.lftall.common.error.ApiException;
+import com.lftall.org.OrgDtos.FormLink;
+import com.lftall.org.OrgDtos.OrgForm;
+import com.lftall.org.OrgDtos.OrgLink;
+import com.lftall.org.OrgDtos.OrgProfile;
+import com.lftall.org.OrgDtos.OrgSection;
+import com.lftall.org.OrgDtos.OrgSummary;
+import com.lftall.org.OrgRepository.LastVerification;
+import com.lftall.org.OrgRepository.OrgData;
+import com.lftall.upload.FileStorage;
+
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * 구단 정보 · 인증 신청 (2026-10-12 결정, #15)
+ * - 구단 줄은 ORG 가입 때 만들어짐 → POST /api/orgs 는 그 줄을 채움 (PLAYER 는 403 NOT_ORG, 역할 바꾸기 없음)
+ * - 수정은 본인 구단만 (403 NOT_ORG_OWNER) · 로고는 내가 ORG_LOGO 로 올린 파일만 (400 INVALID_UPLOAD)
+ * - 게임: gameTitles 가 오면 덮어씀, game 하나만 오면 대표(맨 앞)로 옮기고 나머지는 유지
+ * - 인증 신청: verify BUSINESS · LEAGUE + 내가 VERIFY_DOC 로 올린 서류. 대기 중이면 409, 반려 + 재제출 불가면 409,
+ *   인증된 구단도 다시 낼 수 있음(배지 유지). 막히면 구단 정보 저장도 같이 취소 (한 트랜잭션)
+ * - 공개 프로필: 숨긴 구단은 본인 말고 404 · 비로그인이면 discord · email 뺌 · 인증 서류는 안 넣음
+ * - 승인 · 반려(관리자)는 6단계
+ */
+@Service
+public class OrgService {
+
+	private static final int MAX_LINKS = 10;
+	private static final List<String> LEAGUES = List.of("TIER1", "TIER2", "AMATEUR");
+	private static final Map<String, String> DOC_TYPES = Map.of("BUSINESS", "사업자등록증", "LEAGUE", "리그 참가 확인 자료");
+	private static final Map<String, String> REF_KEYS = Map.of("BUSINESS", "사업자등록번호", "LEAGUE", "리그 · 시즌");
+
+	private final OrgRepository orgs;
+	private final FileStorage storage;
+	private final JsonMapper json;
+	private final String verifyDocPrefix;
+
+	public OrgService(OrgRepository orgs, FileStorage storage, JsonMapper json,
+			@Value("${lftall.api-url}") String apiUrl) {
+		this.orgs = orgs;
+		this.storage = storage;
+		this.json = json;
+		this.verifyDocPrefix = apiUrl.replaceAll("/+$", "") + "/api/admin/uploads/";
+	}
+
+	/** GET /api/orgs/me */
+	@Transactional(readOnly = true)
+	public OrgSummary me(AuthSession viewer) {
+		OrgData o = myOrg(viewer);
+		return new OrgSummary(o.id.toString(), o.name, o.region == null ? "" : Region.valueOf(o.region).label(),
+				o.games.stream().map(g -> Game.valueOf(g).label()).toList(), o.verified, o.logoUrl);
+	}
+
+	/** GET /api/orgs/{id} ({id} 자리에 me 도 됨) */
+	@Transactional(readOnly = true)
+	public OrgProfile get(String id, AuthSession viewer) {
+		OrgData o = find(id, viewer);
+		boolean owner = viewer != null && viewer.userId().equals(o.ownerUserId);
+		if (o.hiddenAt != null && !owner) {
+			throw ApiException.notFound();
+		}
+		boolean showContact = viewer != null;
+		return new OrgProfile(o.id.toString(), o.name, o.verified, o.level,
+				o.games.isEmpty() ? null : Game.valueOf(o.games.get(0)).label(), o.region, o.founded, o.league,
+				o.rosterSize, o.staffSize, o.intro, showContact ? o.discord : null, showContact ? o.email : null,
+				o.logoUrl, List.of(json.readValue(o.sectionsJson, OrgSection[].class)),
+				List.of(json.readValue(o.linksJson, OrgLink[].class)));
+	}
+
+	/** POST /api/orgs — ORG 가입 때 만든 내 구단 줄을 채움 */
+	@Transactional
+	public String register(AuthSession viewer, OrgForm form) {
+		return save(myOrg(viewer), viewer, form);
+	}
+
+	/** PATCH /api/orgs/{id} — 본인 구단만 */
+	@Transactional
+	public String update(String id, AuthSession viewer, OrgForm form) {
+		OrgData o = find(id, viewer);
+		if (viewer.role() != User.Role.ORG) {
+			throw notOrg();
+		}
+		if (!viewer.userId().equals(o.ownerUserId)) {
+			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ORG_OWNER", "내 구단만 수정할 수 있습니다");
+		}
+		return save(o, viewer, form);
+	}
+
+	// ─────────── 안쪽 ───────────
+
+	private String save(OrgData o, AuthSession viewer, OrgForm f) {
+		if (f == null) {
+			throw invalid("구단 정보를 보내 주세요");
+		}
+		o.name = need(f.name(), 50, "구단명(name)");
+		o.games = games(f, o.games);
+		o.league = choice(f.league(), "소속 리그(league)");
+		if (!LEAGUES.contains(o.league)) {
+			throw invalid("소속 리그(league)는 TIER1 · TIER2 · AMATEUR 중 하나입니다");
+		}
+		o.level = "AMATEUR".equals(o.league) ? "AMATEUR" : "PRO"; // 보낸 level 은 무시
+		o.region = Region.parse(choice(f.region(), "활동 지역(region)"))
+				.orElseThrow(() -> invalid("활동 지역(region)을 확인해 주세요")).name();
+		o.founded = max(f.founded(), 20, "founded");
+		o.intro = max(f.intro(), 2000, "intro");
+		o.discord = max(f.discord(), 100, "discord");
+		o.email = max(f.email(), 254, "email");
+		if (o.discord == null && o.email == null) {
+			throw invalid("디스코드나 이메일 중 하나는 반드시 남겨주세요");
+		}
+		if (o.email != null && !o.email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+			throw invalid("이메일 형식이 아닙니다");
+		}
+		o.linksJson = json.writeValueAsString(links(f.links()));
+		o.logoUrl = logo(f.logoUrl(), o.logoUrl, viewer.userId());
+		orgs.update(o);
+
+		requestVerification(o, viewer, f);
+		return o.id.toString();
+	}
+
+	/** verify 가 BUSINESS · LEAGUE 면 인증 신청 1건 (LATER · 비어 있으면 아무것도 안 함) */
+	private void requestVerification(OrgData o, AuthSession viewer, OrgForm f) {
+		String route = strip(f.verify());
+		if (route == null || "LATER".equals(route)) {
+			return;
+		}
+		if (!DOC_TYPES.containsKey(route)) {
+			throw invalid("인증 방법(verify)은 BUSINESS · LEAGUE · LATER 중 하나입니다");
+		}
+		UUID uploadId = verifyDoc(f.verifyFileUrl(), viewer.userId());
+
+		LastVerification last = orgs.lastVerification(o.id).orElse(null);
+		if (last != null && "PENDING".equals(last.status())) {
+			throw pending();
+		}
+		boolean rejected = last != null && "REJECTED".equals(last.status());
+		if (rejected && !Boolean.TRUE.equals(last.allowResubmit())) {
+			throw new ApiException(HttpStatus.CONFLICT, "RESUBMIT_NOT_ALLOWED", "다시 제출할 수 없는 신청입니다. 운영팀에 문의해 주세요");
+		}
+
+		String ref = max(f.verifyRef(), 60, "verifyRef");
+		var facts = ref == null ? List.of() : List.of(Map.of("k", REF_KEYS.get(route), "v", ref));
+		try {
+			orgs.insertVerification(o.id, route, orgs.userEmail(viewer.userId()), json.writeValueAsString(facts),
+					rejected, uploadId, DOC_TYPES.get(route));
+		}
+		catch (DuplicateKeyException e) { // 동시에 두 번 신청
+			throw pending();
+		}
+	}
+
+	/** 인증 서류 url = {api}/api/admin/uploads/{id} 이고, 내가 VERIFY_DOC 로 올린 파일이어야 함 */
+	private UUID verifyDoc(String url, UUID userId) {
+		String u = strip(url);
+		if (u == null) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "VERIFY_DOC_REQUIRED", "인증 서류를 올려 주세요");
+		}
+		UUID id = null;
+		if (u.startsWith(verifyDocPrefix)) {
+			try {
+				id = UUID.fromString(u.substring(verifyDocPrefix.length()));
+			}
+			catch (IllegalArgumentException e) {
+				// 아래에서 INVALID_UPLOAD
+			}
+		}
+		if (id == null || !orgs.ownsPrivateUpload(userId, "VERIFY_DOC", id)) {
+			throw invalidUpload("직접 올린 인증 서류만 낼 수 있습니다");
+		}
+		return id;
+	}
+
+	/** 로고: null(안 보냄)이면 그대로, "" 이면 지움, 바뀌었으면 내가 ORG_LOGO 로 올린 공개 파일인지 확인 */
+	private String logo(String url, String current, UUID userId) {
+		if (url == null) {
+			return current;
+		}
+		String u = max(url, 500, "logoUrl");
+		if (u == null || u.equals(current)) {
+			return u;
+		}
+		String prefix = storage.publicUrl("");
+		if (!u.startsWith(prefix) || !orgs.ownsPublicUpload(userId, "ORG_LOGO", u.substring(prefix.length()))) {
+			throw invalidUpload("직접 올린 로고만 쓸 수 있습니다");
+		}
+		return u;
+	}
+
+	/** gameTitles(여러 개)가 오면 덮어씀. game(하나)만 오면 맨 앞으로 옮기고 나머지 유지 */
+	private static List<String> games(OrgForm f, List<String> current) {
+		if (f.gameTitles() != null) {
+			var set = new LinkedHashSet<String>();
+			for (String g : f.gameTitles()) {
+				set.add(game(g));
+			}
+			if (set.isEmpty()) {
+				throw invalid("종목(gameTitles)을 하나 이상 고르세요");
+			}
+			return new ArrayList<>(set);
+		}
+		var set = new LinkedHashSet<String>();
+		set.add(game(choice(f.game(), "주 종목(game)")));
+		set.addAll(current);
+		return new ArrayList<>(set);
+	}
+
+	private static String game(String value) {
+		return Game.parse(value).orElseThrow(() -> invalid("종목을 확인해 주세요")).name();
+	}
+
+	/** 폼 채널 { kind, url } → { kind, label, url }. 주소가 빈 줄은 뺌 */
+	private static List<OrgLink> links(List<FormLink> links) {
+		var out = new ArrayList<OrgLink>();
+		for (FormLink l : links == null ? List.<FormLink>of() : links) {
+			if (l == null) {
+				continue;
+			}
+			String url = max(l.url(), 500, "links.url");
+			if (url == null) {
+				continue;
+			}
+			if (!url.matches("(?i)^https?://\\S+$")) {
+				throw invalid("links.url 은 http(s) 주소여야 합니다");
+			}
+			String kind = need(l.kind(), 30, "links.kind");
+			out.add(new OrgLink(kind, kind, url));
+		}
+		if (out.size() > MAX_LINKS) {
+			throw invalid("links 는 " + MAX_LINKS + "개까지입니다");
+		}
+		return out;
+	}
+
+	private OrgData find(String id, AuthSession viewer) {
+		if ("me".equals(id)) {
+			if (viewer == null) {
+				throw ApiException.unauthorized();
+			}
+			return myOrg(viewer);
+		}
+		UUID uuid;
+		try {
+			uuid = UUID.fromString(id);
+		}
+		catch (IllegalArgumentException e) {
+			throw ApiException.notFound();
+		}
+		return orgs.findById(uuid).orElseThrow(ApiException::notFound);
+	}
+
+	/** 로그인한 구단. ORG 가 아니거나 구단 줄이 없으면 403 NOT_ORG */
+	private OrgData myOrg(AuthSession viewer) {
+		if (viewer == null) {
+			throw ApiException.unauthorized();
+		}
+		if (viewer.role() != User.Role.ORG) {
+			throw notOrg();
+		}
+		return orgs.findByOwner(viewer.userId()).orElseThrow(OrgService::notOrg);
+	}
+
+	/** "all"(미선택) · 빈 값이면 400 */
+	private static String choice(String v, String name) {
+		String t = strip(v);
+		if (t == null || "all".equals(t)) {
+			throw invalid(name + " 을 선택하세요");
+		}
+		return t;
+	}
+
+	private static String need(String v, int maxLength, String name) {
+		String t = max(v, maxLength, name);
+		if (t == null) {
+			throw invalid(name + " 을 입력해 주세요");
+		}
+		return t;
+	}
+
+	/** 앞뒤 공백 자르고 길이 확인. 비면 null */
+	private static String max(String v, int maxLength, String name) {
+		String t = strip(v);
+		if (t != null && t.length() > maxLength) {
+			throw invalid(name + " 는 " + maxLength + "자까지입니다");
+		}
+		return t;
+	}
+
+	private static String strip(String v) {
+		if (v == null) {
+			return null;
+		}
+		String t = v.strip();
+		return t.isEmpty() ? null : t;
+	}
+
+	private static ApiException invalid(String message) {
+		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
+	}
+
+	private static ApiException invalidUpload(String message) {
+		return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", message);
+	}
+
+	private static ApiException pending() {
+		return new ApiException(HttpStatus.CONFLICT, "VERIFICATION_PENDING", "심사 중인 인증 신청이 있습니다");
+	}
+
+	private static ApiException notOrg() {
+		return new ApiException(HttpStatus.FORBIDDEN, "NOT_ORG", "구단 계정만 쓸 수 있습니다");
+	}
+
+}
