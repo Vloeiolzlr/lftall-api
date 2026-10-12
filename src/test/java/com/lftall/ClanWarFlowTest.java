@@ -220,7 +220,7 @@ class ClanWarFlowTest {
 
 		// 48시간 무응답 → 화면에서 빠지고, 수락 409, 예약 작업이 CANCELED
 		UUID w3 = wars.create(teamA, teamB, later, "단판", null, false, false, null);
-		jdbc.update("UPDATE clan_wars SET created_at = now() - interval '49 hours' WHERE id = ?", w3);
+		jdbc.update("UPDATE clan_wars SET proposal_until = now() - interval '1 minute' WHERE id = ?", w3);
 		mvc.perform(get("/api/clan-wars/me").cookie(b)).andExpect(jsonPath("$.teams[1].matches.length()").value(0));
 		mvc.perform(post("/api/clan-wars/" + w3 + "/accept").cookie(b)).andExpect(status().isConflict());
 		job.run();

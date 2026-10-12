@@ -125,6 +125,16 @@
 - 한쪽만 입력: 처음 입력 + 48시간(`auto_confirm_at`)에 `WarJob` 이 그 결과로 확정
 - 확정: Elo K=32 (승강전 48, 프론트 `ratingDeltas` 와 같은 반올림) · 승패 · `last_match_at` · 명단 선수 `clan_team_members.matches` +1 · 레이팅은 1경기부터 바뀜 · 배치 5경기가 끝나면 그 5경기 주전 평균 티어로 리그 (명단 없으면 팀 명단 평균, 그것도 없으면 골드, `clan_team_league_changes` PLACEMENT) · 승강전에서 아래 리그가 이기면 리그 맞바꿈
 - 응답 모양 바뀜 (프론트는 7단계): `when` · `history[].date` 는 UTC ISO · `record` 는 `{ w, l }` · `WarTeam.league`(null = 배치 중) · `placementPlayed` 추가 · `opponents` 는 항상 `[]` · `rank` · `size` 는 같은 게임 · 서버 · 리그 운영 중 팀 레이팅 순 (배치 중 0 · 0) · `req` · `noShow` 는 4-6
+- 클랜대전 일정 변경 · 취소 · 노쇼: `POST …/reschedule` · `…/cancel-request` · `…/request/answer` · `DELETE …/request` · `POST …/no-show` · `…/no-show/explain`(새 주소) — `WarRequestService` · `WarRequestRepository` · V11 `clan_wars.proposal_until` — 2026-10-12 결정 (#27)
+- 역제안: 받은 신청(INCOMING)에 `reschedule` → 역제안한 팀이 보낸 쪽(a, OUTGOING) · 시각 · 메시지 바뀜 · 답 기한 다시 48시간 (새 경기 시각이 더 빠르면 그때, `proposal_until`) · 몇 번이든 주고받기 · 보낸 쪽이 부르면 409 `WAR_NOT_INCOMING`
+- 바꾸려는 시각: 한국 날짜로 내일 0시 ~ 14일 뒤 23:59 (아니면 400)
+- 일정 변경 · 취소 요청: SCHEDULED 이고 경기 전만 (409 `WAR_NOT_SCHEDULED`) · 한 경기에 대기 중 하나 (409 `WAR_REQUEST_PENDING`) · 기한 = 24시간 또는 경기 시각 중 빠른 쪽 (취소는 경기 2시간 전까지) · 취소 요청은 경기 2시간 전부터 409 `CANCEL_TOO_LATE` · 사유 필수 100자 · 메시지 300자
+- 답 · 철회: 상대 요청에만 답, 내 요청만 철회 (없으면 409 `WAR_NO_REQUEST`) · 변경 동의 → 시각 바뀜 (명단 그대로) · 취소 동의 → CANCELED (지우지 않음, 화면 · 기록 · 레이팅에 안 남음) · 기한 지나면 화면에서 빠지고 `WarJob` 이 EXPIRED (원래 일정)
+- `ClanWarMatch.req = { type, by, when?, note? }` (대기 중 요청만, `when` 은 UTC ISO) · `noShow: true` (노쇼 분쟁일 때만, 아니면 빠짐)
+- 노쇼 신고: SCHEDULED(아무도 결과 안 넣음) · 경기 시각 ~ 24시간 안 (아니면 409 `NO_SHOW_NOT_ALLOWED`) · 양쪽 누구나 · 내 `WAR_SHOT` 스크린샷 1 ~ 5장 · 설명 1000자 → DISPUTE + `clan_war_disputes` NOSHOW (`explain_until` = 24시간)
+- 소명: 신고당한 팀만, 24시간 안에 한 번, 글 필수 · 스크린샷 5장까지 (아니면 409 `EXPLAIN_NOT_ALLOWED`) → 운영팀 판정 대기 (6단계)
+- 몰수승: 소명 없이 24시간 → `WarJob` 이 신고한 팀 승리 (단판 1:0 · 3판 2:0 · 5판 3:0) · 레이팅 · 승패 · 배치 · 승강전은 보통 승리와 같고 선수 경기 수는 안 셈 · 분쟁 DECIDED (`decided_by` 없음) · 기록의 `judged` = 운영팀 판정(`decided_by` 있음)만 true
+- 명단 자동 채우기는 넣지 않음 (배치 때 명단이 없으면 팀 명단 평균을 씀)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -144,17 +154,19 @@
 - [x] 4단계-2: 클랜 가입 신청 (#19 · PR #20)
 - [x] 4단계-3: 클랜 관리 (#21 · PR #22)
 - [x] 4단계-4: 클랜원 모집 글 (#23 · PR #24)
+- [x] 4단계-5: 클랜대전 기본 (#25 · PR #26)
 
 ## 진행 중
-- [ ] 4단계-5: 클랜대전 기본 (#25, 브랜치 `feat/25-clan-war`)
-  - [x] 조각 1: `war/WarDtos` · `WarRules`
-  - [x] 조각 2: `WarRepository` · `WarService`
-  - [x] 조각 3: `WarController` · `WarJob`
-  - [x] 조각 4: `ClanWarFlowTest` · PROGRESS.md
+- [ ] 4단계-6: 클랜대전 일정 변경 · 취소 · 노쇼 (#27, 브랜치 `feat/27-clan-war-request`)
+  - [x] 조각 1: V11 · `FlywayMigrationTest` · `WarDtos`
+  - [x] 조각 2: `WarRules` · `WarRepository` · `WarRequestRepository`
+  - [x] 조각 3: `WarService` · `WarRequestService`
+  - [x] 조각 4: `WarController` · `WarJob`
+  - [x] 조각 5: `ClanWarRequestFlowTest` · `ClanWarFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-4. 클랜 (클랜대전 일정 변경 · 취소 · 노쇼 (4-6) → 대전 게시판 (대전 만들기 연결) → 신청함)
+4. 클랜 (대전 게시판 (대전 만들기 연결) → 신청함)
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
@@ -164,5 +176,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 4-5 클랜대전 기본 — 우리 클랜 대전 화면 · 받은 신청 수락 · 거절 · 취소 · 출전 명단 · 결과 · 분쟁 · 48시간 자동 확정 · Elo · 배치 리그 (테스트 47개 통과)
-- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시는 7단계(프론트 연결)에서 · 경기 1시간 전 명단 자동 채우기는 아직 없음
+- 한 일: 4-6 클랜대전 일정 변경 · 취소 · 노쇼 — 역제안 · 일정 변경 · 취소 요청 · 답 · 철회 · 24시간 만료 · 노쇼 신고 · 소명 · 24시간 몰수승 (테스트 49개 통과)
+- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`)은 7단계(프론트 연결)에서 · 노쇼 소명 요청 알림은 알림 단계에서
