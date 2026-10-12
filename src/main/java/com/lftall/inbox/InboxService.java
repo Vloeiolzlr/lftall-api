@@ -17,6 +17,7 @@ import com.lftall.inbox.InboxDtos.InboxCount;
 import com.lftall.inbox.InboxDtos.InboxItem;
 import com.lftall.inbox.InboxRepository.ActionRow;
 import com.lftall.inbox.InboxRepository.ItemRow;
+import com.lftall.notification.Notifier;
 
 /**
  * 신청함 (2026-10-12 결정, #31)
@@ -25,7 +26,8 @@ import com.lftall.inbox.InboxRepository.ItemRow;
  * - 상대 구함 수락 → 리그 다시 검사 (409 LEAGUE_MISMATCH, 신청은 대기 그대로) → 클랜대전 SCHEDULED + 글 마감 (다른 신청 CLOSED)
  * - 용병 구함 · 용병 지원 수락은 글을 열어 둠, 출전 명단 연결은 나중. 가입 신청은 클랜 관리의 승인 · 거절과 같은 코드
  * - 디스코드: 받은 신청은 대기 · 수락 동안 신청자 것, 보낸 신청은 수락된 뒤 수락한 사람 것 (V12 decided_by_user_id)
- * - 목록을 열면 읽음으로 (응답에는 열기 전 상태). 배지 = 답하지 않은 받은 신청 수. 알림 발송은 알림 단계
+ * - 목록을 열면 읽음으로 (응답에는 열기 전 상태). 배지 = 답하지 않은 받은 신청 수
+ * - 알림 (#33): 수락 → 신청자에게 수락 알림, 거절 → 신청자에게 마감 알림 (가입 신청은 ClanJoinService 가 보냄)
  */
 @Service
 public class InboxService {
@@ -33,11 +35,13 @@ public class InboxService {
 	private final InboxRepository inbox;
 	private final BoardService board;
 	private final ClanJoinService joins;
+	private final Notifier notifier;
 
-	public InboxService(InboxRepository inbox, BoardService board, ClanJoinService joins) {
+	public InboxService(InboxRepository inbox, BoardService board, ClanJoinService joins, Notifier notifier) {
 		this.inbox = inbox;
 		this.board = board;
 		this.joins = joins;
+		this.notifier = notifier;
 	}
 
 	/** GET /api/inbox */
@@ -72,9 +76,13 @@ public class InboxService {
 			case "JOIN" -> joins.decide(r.toClanId().toString(), r.id().toString(), viewer, true);
 			case "MATCH" -> {
 				inbox.decide(r.id(), "ACCEPTED");
-				board.acceptMatch(r.boardPostId(), r.fromTeamId(), r.message());
+				board.acceptMatch(r.boardPostId(), r.fromTeamId(), r.message(), viewer.userId());
+				notifier.requestAccepted(r.id(), viewer.userId());
 			}
-			default -> inbox.decide(r.id(), "ACCEPTED");
+			default -> {
+				inbox.decide(r.id(), "ACCEPTED");
+				notifier.requestAccepted(r.id(), viewer.userId());
+			}
 		}
 		inbox.setDecider(r.id(), viewer.userId());
 	}
@@ -88,6 +96,7 @@ public class InboxService {
 		}
 		else {
 			inbox.decide(r.id(), "DECLINED");
+			notifier.requestsClosed(List.of(r.id()), viewer.userId());
 		}
 		inbox.setDecider(r.id(), viewer.userId());
 	}

@@ -34,6 +34,7 @@ import com.lftall.board.BoardRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.Notifier;
 import com.lftall.war.WarRules;
 import com.lftall.war.WarRules.Rules;
 import com.lftall.war.WarService;
@@ -64,11 +65,13 @@ public class BoardService {
 	private final BoardRepository board;
 	private final WarService wars;
 	private final JsonMapper json;
+	private final Notifier notifier;
 
-	public BoardService(BoardRepository board, WarService wars, JsonMapper json) {
+	public BoardService(BoardRepository board, WarService wars, JsonMapper json, Notifier notifier) {
 		this.board = board;
 		this.wars = wars;
 		this.json = json;
+		this.notifier = notifier;
 	}
 
 	// ─────────── 목록 · 보는 사람 ───────────
@@ -224,18 +227,20 @@ public class BoardService {
 			Draft d = draft(me, p.kind(), p.game(), null, offerProfile(me, p.game()), f);
 			board.update(p.id(), d.league(), d.title(), d.needs(), d.startsAt(), d.format(), d.body(), null, null,
 					d.mercTier());
-			return;
 		}
-		TeamRow team = board.team(p.teamId()).orElseThrow(ApiException::notFound);
-		Draft d = draft(me, p.kind(), p.game(), team, null, f);
-		board.update(p.id(), d.league(), d.title(), d.needs(), d.startsAt(), d.format(), d.body(), d.roster(),
-				d.minTier(), null);
+		else {
+			TeamRow team = board.team(p.teamId()).orElseThrow(ApiException::notFound);
+			Draft d = draft(me, p.kind(), p.game(), team, null, f);
+			board.update(p.id(), d.league(), d.title(), d.needs(), d.startsAt(), d.format(), d.body(), d.roster(),
+					d.minTier(), null);
+		}
+		notifier.postEdited(p.id(), me);
 	}
 
-	/** POST /api/board/{id}/close — 작성자만. 받은 대기 신청은 CLOSED */
+	/** POST /api/board/{id}/close — 작성자만. 받은 대기 신청은 CLOSED (신청자에게 마감 알림) */
 	@Transactional
 	public void close(String id, AuthSession viewer) {
-		board.close(authored(id, viewer).id());
+		notifier.requestsClosed(board.close(authored(id, viewer).id()), viewer.userId());
 	}
 
 	/** 검사를 마친 글 내용 (roster · mercTier 는 JSON) */
@@ -374,8 +379,8 @@ public class BoardService {
 		payload.put("league", league);
 		payload.put("promo", promo);
 		payload.put("roster", board.roster(ours.id()));
-		board.insertRequest("MATCH", p.id(), me, ours.id(), null, p.clanId(), null, message,
-				json.writeValueAsString(payload), p.startsAt());
+		notifier.requestReceived(board.insertRequest("MATCH", p.id(), me, ours.id(), null, p.clanId(), null, message,
+				json.writeValueAsString(payload), p.startsAt()), me);
 	}
 
 	private void applyMerc(PostRow p, UUID me, String position, String message) {
@@ -395,8 +400,8 @@ public class BoardService {
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("position", pos);
 		payload.put("tier", tier == null ? "" : tier);
-		board.insertRequest("MERC", p.id(), me, null, null, p.clanId(), pos, message, json.writeValueAsString(payload),
-				p.startsAt());
+		notifier.requestReceived(board.insertRequest("MERC", p.id(), me, null, null, p.clanId(), pos, message,
+				json.writeValueAsString(payload), p.startsAt()), me);
 	}
 
 	private void applyOffer(PostRow p, UUID me, String message) {
@@ -404,8 +409,8 @@ public class BoardService {
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("league", boardLeague(ours));
 		payload.put("roster", board.roster(ours.id()));
-		board.insertRequest("OFFER", p.id(), me, ours.id(), p.authorUserId(), null, null, message,
-				json.writeValueAsString(payload), p.startsAt());
+		notifier.requestReceived(board.insertRequest("OFFER", p.id(), me, ours.id(), p.authorUserId(), null, null,
+				message, json.writeValueAsString(payload), p.startsAt()), me);
 	}
 
 	/** 클랜으로 신청하는 글(상대 구함 · 용병 지원): 그 게임 · 서버 팀을 다루는 사람만, 글쓴 클랜이면 안 됨 */
@@ -440,10 +445,11 @@ public class BoardService {
 	/**
 	 * 상대 구함 신청 수락 (신청함에서 부름, 신청은 이미 ACCEPTED 로 바꾼 뒤) — 글이 열려 있어야 하고 (409 BOARD_POST_CLOSED),
 	 * 지금 리그로 다시 검사 (같은 리그 아니고 승강전도 아니면 409 LEAGUE_MISMATCH → 트랜잭션이 되돌려져 신청은 대기 그대로).
-	 * 통과하면 클랜대전 SCHEDULED (a = 신청 팀) 를 만들고 글을 마감 (그 글의 다른 대기 신청은 CLOSED). 만든 경기 id
+	 * 통과하면 클랜대전 SCHEDULED (a = 신청 팀) 를 만들고 글을 마감 (그 글의 다른 대기 신청은 CLOSED → 마감 알림),
+	 * 양쪽에 클랜대전 확정 알림. 만든 경기 id. actor = 수락한 사람
 	 */
 	@Transactional
-	public UUID acceptMatch(UUID postId, UUID fromTeamId, String message) {
+	public UUID acceptMatch(UUID postId, UUID fromTeamId, String message, UUID actor) {
 		board.lock(postId);
 		PostRow p = board.find(postId).orElseThrow(ApiException::notFound);
 		if (!"MATCH".equals(p.kind()) || !p.open(Instant.now())) {
@@ -461,7 +467,8 @@ public class BoardService {
 			msg = msg.substring(0, WAR_MESSAGE_MAX);
 		}
 		UUID warId = wars.create(ours.id(), author.id(), p.startsAt(), p.format(), msg, promo, true, p.id());
-		board.close(p.id());
+		notifier.requestsClosed(board.close(p.id()), actor);
+		notifier.warScheduled(warId, actor);
 		return warId;
 	}
 
