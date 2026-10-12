@@ -18,7 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class AdminBootstrap implements ApplicationRunner {
 
-	public enum Result { CREATED, SKIPPED_NO_CONFIG, SKIPPED_ADMIN_EXISTS, SKIPPED_EMAIL_TAKEN, SKIPPED_WEAK_PASSWORD }
+	public enum Result { CREATED, SKIPPED_NO_CONFIG, SKIPPED_ADMIN_EXISTS, SKIPPED_EMAIL_TAKEN, SKIPPED_INVALID_EMAIL, SKIPPED_WEAK_PASSWORD }
 
 	private static final Logger log = LoggerFactory.getLogger(AdminBootstrap.class);
 
@@ -49,6 +49,7 @@ public class AdminBootstrap implements ApplicationRunner {
 		switch (r) {
 			case CREATED -> log.info("첫 최고관리자 계정을 만들었습니다: {} — 첫 로그인 때 2단계 인증을 등록하세요", email.trim());
 			case SKIPPED_EMAIL_TAKEN -> log.warn("ADMIN_BOOTSTRAP_EMAIL({}) 은 이미 가입된 이메일이라 관리자를 만들지 않았습니다", email.trim());
+			case SKIPPED_INVALID_EMAIL -> log.warn("ADMIN_BOOTSTRAP_EMAIL({}) 이 이메일 형식이 아니라 관리자를 만들지 않았습니다", email.trim());
 			case SKIPPED_WEAK_PASSWORD -> log.warn("ADMIN_BOOTSTRAP_PASSWORD 는 8자 이상이어야 합니다 — 관리자를 만들지 않았습니다");
 			default -> {
 			}
@@ -59,6 +60,9 @@ public class AdminBootstrap implements ApplicationRunner {
 	public Result createFirstSuper(String email, String password, String name) {
 		if (email == null || email.isBlank() || password == null || password.isBlank()) {
 			return Result.SKIPPED_NO_CONFIG;
+		}
+		if (!email.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+			return Result.SKIPPED_INVALID_EMAIL;
 		}
 		if (password.length() < 8 || password.length() > 72) {
 			return Result.SKIPPED_WEAK_PASSWORD;
