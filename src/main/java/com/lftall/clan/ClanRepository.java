@@ -188,7 +188,8 @@ public class ClanRepository {
 	public Optional<UUID> openRecruitId(UUID clanId) {
 		return jdbc.queryForList("""
 				SELECT id FROM clan_recruits
-				WHERE clan_id = ? AND status = 'OPEN' AND hidden_at IS NULL
+				WHERE clan_id = ? AND status = 'OPEN' AND hidden_at IS NULL AND deleted_at IS NULL
+				  AND (closes_at IS NULL OR closes_at > now())
 				ORDER BY posted_at DESC LIMIT 1""", UUID.class, clanId).stream().findFirst();
 	}
 

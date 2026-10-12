@@ -61,8 +61,8 @@ public class ClanManageService {
 		Managed m = manage.managed(viewer.userId()).orElseThrow(ApiException::notFound);
 		var requests = manage.pending(m.clanId()).stream()
 			.map(p -> new ManageJoinRequest(p.id().toString(), p.playerId().toString(), p.nickname(), p.position(),
-					p.tier(), p.createdAt(), p.message(), Game.valueOf(p.game()).label(), p.warMatches(),
-					p.discord() == null ? "" : p.discord()))
+					p.tier(), p.createdAt(), p.message(), p.game() == null ? null : Game.valueOf(p.game()).label(),
+					p.warMatches(), p.discord() == null ? "" : p.discord()))
 			.toList();
 		return new ManageView(profiles.get(m.clanId().toString(), viewer), requests, m.role().toLowerCase(),
 				m.playerId().toString());
