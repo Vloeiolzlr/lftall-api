@@ -15,7 +15,8 @@ import org.springframework.stereotype.Repository;
 /**
  * 클랜대전 = clan_wars · clan_war_lineups · clan_war_evidence · clan_war_disputes · clan_team_league_changes 표.
  * a = 신청한 팀, b = 받은 팀, 스코어는 각 팀 기준 문자열 ("3 : 2").
- * 받은 신청(PROPOSED)은 만든 뒤 48시간 또는 경기 시각 중 빠른 쪽이 지나면 끝난 것으로 봄 (WarJob 이 CANCELED 로 정리)
+ * 받은 신청(PROPOSED)은 proposal_until(만들거나 역제안한 뒤 48시간, 경기 시각이 더 빠르면 그때)이 지나면
+ * 끝난 것으로 봄 (WarJob 이 CANCELED 로 정리)
  */
 @Repository
 public class WarRepository {
@@ -23,11 +24,11 @@ public class WarRepository {
 	/** 대전 한 개 */
 	record WarRow(UUID id, String game, String server, UUID teamA, UUID teamB, String kind, boolean promo,
 			String format, Instant startsAt, String message, String state, String aReport, String bReport,
-			Instant autoConfirmAt, Instant createdAt) {
+			Instant autoConfirmAt, Instant createdAt, Instant proposalUntil) {
 
 		/** 받은 신청이 아직 답할 수 있는지 */
 		boolean proposalOpen(Instant now) {
-			return "PROPOSED".equals(state) && now.isBefore(createdAt.plusSeconds(48 * 3600))
+			return "PROPOSED".equals(state) && proposalUntil != null && now.isBefore(proposalUntil)
 					&& now.isBefore(startsAt);
 		}
 	}
@@ -55,7 +56,7 @@ public class WarRepository {
 	}
 
 	private static final String PROPOSAL_LIVE = """
-			(w.state <> 'PROPOSED' OR (w.created_at + interval '48 hours' > now() AND w.starts_at > now()))""";
+			(w.state <> 'PROPOSED' OR (w.proposal_until > now() AND w.starts_at > now()))""";
 
 	private static final String TEAM_SELECT = """
 			SELECT t.id, t.clan_id, c.tag::text AS tag, c.name AS clan_name, t.game, t.server, t.lead_user_id,
@@ -81,14 +82,32 @@ public class WarRepository {
 			.findFirst();
 	}
 
-	/** 서비스 안쪽에서만 (대전 게시판 수락 등) — state 는 PROPOSED 또는 SCHEDULED */
+	/** 서비스 안쪽에서만 (대전 게시판 수락 등) — state 는 PROPOSED(답 기한 48시간) 또는 SCHEDULED */
 	public UUID insert(String game, String server, UUID teamA, UUID teamB, boolean promo, String format,
 			Instant startsAt, String message, String state, UUID boardPostId) {
 		return jdbc.queryForObject("""
 				INSERT INTO clan_wars (game, server, team_a_id, team_b_id, promo, format, starts_at, message, state,
-				                       board_post_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""", UUID.class, game, server, teamA, teamB, promo,
-				format, ts(startsAt), message, state, boardPostId);
+				                       board_post_id, proposal_until)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+				        CASE WHEN ? = 'PROPOSED' THEN least(now() + interval '48 hours', ?) END)
+				RETURNING id""", UUID.class, game, server, teamA, teamB, promo, format, ts(startsAt), message, state,
+				boardPostId, state, ts(startsAt));
+	}
+
+	/**
+	 * 받은 신청에 역제안 — 역제안한 팀이 보낸 쪽(a)이 되고 경기 시각 · 메시지가 바뀜,
+	 * 답 기한은 다시 48시간 (새 경기 시각이 더 빠르면 그때까지)
+	 */
+	public void counter(UUID id, UUID newA, UUID newB, Instant startsAt, String message) {
+		jdbc.update("""
+				UPDATE clan_wars SET team_a_id = ?, team_b_id = ?, starts_at = ?, message = ?,
+				       proposal_until = least(now() + interval '48 hours', ?)
+				WHERE id = ?""", newA, newB, ts(startsAt), message, ts(startsAt), id);
+	}
+
+	/** 일정 변경 요청에 동의 → 경기 시각 바꿈 (명단은 그대로) */
+	public void reschedule(UUID id, Instant startsAt) {
+		jdbc.update("UPDATE clan_wars SET starts_at = ? WHERE id = ?", ts(startsAt), id);
 	}
 
 	public void setState(UUID id, String state) {
@@ -123,7 +142,7 @@ public class WarRepository {
 	public int expireProposals() {
 		return jdbc.update("""
 				UPDATE clan_wars SET state = 'CANCELED'
-				WHERE state = 'PROPOSED' AND (created_at + interval '48 hours' <= now() OR starts_at <= now())""");
+				WHERE state = 'PROPOSED' AND (proposal_until <= now() OR starts_at <= now())""");
 	}
 
 	/** 한쪽만 입력하고 48시간이 지난 대전 */
@@ -133,10 +152,11 @@ public class WarRepository {
 				ORDER BY auto_confirm_at LIMIT 100""", UUID.class);
 	}
 
-	public void insertEvidence(UUID warId, UUID teamId, List<String> screenshots) {
+	/** 증빙 — kind 는 REPORT(결과) · NOSHOW(노쇼 신고) · EXPLAIN(소명) */
+	public void insertEvidence(UUID warId, UUID teamId, String kind, String text, List<String> screenshots) {
 		jdbc.update("""
-				INSERT INTO clan_war_evidence (war_id, team_id, kind, screenshots) VALUES (?, ?, 'REPORT', ?::text[])""",
-				warId, teamId, screenshots.toArray(String[]::new));
+				INSERT INTO clan_war_evidence (war_id, team_id, kind, text, screenshots) VALUES (?, ?, ?, ?, ?::text[])""",
+				warId, teamId, kind, text, screenshots.toArray(String[]::new));
 	}
 
 	// ─────────── 팀 ───────────
@@ -294,12 +314,12 @@ public class WarRepository {
 				teamId, teamId, teamId);
 	}
 
-	/** 확정된 대전 — 최근 경기 순 50개 */
+	/** 확정된 대전 — 최근 경기 순 50개. judged = 운영팀이 판정 (노쇼 자동 몰수승은 아님) */
 	public List<HistoryRow> history(UUID teamId) {
 		return jdbc.query("""
 				SELECT w.id, w.team_a_id = ? AS mine_is_a, c.tag::text AS opp_tag, c.name AS opp_name, w.kind,
 				       w.starts_at, w.final_score, w.winner_team_id, w.a_delta, w.b_delta,
-				       EXISTS (SELECT 1 FROM clan_war_disputes d WHERE d.war_id = w.id AND d.status = 'DECIDED') AS judged
+				       EXISTS (SELECT 1 FROM clan_war_disputes d WHERE d.war_id = w.id AND d.decided_by IS NOT NULL) AS judged
 				FROM clan_wars w
 				JOIN clan_teams o ON o.id = CASE WHEN w.team_a_id = ? THEN w.team_b_id ELSE w.team_a_id END
 				JOIN clans c ON c.id = o.clan_id
@@ -320,7 +340,7 @@ public class WarRepository {
 				rs.getObject("team_a_id", UUID.class), rs.getObject("team_b_id", UUID.class), rs.getString("kind"),
 				rs.getBoolean("promo"), rs.getString("format"), instant(rs, "starts_at"), rs.getString("message"),
 				rs.getString("state"), rs.getString("a_report"), rs.getString("b_report"),
-				instant(rs, "auto_confirm_at"), instant(rs, "created_at"));
+				instant(rs, "auto_confirm_at"), instant(rs, "created_at"), instant(rs, "proposal_until"));
 	}
 
 	private TeamRow teamRow(ResultSet rs, int i) throws SQLException {
