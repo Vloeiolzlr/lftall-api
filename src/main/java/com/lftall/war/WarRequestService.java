@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.Notifier;
 import com.lftall.war.WarDtos.AnswerForm;
 import com.lftall.war.WarDtos.CancelForm;
 import com.lftall.war.WarDtos.ExplainForm;
@@ -30,6 +31,7 @@ import com.lftall.war.WarService.Side;
  * - 바꾸려는 시각: 한국 날짜로 내일 ~ 14일 뒤
  * - 노쇼 신고: 잡힌 경기에서 경기 시각 ~ 24시간 안, 아무도 결과를 안 넣었을 때, 스크린샷 1장 이상 → DISPUTE.
  *   신고당한 팀이 24시간 안에 소명하면 운영팀 판정, 안 하면 몰수승 (레이팅 · 승패 · 배치 반영, 선수 경기 수는 안 셈)
+ * 알림 (#33): 일정 변경 · 취소 요청 · 노쇼 신고 → 상대 팀, 답 → 요청한 팀, 몰수승 확정 → 양쪽. 역제안 · 철회 · 만료는 없음
  */
 @Service
 public class WarRequestService {
@@ -45,11 +47,14 @@ public class WarRequestService {
 	private final WarService wars;
 	private final WarRepository warRows;
 	private final WarRequestRepository requests;
+	private final Notifier notifier;
 
-	public WarRequestService(WarService wars, WarRepository warRows, WarRequestRepository requests) {
+	public WarRequestService(WarService wars, WarRepository warRows, WarRequestRepository requests,
+			Notifier notifier) {
 		this.wars = wars;
 		this.warRows = warRows;
 		this.requests = requests;
+		this.notifier = notifier;
 	}
 
 	// ─────────── 일정 변경 · 역제안 ───────────
@@ -75,6 +80,7 @@ public class WarRequestService {
 		requireScheduled(w, now);
 		Instant expires = earlier(now.plus(REQUEST_ANSWER), w.startsAt());
 		requests.insert(w.id(), "RESCHEDULE", s.team().id(), at, message, expires);
+		notifier.warRequest(w.id(), s.team().id(), "RESCHEDULE", at, message, viewer.userId());
 	}
 
 	// ─────────── 취소 요청 ───────────
@@ -95,6 +101,7 @@ public class WarRequestService {
 			throw invalid("취소 사유를 골라 주세요");
 		}
 		requests.insert(w.id(), "CANCEL", s.team().id(), null, reason, earlier(now.plus(REQUEST_ANSWER), cutoff));
+		notifier.warRequest(w.id(), s.team().id(), "CANCEL", null, reason, viewer.userId());
 	}
 
 	// ─────────── 답 · 철회 ───────────
@@ -111,15 +118,17 @@ public class WarRequestService {
 			.orElseThrow(() -> noRequest("답할 요청이 없습니다"));
 		if (!form.accept()) {
 			requests.close(r.id(), "DECLINED");
-			return;
-		}
-		requests.close(r.id(), "ACCEPTED");
-		if ("CANCEL".equals(r.type())) {
-			warRows.setState(s.war().id(), "CANCELED");
 		}
 		else {
-			warRows.reschedule(s.war().id(), r.proposedAt());
+			requests.close(r.id(), "ACCEPTED");
+			if ("CANCEL".equals(r.type())) {
+				warRows.setState(s.war().id(), "CANCELED");
+			}
+			else {
+				warRows.reschedule(s.war().id(), r.proposedAt());
+			}
 		}
+		notifier.warRequestAnswered(s.war().id(), r.byTeam(), r.type(), form.accept(), viewer.userId());
 	}
 
 	/** DELETE /api/clan-wars/{id}/request — 내가 보낸 요청 철회 */
@@ -152,6 +161,7 @@ public class WarRequestService {
 		String text = text(form.text(), TEXT_MAX, "설명");
 		warRows.insertEvidence(w.id(), s.team().id(), "NOSHOW", text, shots);
 		requests.openNoShow(w.id());
+		notifier.noShowReported(w.id(), s.team().id(), viewer.userId());
 	}
 
 	/** POST /api/clan-wars/{id}/no-show/explain — 신고당한 팀이 24시간 안에 한 번 */
@@ -184,6 +194,7 @@ public class WarRequestService {
 		String scoreA = aWon ? win : WarRules.flip(win);
 		requests.decideForfeit(warId, aWon ? "A" : "B", scoreA);
 		wars.finish(w, scoreA, false);
+		notifier.warConfirmed(warId, null, true);
 		return true;
 	}
 
