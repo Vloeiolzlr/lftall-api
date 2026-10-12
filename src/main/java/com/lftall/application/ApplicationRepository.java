@@ -1,0 +1,173 @@
+package com.lftall.application;
+
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * applications · application_notices 표 읽기 · 쓰기 (SQL 직접). snapshot(jsonb)은 JSON 문자열로 주고받음.
+ * 지원 취소 = canceled_at 을 찍음 (줄은 남김). 취소 안 한 지원만 "지원 중" — 같은 공고에 하나 (uq_applications_active)
+ */
+@Repository
+public class ApplicationRepository {
+
+	/** 지원할 · 지원자를 볼 공고. status 는 지금 상태 (마감일 지남 → CLOSED) */
+	record PostingRef(UUID id, String kind, UUID ownerUserId, String status, boolean hidden) {
+	}
+
+	/** 지원하는 선수 프로필 (스냅샷 재료). 값은 DB 모양(OW2 · KR) */
+	record ProfileRef(UUID id, String nickname, String game, String level, String region, List<String> roles,
+			String position, String currentTier, String staffPosition, String staffCareer) {
+	}
+
+	/** 지원 한 줄 */
+	record AppRow(UUID id, UUID postingId, UUID playerUserId, String message, String snapshotJson, String status,
+			String memo, Instant appliedAt, Instant canceledAt) {
+	}
+
+	/** 지원자 목록 한 줄 = 지원 + 지금 연락처 */
+	record ListRow(AppRow app, String email, String discord) {
+	}
+
+	/** 보낸 결과 알림 한 건 */
+	record NoticeRow(UUID applicationId, String kind, Instant sentAt) {
+	}
+
+	private final JdbcTemplate jdbc;
+
+	public ApplicationRepository(JdbcTemplate jdbc) {
+		this.jdbc = jdbc;
+	}
+
+	public Optional<PostingRef> findPosting(UUID postingId) {
+		return jdbc.query("""
+				SELECT p.id, p.kind, o.owner_user_id,
+				       CASE WHEN p.status = 'OPEN' AND (p.closes_at IS NULL OR p.closes_at > now())
+				            THEN 'OPEN' ELSE 'CLOSED' END AS live_status,
+				       (p.hidden_at IS NOT NULL OR o.hidden_at IS NOT NULL) AS hidden
+				FROM postings p JOIN orgs o ON o.id = p.org_id
+				WHERE p.id = ?""",
+				(rs, i) -> new PostingRef(rs.getObject("id", UUID.class), rs.getString("kind"),
+						rs.getObject("owner_user_id", UUID.class), rs.getString("live_status"),
+						rs.getBoolean("hidden")),
+				postingId).stream().findFirst();
+	}
+
+	public Optional<ProfileRef> findProfile(UUID userId) {
+		return jdbc.query("SELECT * FROM player_profiles WHERE user_id = ?",
+				(rs, i) -> new ProfileRef(rs.getObject("id", UUID.class), rs.getString("nickname"),
+						rs.getString("game"), rs.getString("level"), rs.getString("region"), strings(rs, "roles"),
+						rs.getString("position"), rs.getString("current_tier"), rs.getString("staff_position"),
+						rs.getString("staff_career")),
+				userId).stream().findFirst();
+	}
+
+	/** 새 지원. 이미 지원 중이면 DuplicateKeyException (uq_applications_active) */
+	public AppRow insert(UUID postingId, UUID playerUserId, String message, String snapshotJson) {
+		return jdbc.queryForObject("""
+				INSERT INTO applications (posting_id, player_user_id, message, snapshot)
+				VALUES (?, ?, ?, ?::jsonb)
+				RETURNING *""", this::map, postingId, playerUserId, message, snapshotJson);
+	}
+
+	/** 내가 이 공고에 지원 중인 건 (취소한 건 빼고) */
+	public Optional<AppRow> findActive(UUID postingId, UUID playerUserId) {
+		return jdbc.query("""
+				SELECT * FROM applications
+				WHERE posting_id = ? AND player_user_id = ? AND canceled_at IS NULL""",
+				this::map, postingId, playerUserId).stream().findFirst();
+	}
+
+	/** 지원 취소. 바뀐 줄이 없으면 false (지원 중이 아님) */
+	public boolean cancel(UUID postingId, UUID playerUserId) {
+		return jdbc.update("""
+				UPDATE applications SET canceled_at = now()
+				WHERE posting_id = ? AND player_user_id = ? AND canceled_at IS NULL""",
+				postingId, playerUserId) > 0;
+	}
+
+	/** 이 공고의 지원 중인 건 하나 + 줄 잠금 (상태를 동시에 바꿔 알림이 두 번 가지 않게) */
+	public Optional<AppRow> lockActive(UUID postingId, UUID applicationId) {
+		return jdbc.query("""
+				SELECT * FROM applications
+				WHERE id = ? AND posting_id = ? AND canceled_at IS NULL
+				FOR UPDATE""", this::map, applicationId, postingId).stream().findFirst();
+	}
+
+	/** 지원자 목록 — 취소 빼고 최근 지원순. 연락처는 지금 값 (가입 이메일 · 연결한 디스코드) */
+	public List<ListRow> findByPosting(UUID postingId) {
+		return jdbc.query("""
+				SELECT a.*, u.email,
+				       (SELECT i.handle FROM user_identities i
+				        WHERE i.user_id = a.player_user_id AND i.provider = 'DISCORD' LIMIT 1) AS discord
+				FROM applications a JOIN users u ON u.id = a.player_user_id
+				WHERE a.posting_id = ? AND a.canceled_at IS NULL
+				ORDER BY a.applied_at DESC, a.id DESC""",
+				(rs, i) -> new ListRow(map(rs, i), rs.getString("email"), rs.getString("discord")), postingId);
+	}
+
+	/** 이 공고 지원들에 보낸 결과 알림 전체 (보낸 순) */
+	public List<NoticeRow> findNotices(UUID postingId) {
+		return jdbc.query("""
+				SELECT n.application_id, n.kind, n.sent_at
+				FROM application_notices n JOIN applications a ON a.id = n.application_id
+				WHERE a.posting_id = ?
+				ORDER BY n.sent_at, n.id""",
+				(rs, i) -> new NoticeRow(rs.getObject("application_id", UUID.class), rs.getString("kind"),
+						instant(rs, "sent_at")),
+				postingId);
+	}
+
+	/** 마지막으로 보낸 결과 알림 (PASS · FAIL, 없으면 빈 값) */
+	public Optional<String> lastNoticeKind(UUID applicationId) {
+		return jdbc.queryForList("""
+				SELECT kind FROM application_notices WHERE application_id = ?
+				ORDER BY sent_at DESC, id DESC LIMIT 1""", String.class, applicationId).stream().findFirst();
+	}
+
+	public NoticeRow addNotice(UUID applicationId, String kind) {
+		return jdbc.queryForObject("""
+				INSERT INTO application_notices (application_id, kind) VALUES (?, ?)
+				RETURNING application_id, kind, sent_at""",
+				(rs, i) -> new NoticeRow(rs.getObject("application_id", UUID.class), rs.getString("kind"),
+						instant(rs, "sent_at")),
+				applicationId, kind);
+	}
+
+	public void updateStatus(UUID applicationId, String status) {
+		jdbc.update("UPDATE applications SET status = ? WHERE id = ?", status, applicationId);
+	}
+
+	/** memo = null 이면 지움 */
+	public void updateMemo(UUID applicationId, String memo) {
+		jdbc.update("UPDATE applications SET memo = ? WHERE id = ?", memo, applicationId);
+	}
+
+	// ─────────── 안쪽 ───────────
+
+	private AppRow map(ResultSet rs, int i) throws SQLException {
+		return new AppRow(rs.getObject("id", UUID.class), rs.getObject("posting_id", UUID.class),
+				rs.getObject("player_user_id", UUID.class), rs.getString("message"), rs.getString("snapshot"),
+				rs.getString("status"), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"));
+	}
+
+	private static Instant instant(ResultSet rs, String col) throws SQLException {
+		Timestamp t = rs.getTimestamp(col);
+		return t == null ? null : t.toInstant();
+	}
+
+	private static List<String> strings(ResultSet rs, String col) throws SQLException {
+		Array a = rs.getArray(col);
+		return a == null ? List.of() : Arrays.asList((String[]) a.getArray());
+	}
+
+}
