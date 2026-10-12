@@ -6,6 +6,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -17,10 +18,14 @@ import org.springframework.web.bind.annotation.RestController;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.clan.ClanDtos.ClanForm;
 import com.lftall.clan.ClanDtos.ClanProfile;
+import com.lftall.clan.ClanDtos.ClanSettings;
 import com.lftall.clan.ClanDtos.Created;
 import com.lftall.clan.ClanDtos.DiscordServerCheck;
 import com.lftall.clan.ClanDtos.JoinForm;
 import com.lftall.clan.ClanDtos.ListClan;
+import com.lftall.clan.ClanDtos.ManageView;
+import com.lftall.clan.ClanDtos.RoleForm;
+import com.lftall.clan.ClanDtos.TransferForm;
 
 /**
  * GET  /api/clans/discord/verify?serverId= → DiscordServerCheck (선수만. serverId 는 봇 초대 콜백이 붙기 전까지 임시)
@@ -30,6 +35,12 @@ import com.lftall.clan.ClanDtos.ListClan;
  * POST   /api/clans/{id}/join-requests      → 204 (선수만, 디스코드 연결 필요)
  * DELETE /api/clans/{id}/join-requests/me   → 204 (내 대기 신청 취소)
  * POST   /api/clans/{id}/join-requests/{requestId}/approve | decline → 204 (클랜장 · 운영진)
+ * GET    /api/clans/me/manage               → ManageView (클랜장 · 운영진, 아니면 404 → 프론트가 null)
+ * PATCH  /api/clans/{id}                    → 204 (모집은 운영진도, 이름 · 태그 · 소개 · 정기 활동은 클랜장만)
+ * PATCH  /api/clans/{id}/members/{playerId} → 204 { role } (클랜장만)
+ * DELETE /api/clans/{id}/members/{playerId} → 204 (클랜장 · 운영진)
+ * POST   /api/clans/{id}/transfer           → 204 { playerId } (클랜장만, 나는 운영진)
+ * DELETE /api/clans/{id}                    → 204 (클랜장만, 되돌릴 수 없음)
  */
 @RestController
 @RequestMapping("/api/clans")
@@ -37,10 +48,12 @@ public class ClanController {
 
 	private final ClanService clans;
 	private final ClanJoinService joins;
+	private final ClanManageService manage;
 
-	public ClanController(ClanService clans, ClanJoinService joins) {
+	public ClanController(ClanService clans, ClanJoinService joins, ClanManageService manage) {
 		this.clans = clans;
 		this.joins = joins;
+		this.manage = manage;
 	}
 
 	// GET 은 SecurityConfig 에서 열려 있음 → 비로그인이면 me 는 null (verify 는 서비스에서 401)
@@ -93,6 +106,47 @@ public class ClanController {
 	public void decline(@PathVariable String id, @PathVariable String requestId,
 			@AuthenticationPrincipal AuthSession me) {
 		joins.decide(id, requestId, me, false);
+	}
+
+	// ─────────── 클랜 관리 (#21) ───────────
+
+	// GET 은 열려 있음 → 비로그인이면 서비스에서 401
+	@GetMapping("/me/manage")
+	public ManageView manage(@AuthenticationPrincipal AuthSession me) {
+		return manage.mine(me);
+	}
+
+	@PatchMapping("/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void update(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
+			@RequestBody ClanSettings settings) {
+		manage.update(id, me, settings);
+	}
+
+	@PatchMapping("/{id}/members/{playerId}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void setRole(@PathVariable String id, @PathVariable String playerId,
+			@AuthenticationPrincipal AuthSession me, @RequestBody RoleForm form) {
+		manage.setRole(id, playerId, me, form);
+	}
+
+	@DeleteMapping("/{id}/members/{playerId}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void kick(@PathVariable String id, @PathVariable String playerId, @AuthenticationPrincipal AuthSession me) {
+		manage.kick(id, playerId, me);
+	}
+
+	@PostMapping("/{id}/transfer")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void transfer(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
+			@RequestBody TransferForm form) {
+		manage.transfer(id, me, form);
+	}
+
+	@DeleteMapping("/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void disband(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
+		manage.disband(id, me);
 	}
 
 }

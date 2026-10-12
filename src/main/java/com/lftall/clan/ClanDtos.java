@@ -164,4 +164,56 @@ public final class ClanDtos {
 			String game) {
 	}
 
+	// ─────────── 클랜 관리 (#21) ───────────
+
+	/**
+	 * GET /api/clans/me/manage 응답. myRole 은 leader · staff (소문자, 타입 ClanManageRole).
+	 * requests 는 관리 화면용 대기 신청 (대전 경험 · 디스코드 포함)
+	 */
+	public record ManageView(ClanProfile clan, List<ManageJoinRequest> requests, String myRole, String myPlayerId) {
+	}
+
+	/**
+	 * ManageJoinRequest = JoinRequest + 대전 경험 · 디스코드. 타입의 experience("다른 클랜 12전", 화면 문자열) 대신
+	 * warMatches(클랜대전 경기 수)를 내려 줌 — BACKEND.md 10장 (2026-10-12 결정). discord = 연결된 디스코드 아이디
+	 */
+	public record ManageJoinRequest(
+			String requestId,
+			String playerId,
+			String nickname,
+			String position,
+			String tier,
+			Instant when,
+			String message,
+			String game,
+			int warMatches,
+			String discord) {
+	}
+
+	/**
+	 * PATCH /api/clans/{id} 요청 = Partial<ClanSettings> — 보낸 칸만 바꿈 (null = 그대로).
+	 * recruit 는 게임 팀별 모집 (키는 게임 표시값 · 코드 둘 다), open · want · minTier 는 대표 팀 모집.
+	 * name · tag · intro · schedule 은 클랜장만, 나머지는 운영진도
+	 */
+	public record ClanSettings(
+			Map<String, DivisionRecruit> recruit,
+			Boolean open,
+			List<String> want,
+			String minTier,
+			Boolean autoDecline,
+			String response,
+			String name,
+			String tag,
+			String intro,
+			String schedule) {
+	}
+
+	/** PATCH /api/clans/{id}/members/{playerId} 요청 { role } — STAFF · MEMBER */
+	public record RoleForm(String role) {
+	}
+
+	/** POST /api/clans/{id}/transfer 요청 { playerId } */
+	public record TransferForm(String playerId) {
+	}
+
 }

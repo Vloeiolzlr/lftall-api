@@ -1,0 +1,306 @@
+package com.lftall.clan;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.clan.ClanDtos.ClanSettings;
+import com.lftall.clan.ClanDtos.DivisionRecruit;
+import com.lftall.clan.ClanDtos.ManageJoinRequest;
+import com.lftall.clan.ClanDtos.ManageView;
+import com.lftall.clan.ClanDtos.RoleForm;
+import com.lftall.clan.ClanDtos.TransferForm;
+import com.lftall.clan.ClanManageRepository.Managed;
+import com.lftall.clan.ClanManageRepository.Target;
+import com.lftall.clan.ClanRepository.ClanRow;
+import com.lftall.clan.ClanRepository.TeamRow;
+import com.lftall.common.Codes.Game;
+import com.lftall.common.error.ApiException;
+
+/**
+ * 클랜 관리 (2026-10-12 결정, #21)
+ * - 관리 화면은 인증 클랜의 클랜장 · 운영진만. 아니면 404 (프론트가 null 로 바꿈)
+ * - 설정: 모집(팀별 recruit · 대표 팀 open/want/minTier) · response · autoDecline 은 운영진도,
+ *   name · tag · intro · schedule 은 클랜장만 (403 NOT_CLAN_LEADER). 이름 · 태그는 합쳐서 30일에 1번 (409 NAME_CHANGE_TOO_SOON),
+ *   관리자 재심사 없음. autoDecline 은 저장만 (차단은 티어 순서표를 만들 때)
+ * - 역할 바꾸기 · 클랜장 넘기기는 클랜장만. 대상은 이 클랜 클랜원, 다른 클랜의 클랜장 · 운영진이면 409 ALREADY_CLAN_STAFF
+ * - 내보내기: 클랜장은 운영진 · 클랜원, 운영진은 클랜원만. 팀장이던 팀은 클랜장에게. 바로 다시 신청 가능
+ * - 해체: 클랜장만, 심사 중 · 인증 클랜. DISBANDED 로 남기고 클랜원 · 명단은 지움, 대기 신청 · 열린 모집 글 마감
+ * - 디스코드 역할 회수 · 알림은 로그만 (발송은 5단계)
+ */
+@Service
+public class ClanManageService {
+
+	private static final Logger log = LoggerFactory.getLogger(ClanManageService.class);
+
+	private final ClanRepository clans;
+	private final ClanManageRepository manage;
+	private final ClanService profiles;
+
+	public ClanManageService(ClanRepository clans, ClanManageRepository manage, ClanService profiles) {
+		this.clans = clans;
+		this.manage = manage;
+		this.profiles = profiles;
+	}
+
+	/** GET /api/clans/me/manage */
+	@Transactional(readOnly = true)
+	public ManageView mine(AuthSession viewer) {
+		if (viewer == null) {
+			throw ApiException.unauthorized();
+		}
+		Managed m = manage.managed(viewer.userId()).orElseThrow(ApiException::notFound);
+		var requests = manage.pending(m.clanId()).stream()
+			.map(p -> new ManageJoinRequest(p.id().toString(), p.playerId().toString(), p.nickname(), p.position(),
+					p.tier(), p.createdAt(), p.message(), Game.valueOf(p.game()).label(), p.warMatches(),
+					p.discord() == null ? "" : p.discord()))
+			.toList();
+		return new ManageView(profiles.get(m.clanId().toString(), viewer), requests, m.role().toLowerCase(),
+				m.playerId().toString());
+	}
+
+	/** PATCH /api/clans/{id} — 보낸 칸만 바꿈 */
+	@Transactional
+	public void update(String id, AuthSession viewer, ClanSettings s) {
+		ClanRow clan = approvedClan(id);
+		String role = staffRole(clan.id(), viewer);
+		if (s == null) {
+			throw invalid("바꿀 설정을 보내 주세요");
+		}
+		boolean leaderFields = s.name() != null || s.tag() != null || s.intro() != null || s.schedule() != null;
+		if (leaderFields && !"LEADER".equals(role)) {
+			throw notLeader("이름 · 태그 · 소개 · 정기 활동은 클랜장만 바꿀 수 있습니다");
+		}
+
+		// 이름 · 태그 (합쳐서 30일에 1번)
+		String name = s.name() == null ? clan.name() : need(s.name(), 30, "클랜 이름(name)");
+		String tag = s.tag() == null ? clan.tag() : s.tag().strip();
+		if (!tag.matches("^[A-Za-z0-9]{2,5}$")) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CLAN_TAG", "태그는 영문 · 숫자 2~5자입니다");
+		}
+		if (!name.equals(clan.name()) || !tag.equals(clan.tag())) {
+			if (manage.nameChangedRecently(clan.id())) {
+				throw new ApiException(HttpStatus.CONFLICT, "NAME_CHANGE_TOO_SOON", "이름 · 태그는 30일에 한 번 바꿀 수 있습니다");
+			}
+			if (manage.tagTakenByOther(tag, clan.id())) {
+				throw tagTaken();
+			}
+			try {
+				manage.rename(clan.id(), name, tag);
+			}
+			catch (DuplicateKeyException e) {
+				throw tagTaken();
+			}
+		}
+		if (s.intro() != null) {
+			String intro = max(s.intro(), 500, "소개(intro)");
+			manage.updateIntro(clan.id(), intro == null ? "" : intro);
+		}
+		if (s.schedule() != null) {
+			manage.updateSchedule(clan.id(), max(s.schedule(), 200, "정기 활동(schedule)"));
+		}
+
+		// 모집 (운영진도)
+		if (s.response() != null) {
+			manage.updateResponse(clan.id(), max(s.response(), 100, "응답 안내(response)"));
+		}
+		if (s.autoDecline() != null) {
+			manage.updateAutoDecline(clan.id(), s.autoDecline());
+		}
+		List<TeamRow> teams = clans.teams(clan.id());
+		TeamRow main = teams.getFirst();
+		var touched = new ArrayList<String>();
+		if (s.recruit() != null) {
+			for (Map.Entry<String, DivisionRecruit> e : s.recruit().entrySet()) {
+				String game = Game.parse(e.getKey()).orElseThrow(() -> invalid("게임(recruit 키)을 확인해 주세요")).name();
+				TeamRow team = teams.stream().filter(t -> t.game().equals(game)).findFirst()
+					.orElseThrow(() -> invalid("이 클랜에는 그 게임 팀이 없습니다"));
+				DivisionRecruit r = e.getValue();
+				if (r == null) {
+					throw invalid("모집 설정(recruit)을 확인해 주세요");
+				}
+				manage.updateRecruit(team.id(), r.open(), want(r.want()), minTier(r.minTier()));
+				touched.add(game);
+			}
+		}
+		boolean mainFields = s.open() != null || s.want() != null || s.minTier() != null;
+		if (mainFields && !touched.contains(main.game())) { // 같은 요청에 recruit[대표 게임]이 있으면 그쪽이 우선
+			manage.updateRecruit(main.id(), s.open() != null ? s.open() : main.recruitOpen(),
+					s.want() != null ? want(s.want()) : main.recruitWant(),
+					s.minTier() != null ? minTier(s.minTier()) : main.recruitMinTier());
+		}
+	}
+
+	/** PATCH /api/clans/{id}/members/{playerId} { role } — 클랜장만 */
+	@Transactional
+	public void setRole(String id, String playerId, AuthSession viewer, RoleForm f) {
+		ClanRow clan = approvedClan(id);
+		requireLeader(clan.id(), viewer);
+		String role = f == null || f.role() == null ? "" : f.role().strip().toUpperCase();
+		if (!role.equals("STAFF") && !role.equals("MEMBER")) {
+			throw invalid("역할(role)은 STAFF · MEMBER 중 하나입니다");
+		}
+		Target t = target(clan.id(), playerId);
+		if ("LEADER".equals(t.role())) {
+			throw invalid("클랜장 역할은 클랜장 넘기기로만 바꿀 수 있습니다");
+		}
+		if ("STAFF".equals(role) && manage.staffElsewhere(t.userId(), clan.id())) {
+			throw staffElsewhere();
+		}
+		manage.setRole(clan.id(), t.userId(), role);
+	}
+
+	/** DELETE /api/clans/{id}/members/{playerId} — 클랜장은 운영진 · 클랜원, 운영진은 클랜원만 */
+	@Transactional
+	public void kick(String id, String playerId, AuthSession viewer) {
+		ClanRow clan = approvedClan(id);
+		String role = staffRole(clan.id(), viewer);
+		Target t = target(clan.id(), playerId);
+		if ("LEADER".equals(t.role())) {
+			throw invalid("클랜장은 내보낼 수 없습니다");
+		}
+		if ("STAFF".equals(role) && !"MEMBER".equals(t.role())) {
+			throw notLeader("운영진은 클랜원만 내보낼 수 있습니다");
+		}
+		manage.kick(clan.id(), t.userId(), clan.leaderUserId());
+		log.info("clan {} kicked user {} — 디스코드 클랜원 역할 회수 · 알림은 5단계", clan.id(), t.userId());
+	}
+
+	/** POST /api/clans/{id}/transfer { playerId } — 클랜장만, 나는 운영진이 됨 */
+	@Transactional
+	public void transfer(String id, AuthSession viewer, TransferForm f) {
+		ClanRow clan = approvedClan(id);
+		requireLeader(clan.id(), viewer);
+		Target t = target(clan.id(), f == null ? null : f.playerId());
+		if (t.userId().equals(viewer.userId())) {
+			throw invalid("이미 클랜장입니다");
+		}
+		if (manage.staffElsewhere(t.userId(), clan.id())) {
+			throw staffElsewhere();
+		}
+		manage.transfer(clan.id(), viewer.userId(), t.userId());
+	}
+
+	/** DELETE /api/clans/{id} — 클랜장만 · 되돌릴 수 없음 (심사 중 클랜이면 신청 취소) */
+	@Transactional
+	public void disband(String id, AuthSession viewer) {
+		ClanRow clan = clans.findById(uuid(id)).orElseThrow(ApiException::notFound);
+		boolean leader = viewer.userId().equals(clan.leaderUserId());
+		boolean live = "APPROVED".equals(clan.status()) || "PENDING".equals(clan.status());
+		if (!live || (!leader && "PENDING".equals(clan.status()))) {
+			throw ApiException.notFound(); // 남의 심사 중 클랜은 있는지도 숨김 (프로필과 같음)
+		}
+		requireLeader(clan.id(), viewer);
+		manage.disband(clan.id());
+		log.info("clan {} disbanded — 디스코드 역할 회수 · 알림은 5단계", clan.id());
+	}
+
+	// ─────────── 안쪽 ───────────
+
+	/** 인증 클랜만 (심사 중 · 반려 · 해체 · 없는 클랜은 404) */
+	private ClanRow approvedClan(String id) {
+		ClanRow c = clans.findById(uuid(id)).orElseThrow(ApiException::notFound);
+		if (!"APPROVED".equals(c.status())) {
+			throw ApiException.notFound();
+		}
+		return c;
+	}
+
+	/** 클랜장 · 운영진이면 역할, 아니면 403 NOT_CLAN_STAFF */
+	private String staffRole(UUID clanId, AuthSession viewer) {
+		return clans.roleOf(clanId, viewer.userId()).filter(r -> !"MEMBER".equals(r))
+			.orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "NOT_CLAN_STAFF", "클랜장 · 운영진만 할 수 있습니다"));
+	}
+
+	private void requireLeader(UUID clanId, AuthSession viewer) {
+		if (!"LEADER".equals(staffRole(clanId, viewer))) {
+			throw notLeader("클랜장만 할 수 있습니다");
+		}
+	}
+
+	/** playerId 로 이 클랜 클랜원 찾기 — 없으면 404 */
+	private Target target(UUID clanId, String playerId) {
+		if (playerId == null || playerId.isBlank()) {
+			throw invalid("대상(playerId)을 보내 주세요");
+		}
+		return manage.member(clanId, uuid(playerId.strip())).orElseThrow(ApiException::notFound);
+	}
+
+	/** 원하는 포지션 — 빈 값 빼고 10개까지 */
+	private static List<String> want(List<String> want) {
+		if (want == null) {
+			return List.of();
+		}
+		var out = new ArrayList<String>();
+		for (String w : want) {
+			String t = w == null ? "" : w.strip();
+			if (t.isEmpty()) {
+				continue;
+			}
+			if (t.length() > 30) {
+				throw invalid("포지션(want) 은 30자까지입니다");
+			}
+			out.add(t);
+		}
+		if (out.size() > 10) {
+			throw invalid("포지션(want) 은 10개까지입니다");
+		}
+		return out;
+	}
+
+	private static String minTier(String v) {
+		return max(v, 30, "최소 티어(minTier)");
+	}
+
+	private static UUID uuid(String id) {
+		try {
+			return UUID.fromString(id);
+		}
+		catch (IllegalArgumentException e) {
+			throw ApiException.notFound();
+		}
+	}
+
+	private static String need(String v, int maxLength, String name) {
+		String t = max(v, maxLength, name);
+		if (t == null) {
+			throw invalid(name + " 을 입력해 주세요");
+		}
+		return t;
+	}
+
+	/** 앞뒤 공백 자르고 길이 확인. 비면 null */
+	private static String max(String v, int maxLength, String name) {
+		String t = v == null ? "" : v.strip();
+		if (t.length() > maxLength) {
+			throw invalid(name + " 는 " + maxLength + "자까지입니다");
+		}
+		return t.isEmpty() ? null : t;
+	}
+
+	private static ApiException invalid(String message) {
+		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
+	}
+
+	private static ApiException notLeader(String message) {
+		return new ApiException(HttpStatus.FORBIDDEN, "NOT_CLAN_LEADER", message);
+	}
+
+	private static ApiException staffElsewhere() {
+		return new ApiException(HttpStatus.CONFLICT, "ALREADY_CLAN_STAFF", "다른 클랜의 클랜장이나 운영진입니다");
+	}
+
+	private static ApiException tagTaken() {
+		return new ApiException(HttpStatus.CONFLICT, "CLAN_TAG_TAKEN", "이미 쓰고 있는 태그입니다");
+	}
+
+}

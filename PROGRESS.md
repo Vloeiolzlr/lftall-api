@@ -96,6 +96,15 @@
 - 승인 · 거절: 클랜장 · 운영진만 (403 `NOT_CLAN_STAFF`) · 이미 처리 · 만료된 신청 409 `REQUEST_NOT_PENDING` · 승인하면 `clan_members`(MEMBER, 이미 클랜원이면 그대로) + 팀 명단(신청한 포지션 · 티어) · 그 사람이 같은 게임으로 넣어 둔 다른 대기 신청은 `CLOSED` · 승인 순간 이미 그 게임 클랜이 있으면 409 `ALREADY_IN_CLAN_GAME`
 - 클랜 프로필 `requests` = 대기 신청 최신순 (`JoinRequest.when` 은 UTC ISO, 타입 주석과 다르면 7단계에서) · 신청자 디스코드는 신청함 단계에서 · 알림 · DM 은 `requests` 의 안 읽음 표시까지만 (발송은 5단계)
 - 선수 프로필 `clan` 배지: 인증 클랜만 · 여러 곳이면 대표 게임 팀이 있는 클랜, 없으면 먼저 들어간 곳 · 없으면 빠짐
+- 클랜 관리: `GET /api/clans/me/manage` · `PATCH /api/clans/{id}` · `PATCH|DELETE /api/clans/{id}/members/{playerId}` · `POST /api/clans/{id}/transfer` · `DELETE /api/clans/{id}` — DB 변경 없음 — 2026-10-12 결정 (#21)
+- 관리 화면: 인증 클랜의 클랜장 · 운영진만, 아니면 404 (프론트 `getMyManagedClan` 이 null 로 바꿈) · 비로그인 401 · `myRole` 은 소문자 leader · staff
+- `ManageJoinRequest.experience`(화면 문자열) 대신 `warMatches`(클랜대전 경기 수 합계, 지금은 0) — 응답 모양 바뀜, 프론트는 7단계 · `discord` = 연결된 디스코드 아이디
+- 설정 PATCH 는 보낸 칸만 바꿈: `recruit`(게임 팀별) · `open/want/minTier`(대표 팀, 같은 요청에 `recruit[대표 게임]` 이 있으면 그쪽 우선) · `response` · `autoDecline` 은 운영진도 / `name` · `tag` · `intro` · `schedule` 은 클랜장만 (403 `NOT_CLAN_LEADER`) · 타입 주석의 `PUT …/divisions/{game}/recruit` 는 안 만듦
+- 이름 · 태그는 합쳐서 마지막 변경 후 30일에 1번 (409 `NAME_CHANGE_TOO_SOON`, `name_changed_at`) · 관리자 재심사 없음 · `autoDecline` 은 저장만 (가입 신청 차단은 티어 순서표를 만들 때)
+- 역할 바꾸기 · 클랜장 넘기기는 클랜장만 · 대상은 이 클랜 클랜원 (아니면 404) · 다른 클랜의 클랜장 · 운영진이면 409 `ALREADY_CLAN_STAFF` · LEADER 로 바꾸기는 넘기기로만 (400) · 넘기면 나는 운영진, 팀장은 그대로
+- 내보내기: 클랜장은 운영진 · 클랜원, 운영진은 클랜원만 (403 `NOT_CLAN_LEADER`) · 클랜장은 못 내보냄 (400) · 팀장이던 팀은 클랜장에게 · 팀 명단에서도 빠짐 · 바로 다시 신청 가능
+- 해체: 클랜장만 · 인증 · 심사 중 클랜 (남의 심사 중 클랜은 404) · `DISBANDED` 로 남김 (프로필 404) · 클랜원 · 명단 지움 · 대기 가입 신청 · 열린 모집 글 마감 · 태그 · 디스코드 서버 다시 쓸 수 있음 · 되돌리기 없음
+- 디스코드 클랜원 역할 회수 · 알림은 로그만 (발송은 5단계)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -112,17 +121,17 @@
 - [x] 2단계-5: 지원 · 지원자 처리 · 공고 자동 마감 (#13 · PR #14)
 - [x] 3단계: 구단 등록 · 수정 · 인증 신청 (#15 · PR #16)
 - [x] 4단계-1: 클랜 등록 · 조회 (#17 · PR #18)
+- [x] 4단계-2: 클랜 가입 신청 (#19 · PR #20)
 
 ## 진행 중
-- [ ] 4단계-2: 클랜 가입 신청 (#19, 브랜치 `feat/19-clan-join`)
-  - [x] 조각 1: `clan/ClanDtos` · `JoinRequestRepository` · `ClanRepository`
-  - [x] 조각 2: `ClanJoinService` · `ClanController` · `ClanService`
-  - [x] 조각 3: `JoinRequestExpireJob` · 선수 프로필 클랜 배지 (`PlayerRepository` · `PlayerService`)
-  - [x] 조각 4: `ClanJoinFlowTest` · PROGRESS.md
+- [ ] 4단계-3: 클랜 관리 (#21, 브랜치 `feat/21-clan-manage`)
+  - [x] 조각 1: `clan/ClanDtos` · `ClanManageRepository`
+  - [x] 조각 2: `ClanManageService` · `ClanController`
+  - [x] 조각 3: `ClanManageFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-4. 클랜 (4-3 클랜 관리) → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
+4. 클랜 (클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함)
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
@@ -132,5 +141,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 4-2 클랜 가입 신청 · 취소 · 승인 · 거절 · 48시간 자동 마감 · 선수 프로필 클랜 배지 (테스트 41개 통과)
+- 한 일: 4-3 클랜 관리 — 관리 화면 · 설정 · 역할 · 내보내기 · 클랜장 넘기기 · 해체 (테스트 43개 통과)
 - 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택은 7단계(프론트 연결)에서
