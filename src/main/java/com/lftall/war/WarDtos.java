@@ -10,7 +10,8 @@ import com.lftall.clan.ClanDtos.Record;
 /**
  * 클랜대전 요청 · 응답 — 프론트 src/lib/clan-war.ts 와 같은 이름 · 모양.
  * 2026-10-12 결정(#25)으로 바뀐 점: when · date 는 UTC ISO 시각, record 는 { w, l },
- * WarTeam 에 league(null = 배치 중) · placementPlayed 추가, opponents 는 항상 [] (상대 찾기는 대전 게시판에서만)
+ * WarTeam 에 league(null = 배치 중) · placementPlayed 추가, opponents 는 항상 [] (상대 찾기는 대전 게시판에서만).
+ * 4-6(#27) 에서 req · noShow 채움, 소명 요청(ExplainForm) 추가
  */
 public final class WarDtos {
 
@@ -25,6 +26,26 @@ public final class WarDtos {
 
 	/** POST /api/clan-wars/{id}/report — 우리 기준 스코어 "3 : 2" + 스크린샷(WAR_SHOT) 5장까지 */
 	public record ReportForm(String score, List<String> screenshots) {
+	}
+
+	/** POST /api/clan-wars/{id}/reschedule — 받은 신청이면 역제안, 잡힌 경기면 일정 변경 요청. at 은 UTC ISO 시각 */
+	public record RescheduleForm(Instant at, String message) {
+	}
+
+	/** POST /api/clan-wars/{id}/cancel-request — 사유 (CANCEL_REASONS 중 하나 또는 직접 쓴 글) */
+	public record CancelForm(String reason) {
+	}
+
+	/** POST /api/clan-wars/{id}/request/answer — 상대가 보낸 변경 · 취소 요청에 동의(true) · 거절(false) */
+	public record AnswerForm(Boolean accept) {
+	}
+
+	/** POST /api/clan-wars/{id}/no-show — 설명 + 스크린샷(WAR_SHOT) 1 ~ 5장 */
+	public record NoShowForm(String text, List<String> screenshots) {
+	}
+
+	/** POST /api/clan-wars/{id}/no-show/explain — 신고당한 팀의 소명 (글 필수, 스크린샷 5장까지) */
+	public record ExplainForm(String text, List<String> screenshots) {
 	}
 
 	// ─────────── 응답: GET /api/clan-wars/me ───────────
@@ -48,12 +69,17 @@ public final class WarDtos {
 	/**
 	 * 진행 중 대전 한 개 — state 는 보는 팀 기준 (INCOMING · OUTGOING · SCHEDULED · REPORT · CONFIRM · WAITING · DISPUTE).
 	 * ourReport · theirReport 는 각 팀 기준 스코어, lineup 은 우리 명단 (주전 먼저, 정하지 않았으면 null).
-	 * req · noShow 는 4-6 에서
+	 * req = 답을 기다리는 일정 변경 · 취소 요청 (없으면 빠짐), noShow = 노쇼 신고로 분쟁이 된 경기면 true
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record ClanWarMatch(String id, String state, String kind, Boolean promo, String tag, String opp,
 			int oppRating, Instant when, String format, String msg, String ourReport, String theirReport,
-			@JsonInclude(JsonInclude.Include.ALWAYS) List<String> lineup) {
+			@JsonInclude(JsonInclude.Include.ALWAYS) List<String> lineup, WarReq req, Boolean noShow) {
+	}
+
+	/** 일정 변경 · 취소 요청 — type RESCHEDULE · CANCEL, by MINE · THEIRS, when = 바꾸려는 시각, note = 메시지 · 취소 사유 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record WarReq(String type, String by, Instant when, String note) {
 	}
 
 	/** 상대 후보 — 지금은 쓰지 않음 (항상 빈 배열) */
