@@ -128,6 +128,13 @@ public class PostingRepository {
 		jdbc.update("UPDATE postings SET status = 'CLOSED', closed_at = now() WHERE id = ? AND status = 'OPEN'", id);
 	}
 
+	/** 자동 마감 작업용: 마감일 자정이 지난 OPEN 공고를 CLOSED 로. 바꾼 개수 */
+	public int closeExpired() {
+		return jdbc.update("""
+				UPDATE postings SET status = 'CLOSED', closed_at = closes_at
+				WHERE status = 'OPEN' AND closes_at <= now()""");
+	}
+
 	public void reopen(UUID id) {
 		jdbc.update("UPDATE postings SET status = 'OPEN', closed_at = NULL WHERE id = ?", id);
 	}
