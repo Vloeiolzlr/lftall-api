@@ -73,6 +73,14 @@
 - 결과 알림: PASS · FAIL 이고 마지막으로 보낸 결과와 다를 때만 `application_notices` 에 기록 → `notified: { kind, at }`, 그 외 `notified: null` · **지금은 기록만**, 사이트 알림 · 디스코드 DM · 이메일 발송은 5단계(알림)에서
 - 예약 작업: `common.scheduling.SchedulingConfig` (`@EnableScheduling` + ShedLock 7, 잠금은 `shedlock` 표 · DB 시계) · 공고 자동 마감 `posting.PostingCloseJob` 5분마다 (`lftall.jobs.posting-close-interval`, 켜고 1분 뒤 시작)
 - 통합 테스트는 DB 를 같이 씀 → 목록 개수를 세는 테스트가 있으니, 공고를 만드는 테스트는 `@AfterEach` 로 지움
+- 구단: `GET /api/orgs/me` (ORG 만, `OrgSummary`) · `GET /api/orgs/{id}` (`OrgProfile`, API.md 에 없던 주소 — 수정 화면 초기값) · `POST /api/orgs` · `PATCH /api/orgs/{id}` → `{ orgId }` (`{id}` 자리에 `me` 도 됨) — 2026-10-12 결정
+- `POST /api/orgs` = ORG 가입 때 만든 내 구단 줄을 채움 · PLAYER 는 403 `NOT_ORG` (선수 → 구단 역할 바꾸기 없음) · 남의 구단 수정은 403 `NOT_ORG_OWNER`
+- 구단 요청 = 프론트 `OrgOnboardingForm.tsx` 의 `OrgFormValues` + `logoUrl` · `verifyFileUrl` · `level` 은 무시하고 `league` 로 정함 (TIER1 · TIER2 → PRO, AMATEUR → AMATEUR) · 지역 · 리그 · 디스코드나 이메일 하나는 필수 · 주소가 빈 채널은 빠짐
+- 구단 종목: `gameTitles`(여러 개)가 오면 덮어씀 · `game`(하나, 지금 폼)만 오면 맨 앞(대표)으로 옮기고 나머지 유지
+- 구단 로고는 내가 `ORG_LOGO` 로 올린 공개 파일만 (400 `INVALID_UPLOAD`) · `logoUrl` 을 안 보내면 그대로, `""` 이면 지움
+- 구단 공개 프로필: 숨긴 구단은 본인 말고 404 · 비로그인이면 `discord` · `email` 뺌 · 인증 서류는 넣지 않음 · `region` · `league` 는 타입 주석대로 코드(`KR` · `TIER1`)
+- 구단 인증 신청: 저장할 때 `verify` 가 BUSINESS · LEAGUE 면 `org_verifications` 1건 + 서류(`org_verification_docs`) · `verifyRef` 는 facts 로 · 신청 이메일 = 계정 이메일 · 서류 없음 400 `VERIFY_DOC_REQUIRED` · 남의 서류 400 `INVALID_UPLOAD` · 대기 중 409 `VERIFICATION_PENDING` · 반려 + 재제출 불가 409 `RESUBMIT_NOT_ALLOWED` · 인증된 구단도 다시 낼 수 있음 · 막히면 구단 정보 저장도 같이 취소
+- 인증 안 된 구단도 공고 등록 가능 (2-4 결정 유지) · 승인 · 반려 · `/api/admin/verifications` 는 6단계
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -86,17 +94,16 @@
 - [x] 2단계-2: 공용 파일 업로드 (#7 · PR #8)
 - [x] 2단계-3: 선수 프로필 (#9 · PR #10)
 - [x] 2단계-4: 공고 (#11 · PR #12)
+- [x] 2단계-5: 지원 · 지원자 처리 · 공고 자동 마감 (#13 · PR #14)
 
 ## 진행 중
-- [ ] 2단계-5: 지원 · 지원자 처리 · 공고 자동 마감 (#13, 브랜치 `feat/13-application`)
-  - [x] 조각 1: ShedLock 의존성 · `application/ApplicationDtos` · `ApplicationRepository`
-  - [x] 조각 2: `ApplicationService` · `ApplicationController` (지원 · 내 지원 · 취소 · 지원자 목록 · 상태 · 메모)
-  - [x] 조각 3: `common/scheduling/SchedulingConfig` · `posting/PostingCloseJob` · `PostingRepository.closeExpired`
-  - [x] 조각 4: `ApplicationFlowTest` · PROGRESS.md
+- [ ] 3단계: 구단 등록 · 수정 · 인증 신청 (#15, 브랜치 `feat/15-org`)
+  - [x] 조각 1: `org/OrgDtos` · `OrgRepository`
+  - [x] 조각 2: `OrgService` · `OrgController` (내 구단 · 공개 프로필 · 등록 · 수정 · 인증 신청)
+  - [x] 조각 3: `OrgFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-3. 구단 인증 · 구단 관리
 4. 클랜 → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
@@ -107,5 +114,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 2단계-5 지원 — 지원 · 내 지원 · 취소 · 지원자 목록 · 상태(결과 알림 기록) · 메모 · 공고 자동 마감 작업 (테스트 35개 통과)
-- 남은 것: 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → `SchedulingConfig` 가 생겼으니 알림 단계에서 붙이기
+- 한 일: 3단계 구단 — 내 구단 · 공개 프로필 · 등록 · 수정 · 인증 신청 (테스트 37개 통과)
+- 남은 것: 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택은 7단계(프론트 연결)에서
