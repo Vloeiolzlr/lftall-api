@@ -52,6 +52,14 @@ services:
     volumes:
       - filedata:/data
 
+  # 가짜 메일함 (SMTP 1025). 앱이 보낸 알림 이메일을 http://localhost:8025 에서 봄 — 실제로는 안 나감
+  mailpit:
+    image: axllent/mailpit:v1.31.5
+    container_name: lftall-mailpit
+    ports:
+      - "1025:1025"          # SMTP (앱 연결)
+      - "8025:8025"          # 웹 화면
+
 volumes:
   pgdata:
   filedata:
