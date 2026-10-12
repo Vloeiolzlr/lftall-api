@@ -54,6 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 목록은 인증 클랜만, 심사 중 · 반려 클랜 프로필은 클랜장 말고 404
  * - 클랜대전 전이라 레이팅 1000 · 2부 · 순위 0/0 · 경기 기록 [] (클랜대전 단계에서 채움)
  * - 관리자 심사(승인 · 반려)는 6단계
+ * - 가입 신청은 ClanJoinService (#19) — 프로필 requests 는 클랜장 · 운영진에게 대기 신청
  */
 @Service
 public class ClanService {
@@ -64,11 +65,13 @@ public class ClanService {
 
 	private final ClanRepository clans;
 	private final DiscordServerChecker discord;
+	private final ClanJoinService joins;
 	private final JsonMapper json;
 
-	public ClanService(ClanRepository clans, DiscordServerChecker discord, JsonMapper json) {
+	public ClanService(ClanRepository clans, DiscordServerChecker discord, ClanJoinService joins, JsonMapper json) {
 		this.clans = clans;
 		this.discord = discord;
+		this.joins = joins;
 		this.json = json;
 	}
 
@@ -255,7 +258,7 @@ public class ClanService {
 				main.server(), "APPROVED".equals(c.status()), foundedYear, c.intro(), orEmpty(c.about()),
 				main.rating(), 2, new Rank(0, 0), new Record(main.wins(), main.losses()), orEmpty(c.schedule()),
 				orEmpty(c.voice()), leaderName, myRole.isPresent() ? c.discordInvite() : null, recruiting, memberList,
-				divisions, List.of(), staff ? List.of() : null, myRequestPending);
+				divisions, List.of(), staff ? joins.pending(clanId) : null, myRequestPending);
 	}
 
 	// ─────────── 안쪽 ───────────

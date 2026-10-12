@@ -102,7 +102,7 @@ public final class ClanDtos {
 			List<ClanMember> members,
 			List<ClanDivision> divisions,
 			List<Object> matches,      // 클랜대전 단계에서 채움 — 지금은 []
-			List<Object> requests,     // 가입 신청 단계에서 채움 — 지금은 클랜장 · 운영진에게 []
+			List<JoinRequest> requests, // 대기 중인 가입 신청 — 클랜장 · 운영진에게만
 			Boolean myRequestPending) {
 	}
 
@@ -144,6 +144,24 @@ public final class ClanDtos {
 	}
 
 	public record DivisionRecruit(boolean open, List<String> want, String minTier) {
+	}
+
+	// ─────────── 가입 신청 ───────────
+
+	/** POST /api/clans/{id}/join-requests 요청 — game 은 코드(OW2) · 표시값(오버워치 2) 둘 다 받음 */
+	public record JoinForm(String game, String position, String tier, String message) {
+	}
+
+	/** JoinRequest — when 은 신청 시각 (UTC ISO, BACKEND.md 10장), game 은 들어가려는 팀 (표시값) */
+	public record JoinRequest(
+			String requestId,
+			String playerId,
+			String nickname,
+			String position,
+			String tier,
+			Instant when,
+			String message,
+			String game) {
 	}
 
 }

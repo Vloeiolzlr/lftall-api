@@ -48,7 +48,7 @@ public final class PlayerDtos {
 			long views,
 			Instant updatedAt,
 			@JsonProperty("isNew") Boolean isNew,   // 한 번도 저장 안 했으면 true, 아니면 빠짐
-			Clan clan) {                           // 클랜 단계에서 채움
+			Clan clan) {                           // 소속 클랜 배지 (인증 클랜만, 없으면 빠짐)
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

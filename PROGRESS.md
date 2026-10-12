@@ -89,6 +89,13 @@
 - 한 사람이 관리하는 클랜은 1곳 (심사 중 · 인증 클랜의 클랜장 · 운영진) · 게임마다 클랜 1곳 · 태그는 대소문자 무시 · 반려 · 해체된 클랜의 태그 · 서버는 다시 씀 (재제출 불가 반려 서버만 막음)
 - 클랜 프로필: 심사 중 · 반려는 클랜장 말고 404 · `discordInvite` 는 클랜원만 · `requests` 는 클랜장 · 운영진만(지금은 `[]`) · `myRequestPending` 은 클랜원이 아닌 선수만 · 대표 팀 = 처음 만든 팀 · `joinedAt` UTC ISO
 - 클랜대전 전이라 레이팅 1000 · 2부 · 순위 0/0 · `matches: []` · 리그 없으면 `"배치 중"` (클랜대전 단계에서 채움) · 승인 · 반려(관리자)는 6단계
+- 클랜 가입 신청: `POST /api/clans/{id}/join-requests` · `DELETE …/join-requests/me` · `POST …/join-requests/{requestId}/approve` · `…/decline` (모두 204) — `requests` 표 kind `JOIN` + `clan_team_id` (DB 변경 없음) — 2026-10-12 결정
+- 신청 조건: 디스코드를 연결한 선수만 (409 `DISCORD_NOT_LINKED`) · 인증 클랜 · 운영 중 팀만 (심사 중 · 없는 클랜 404, 그 게임 팀이 없으면 400) · 팀이 모집을 닫았으면 409 `TEAM_NOT_RECRUITING` · 메시지 10~1000자 · 티어 · 포지션이 모집 조건에 못 미쳐도 막지 않음 (화면이 경고)
+- 게임마다 클랜 1곳 (409 `ALREADY_IN_CLAN_GAME`) · 팀마다 대기 신청 1개 (409 `JOIN_REQUEST_PENDING`) · 다른 클랜 같은 게임에 동시에 대기는 됨 · 거절 · 취소 · 만료 뒤 바로 다시 신청 가능
+- 받은 신청은 48시간(`expires_at`) 답이 없으면 `CLOSED` — 읽을 때도 기한 지난 건 대기 아님 + `clan.JoinRequestExpireJob` 5분마다 DB 값 정리 (`lftall.jobs.join-expire-interval`)
+- 승인 · 거절: 클랜장 · 운영진만 (403 `NOT_CLAN_STAFF`) · 이미 처리 · 만료된 신청 409 `REQUEST_NOT_PENDING` · 승인하면 `clan_members`(MEMBER, 이미 클랜원이면 그대로) + 팀 명단(신청한 포지션 · 티어) · 그 사람이 같은 게임으로 넣어 둔 다른 대기 신청은 `CLOSED` · 승인 순간 이미 그 게임 클랜이 있으면 409 `ALREADY_IN_CLAN_GAME`
+- 클랜 프로필 `requests` = 대기 신청 최신순 (`JoinRequest.when` 은 UTC ISO, 타입 주석과 다르면 7단계에서) · 신청자 디스코드는 신청함 단계에서 · 알림 · DM 은 `requests` 의 안 읽음 표시까지만 (발송은 5단계)
+- 선수 프로필 `clan` 배지: 인증 클랜만 · 여러 곳이면 대표 게임 팀이 있는 클랜, 없으면 먼저 들어간 곳 · 없으면 빠짐
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -104,16 +111,18 @@
 - [x] 2단계-4: 공고 (#11 · PR #12)
 - [x] 2단계-5: 지원 · 지원자 처리 · 공고 자동 마감 (#13 · PR #14)
 - [x] 3단계: 구단 등록 · 수정 · 인증 신청 (#15 · PR #16)
+- [x] 4단계-1: 클랜 등록 · 조회 (#17 · PR #18)
 
 ## 진행 중
-- [ ] 4단계-1: 클랜 등록 · 조회 (#17, 브랜치 `feat/17-clan`)
-  - [x] 조각 1: `clan/ClanDtos` · `DiscordServerChecker` · `FakeDiscordServerChecker`
-  - [x] 조각 2: `ClanRepository` · `ClanService` · `ClanController`
-  - [x] 조각 3: `ClanFlowTest` · PROGRESS.md
+- [ ] 4단계-2: 클랜 가입 신청 (#19, 브랜치 `feat/19-clan-join`)
+  - [x] 조각 1: `clan/ClanDtos` · `JoinRequestRepository` · `ClanRepository`
+  - [x] 조각 2: `ClanJoinService` · `ClanController` · `ClanService`
+  - [x] 조각 3: `JoinRequestExpireJob` · 선수 프로필 클랜 배지 (`PlayerRepository` · `PlayerService`)
+  - [x] 조각 4: `ClanJoinFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-4. 클랜 (4-2 가입 신청 · 4-3 클랜 관리) → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
+4. 클랜 (4-3 클랜 관리) → 클랜원 모집 글 → 클랜대전 (리그 배정 · 승강전 · 레이팅) → 대전 게시판 → 신청함
 5. 알림 (사이트 알림 목록 → 이메일 · 디스코드 DM)
 6. 관리자 (심사 · 신고 · 분쟁 · 회원 · 공고 · 배너 · 공지 · 관리자 계정 · 처리 기록)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
@@ -123,5 +132,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-12
-- 한 일: 4-1 클랜 — 디스코드 확인(가짜) · 등록 · 목록 · 프로필 (테스트 39개 통과)
-- 남은 것: 진짜 디스코드 봇 · 선수 프로필의 `clan` 표시는 클랜 가입 단계에서 · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택은 7단계(프론트 연결)에서
+- 한 일: 4-2 클랜 가입 신청 · 취소 · 승인 · 거절 · 48시간 자동 마감 · 선수 프로필 클랜 배지 (테스트 41개 통과)
+- 남은 것: 진짜 디스코드 봇 · 디스코드 연결 `POST /api/me/discord` (지금은 디스코드 로그인 회원만 연결됨) · 파티션 함수(`ensure_monthly_partitions` · `drop_old_partitions`)를 부르는 예약 작업은 아직 없음 → 알림 단계에서 붙이기 · 프론트 `uploadFile` 에 purpose, 구단 폼 여러 종목 선택은 7단계(프론트 연결)에서
