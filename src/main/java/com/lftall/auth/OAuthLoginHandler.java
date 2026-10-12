@@ -79,6 +79,9 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 		try {
 			Profile p = profile((OAuth2AuthenticationToken) authentication);
 			User user = tx.execute(s -> findOrCreate(p));
+			if (user.getRole() == User.Role.ADMIN) { // 관리자는 2단계 인증이 있는 관리자 로그인으로만 (#37)
+				throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "OAUTH_FAILED", "로그인할 수 없는 계정입니다");
+			}
 			AuthService.checkCanLogin(user);
 			String token = sessions.create(user.getId(), req.getHeader(HttpHeaders.USER_AGENT), req.getRemoteAddr());
 			cookies.set(res, token, user.getRole());
@@ -114,6 +117,9 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 					"이메일을 받을 수 없는 계정입니다");
 		}
 		User user = users.findByEmail(p.email()).orElse(null);
+		if (user != null && user.getRole() == User.Role.ADMIN) {
+			return user; // 관리자 계정에는 구글 · 디스코드를 연결하지 않음 (위에서 로그인도 막음)
+		}
 		if (user != null) {
 			// 2) 같은 이메일 회원 — 확인된 이메일일 때만 연결
 			if (!p.emailVerified()) {

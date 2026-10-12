@@ -34,8 +34,8 @@ public class AuthCookies {
 
 	/** 로그인 · 가입 · refresh 성공 */
 	public void set(HttpServletResponse res, String token, User.Role role) {
-		add(res, SESSION, token, SessionService.TTL);
-		add(res, ROLE, role.name(), SessionService.TTL);
+		add(res, SESSION, token, SessionService.ttl(role)); // 관리자는 12시간
+		add(res, ROLE, role.name(), SessionService.ttl(role));
 	}
 
 	/** 로그아웃 — 같은 이름 · 경로로 Max-Age=0 */
