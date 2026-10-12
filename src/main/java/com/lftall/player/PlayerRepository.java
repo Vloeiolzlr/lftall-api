@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.player.PlayerDtos.Clan;
 import com.lftall.player.PlayerDtos.PlayerAward;
 import com.lftall.player.PlayerDtos.PlayerLink;
 import com.lftall.player.PlayerDtos.SubTier;
@@ -129,6 +130,23 @@ public class PlayerRepository {
 	public Optional<String> discordHandle(UUID userId) {
 		return jdbc.queryForList("SELECT handle FROM user_identities WHERE user_id = ? AND provider = 'DISCORD'",
 				String.class, userId).stream().findFirst();
+	}
+
+	/**
+	 * 프로필 소속 배지 { clanId, tag, name, role } — 인증 클랜만. 여러 곳이면 대표 게임 팀이 있는 클랜, 없으면 먼저 들어간 곳
+	 */
+	public Optional<Clan> clanBadge(UUID userId, String mainGame) {
+		return jdbc.query("""
+				SELECT c.id::text AS clan_id, c.tag::text AS tag, c.name, m.role
+				FROM clan_members m JOIN clans c ON c.id = m.clan_id
+				WHERE m.user_id = ? AND c.status = 'APPROVED'
+				ORDER BY EXISTS (SELECT 1 FROM clan_team_members tm
+				                 WHERE tm.clan_id = m.clan_id AND tm.user_id = m.user_id AND tm.game = ?) DESC,
+				         m.joined_at
+				LIMIT 1""",
+				(rs, i) -> new Clan(rs.getString("clan_id"), rs.getString("tag"), rs.getString("name"),
+						rs.getString("role")),
+				userId, mainGame).stream().findFirst();
 	}
 
 	/** 이 회원이 이 용도로 올린 공개 파일인지 (uploads.storage_key 로) */

@@ -212,7 +212,7 @@ public class PlayerService {
 				p.level, p.region == null ? null : Region.valueOf(p.region).label(), p.career, p.bio,
 				p.teamHistory, p.awards, p.links, p.avatarUrl, p.highlightThumbUrl,
 				p.openToOffers, discord, p.views, p.updatedAt,
-				p.firstSavedAt == null ? Boolean.TRUE : null, null);
+				p.firstSavedAt == null ? Boolean.TRUE : null, players.clanBadge(p.userId, p.game).orElse(null));
 	}
 
 	/** 선수 찾기에 나오는 조건: 게임 · 지역 · 레벨 + 선수면 포지션 · 티어, 스태프면 직무 */
