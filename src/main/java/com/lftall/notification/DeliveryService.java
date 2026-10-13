@@ -37,8 +37,12 @@ public class DeliveryService {
 	static final int MAX_ATTEMPTS = 4;
 	static final int BATCH = 50;
 
-	/** 알림과 함께 넘기는 것. emailTo = 회원 이메일 대신 보낼 곳, note = DM · 이메일에 덧붙일 줄, invite = DM 에 클랜 서버 초대 링크 */
-	public record Extras(String emailTo, String note, String inviteServerId, String inviteFallback, boolean always) {
+	/**
+	 * 알림과 함께 넘기는 것. emailTo = 회원 이메일 대신 보낼 곳, note = DM · 이메일에 덧붙일 줄, invite = DM 에 클랜 서버 초대 링크,
+	 * email · dm = 이 채널을 써도 되는지 (서비스 공지는 관리자가 고른 채널만, #49)
+	 */
+	public record Extras(String emailTo, String note, String inviteServerId, String inviteFallback, boolean always,
+			boolean email, boolean dm) {
 
 		public static final Extras NONE = new Extras(null, null, null, null);
 
@@ -47,6 +51,15 @@ public class DeliveryService {
 
 		public Extras(String emailTo, String note, String inviteServerId, String inviteFallback) {
 			this(emailTo, note, inviteServerId, inviteFallback, false);
+		}
+
+		public Extras(String emailTo, String note, String inviteServerId, String inviteFallback, boolean always) {
+			this(emailTo, note, inviteServerId, inviteFallback, always, true, true);
+		}
+
+		/** 회원 스위치대로 보내되 이 채널만 (둘 다 false 면 사이트 알림만) */
+		public static Extras only(boolean email, boolean dm) {
+			return new Extras(null, null, null, null, false, email, dm);
 		}
 
 	}
@@ -83,8 +96,8 @@ public class DeliveryService {
 			if (pref == null) { // 관리자 · 그 역할에 없는 종류
 				continue;
 			}
-			boolean dm = pref.dm() && r.discordId() != null;
-			boolean email = pref.email() || (pref.dm() && r.discordId() == null); // DM 을 못 보내면 이메일로 대신
+			boolean dm = extras.dm() && pref.dm() && r.discordId() != null;
+			boolean email = extras.email() && (pref.email() || (pref.dm() && r.discordId() == null)); // DM 을 못 보내면 이메일로 대신
 			if (dm) {
 				deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "DM", null, extras.note(),
 						extras.inviteServerId(), extras.inviteFallback());

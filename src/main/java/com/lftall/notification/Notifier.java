@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
@@ -41,6 +42,7 @@ import com.lftall.notification.NotifierRepository.WarTeam;
  *   (6-3): 신고 처리 → 대상 주인 (NOTICE, 스위치 무시 DM + 이메일) · 처리 / 기각 → 신고자 (REPORT)
  *   (6-4): 분쟁 판정 → 양쪽 팀 (WAR, 스위치대로)
  *   (6-5): 경고 · 정지 · 정지 해제 · 탈퇴 → 그 회원 (NOTICE, 스위치 무시 DM + 이메일, 정지 · 탈퇴 대기여도 보냄)
+ *   (6-7): 서비스 공지 게시 → 대상 회원 (NOTICE, 사이트는 모두 · 이메일 / DM 은 공지에서 켠 채널만 스위치대로)
  * DM · 이메일 (5-2): 받은 신청엔 신청자 디스코드, 가입 승인엔 클랜 초대 링크, 새 지원자 이메일은 공고 연락 이메일로
  */
 @Component
@@ -373,6 +375,23 @@ public class Notifier {
 				z -> new Msg("「" + title + "」 공고가 삭제됐어요",
 						"운영정책에 따라 공고와 받은 지원이 삭제됐어요. 궁금한 점은 운영팀 문의로 연락해 주세요."),
 				Extras.ALWAYS);
+	}
+
+	// ─────────── 서비스 공지 (6-7) ───────────
+
+	private static final Map<String, String> NOTICE_KINDS = Map.of("MAINT", "점검", "UPDATE", "업데이트", "POLICY",
+			"정책 변경", "EVENT", "이벤트");
+
+	/** 공지 게시 → 받는 사람 (NOTICE). 제목 앞에 [종류], 본문 첫 줄 (80자) */
+	public void noticePublished(Collection<UUID> to, UUID noticeId, String kind, String title, String body,
+			boolean email, boolean dm, UUID actor) {
+		String first = body == null ? "" : body.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst()
+				.orElse("");
+		String preview = first.length() > 80 ? first.substring(0, 80) + "…" : first;
+		notifications.send(to, actor, NOTICE, "/notices/" + noticeId, "공지 보기",
+				z -> new Msg("[" + NOTICE_KINDS.getOrDefault(kind, "공지") + "] " + title,
+						preview.isEmpty() ? null : preview),
+				Extras.only(email, dm));
 	}
 
 	// ─────────── 문구 ───────────
