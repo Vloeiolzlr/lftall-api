@@ -162,6 +162,42 @@ class PlayerFlowTest {
 		assertThat(row).containsEntry("name", "Overclock Seoul").containsEntry("games", "OW2,VAL");
 	}
 
+	@Test
+	void 선수_찾기_목록은_채운_프로필만_역할별로() throws Exception {
+		Cookie both = signup("list-both@lftall.gg", "ListBoth", "발로란트");
+		Cookie off = signup("list-off@lftall.gg", "ListOff", "발로란트");
+		signup("list-empty@lftall.gg", "ListEmpty", "발로란트"); // 필수 항목 안 채움 → 안 나옴
+		String bothId = playerId(both);
+		String offId = playerId(off);
+
+		// 선수 + 스태프 둘 다 → 두 줄
+		mvc.perform(patch("/api/players/me").cookie(both).contentType(MediaType.APPLICATION_JSON).content("""
+				{"roles":["PLAYER","STAFF"],"position":"타격대","currentTier":"불멸","level":"PRO","region":"KR",
+				 "career":"2년","picks":"제트","staffPosition":"코치","staffCareer":"3년 이상","staffNote":"신인 육성"}"""))
+				.andExpect(status().isOk());
+		// 채웠지만 영입 제안 끔 → 안 나옴
+		mvc.perform(patch("/api/players/me").cookie(off).contentType(MediaType.APPLICATION_JSON).content("""
+				{"position":"감시자","currentTier":"초월자","level":"AMATEUR","region":"한국","openToOffers":false}"""))
+				.andExpect(status().isOk());
+
+		String list = mvc.perform(get("/api/players"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		java.util.List<java.util.Map<String, Object>> mine = JsonPath.read(list, "$[?(@.playerId == '" + bothId + "')]");
+		assertThat(mine).hasSize(2);
+		assertThat(mine.get(0)).containsEntry("kind", "PLAYER").containsEntry("gameTitle", "발로란트")
+				.containsEntry("position", "타격대").containsEntry("tier", "불멸").containsEntry("region", "한국")
+				.containsEntry("career", "2년").containsEntry("picks", "제트").containsEntry("openToOffers", true);
+		assertThat(mine.get(1)).containsEntry("kind", "STAFF").containsEntry("position", "코치")
+				.containsEntry("tier", "3년 이상").containsEntry("career", "3년 이상").containsEntry("picks", "신인 육성");
+		assertThat(list).doesNotContain(offId).doesNotContain("ListEmpty");
+
+		// 신고로 숨기면 빠짐
+		jdbc.update("UPDATE player_profiles SET hidden_at = now() WHERE id = ?::uuid", bothId);
+		assertThat(mvc.perform(get("/api/players")).andReturn().getResponse().getContentAsString())
+				.doesNotContain(bothId);
+	}
+
 	// ─────────── 도우미 ───────────
 
 	private Cookie signup(String email, String nickname, String game) throws Exception {
