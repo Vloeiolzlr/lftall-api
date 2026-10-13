@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.lftall.admin.AdminDtos.AdminMe;
+import com.lftall.admin.AdminDtos.ClanApplication;
 import com.lftall.admin.AdminDtos.MemoBody;
 import com.lftall.admin.AdminDtos.RejectBody;
 import com.lftall.admin.AdminDtos.VerifyRequest;
@@ -24,17 +25,19 @@ import com.lftall.common.error.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
-/** API.md "관리자" — 내 정보 · 구단 인증 심사. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
+/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
 
 	private final AdminService admins;
 	private final VerifyService verifications;
+	private final ClanReviewService clans;
 
-	public AdminController(AdminService admins, VerifyService verifications) {
+	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans) {
 		this.admins = admins;
 		this.verifications = verifications;
+		this.clans = clans;
 	}
 
 	@GetMapping("/me")
@@ -60,6 +63,29 @@ public class AdminController {
 	public void reject(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody RejectBody body, HttpServletRequest req) {
 		verifications.reject(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	// ─────────── 클랜 심사 (6-2) — {id} = clanId ───────────
+
+	@GetMapping("/clans")
+	public List<ClanApplication> clans(@AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String status) {
+		admins.current(me);
+		return clans.list(status);
+	}
+
+	@PostMapping("/clans/{id}/approve")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void approveClan(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
+		clans.approve(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
+	}
+
+	@PostMapping("/clans/{id}/reject")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void rejectClan(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody RejectBody body, HttpServletRequest req) {
+		clans.reject(admins.current(me), uuid(id), body, req.getRemoteAddr());
 	}
 
 	private static UUID uuid(String id) {

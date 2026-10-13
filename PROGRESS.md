@@ -186,6 +186,11 @@
 - 구단 인증 심사: `GET /api/admin/verifications?status=` · `POST /api/admin/verifications/{id}/approve { memo }` · `POST …/reject { reasons, message, allowResubmit }` — `VerifyRepository` · `VerifyService` · SUPER · OPERATOR 둘 다
 - 목록 응답 (`VerifyRequest`): 최신 제출순 · 시간은 ISO UTC · `game` · `level` · `region` 은 한글 표기 · `initials` = 단어 앞글자(최대 3) · 서류 `fileName` = `{종류}.{확장자}` (원래 이름은 저장 안 함) · `ext` 에 `WEBP` 도 (프론트 타입은 7단계) · `sizeLabel` = `640KB` / `1.2MB` · `url` = `/api/admin/uploads/{id}` · `resubmit` 이면 `history` = `2026.10.04 반려 · 사유 (운영자 서연)` (관리자 시간대 날짜) · `decidedBy` = `운영자 민지`
 - 승인: 인증 배지 (`verified_at` 은 처음 받은 시각) · `decisionNote` = memo · 반려: `decisionNote` = `사유 · 사유 · 재제출 가능`, 이미 있던 배지는 그대로 · 이미 처리됨 409 `ALREADY_DECIDED` · 없는 id 404 · 구단 알림 `NOTICE` (사이트 + 이메일 기본) `/me/org`, 반려 본문 = 관리자가 보낸 안내문 · 처리 기록 `승인` / `반려` · `REVIEW` · `구단 인증 · 구단명` · 바로가기 `verify`
+- 클랜 심사: `GET /api/admin/clans?status=` · `POST /api/admin/clans/{id}/approve { memo }` · `POST …/reject { reasons, message, allowResubmit }` — `{id}` = clanId · `ClanReviewRepository` · `ClanReviewService` · SUPER · OPERATOR 둘 다 · DB 변경 없음 — 2026-10-13 결정 (#39)
+- 목록 응답 (`ClanApplication`): 최신 신청순 · 대기 중에 해체된 클랜은 뺌 · 시간(`submittedAt` · `decidedAt` · `discord.checkedAt`)은 ISO UTC · `discord.age` → `createdAt` (ISO) · `discord.msgs7d` → `recentActivity` (봇은 7일 안에 메시지가 있었는지만 봄) · `discord.inviter` = `닉네임 (관리자)` · `teams` = 신청할 때 저장한 사본 · `applicant` = `닉네임 · 이메일` · `similar` = 이름이 비슷한(pg_trgm 0.4 이상) 인증 구단 · 인증 클랜 최대 5개 (`NOVA Esports (프로 구단 · 인증)`) · `decision` = `운영자 민지 · 메모` / `운영자 서연 · 사유 · 재신청 불가`
+- 승인: 새 클랜 → 인증 클랜(APPROVED) · 팀 운영(ACTIVE) · 레이팅 1,000 · 리그 비움(배치 중 = 프로필 2부) · 팀 추가(ADD_TEAM) → 대기 팀만 운영 · 반려: 새 클랜 → REJECTED + 클랜원 · 명단 지움 (클랜장이 바로 다시 신청 가능, 태그도 다시 씀) · `allowResubmit=false` 면 같은 디스코드 서버는 `DISCORD_SERVER_BLOCKED` 409 · 팀 추가 → 대기 팀 · 명단만 지움 · 대기 중 심사가 없으면 409 `ALREADY_DECIDED` · 없는 클랜 404
+- 클랜장 알림 `NOTICE` `/clans/{clanId}` — 스위치와 상관없이 사이트 + DM + 이메일 (`Extras.ALWAYS`, 디스코드 미연결이면 DM 빠짐) · 반려 본문 = 관리자가 보낸 안내문 · 처리 기록 `승인` / `반려` · `REVIEW` · `클랜 · [TAG] 이름` · 바로가기 없음 (프론트 `AuditEntry.link` 에 클랜 심사가 없음)
+- 게임 팀 추가 신청 API 는 아직 없음 (처리 쪽만 있음) — 나중 단계
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -211,28 +216,23 @@
 - [x] 4단계-8: 신청함 (#31 · PR #32)
 - [x] 5단계-1: 사이트 알림 (#33 · PR #34)
 - [x] 5단계-2: 디스코드 DM · 이메일 (#35 · PR #36)
+- [x] 6단계-1: 관리자 기본 · 구단 인증 심사 (#37 · PR #38)
 
 ## 진행 중
-- [ ] 6단계-1: 관리자 기본 · 구단 인증 심사 (#37, 브랜치 `feat/37-admin`)
-  - [x] 조각 1: `V14__admin_login.sql` · `FlywayMigrationTest` · `application.yaml`
-  - [x] 조각 2: `.env.example` · `Totp` · `AdminDtos`
-  - [x] 조각 3: `AdminRepository` · `AuditLog`
-  - [x] 조각 4: `SessionService` · `AuthCookies` · `AuthService`
-  - [x] 조각 5: `AdminAuthService` · `AdminAuthController` · `SecurityConfig`
-  - [x] 조각 6: `AdminBootstrap` · `OAuthLoginHandler`
-  - [x] 조각 7: `AdminService` · `VerifyRepository` · `Notifier`
-  - [x] 조각 8: `VerifyService` · `AdminController`
-  - [x] 조각 9: `AdminFlowTest` · `UploadFlowTest` · PROGRESS.md
+- [ ] 6단계-2: 클랜 심사 (#39, 브랜치 `feat/39-clan-review`)
+  - [x] 조각 1: `AdminDtos` · `ClanReviewRepository`
+  - [x] 조각 2: `DeliveryService` · `Notifier` · `ClanReviewService`
+  - [x] 조각 3: `AdminController` · `ClanReviewFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-6. 관리자: 6-2 클랜 심사 · 6-3 신고 · 6-4 분쟁 판정 · 6-5 회원 관리 · 6-6 공고 관리 · 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
+6. 관리자: 6-3 신고 · 6-4 분쟁 판정 · 6-5 회원 관리 · 6-6 공고 관리 · 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
 ## 막힌 것 · 물어볼 것
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-12
-- 한 일: 6-1 관리자 기본 — 관리자 로그인(비밀번호 + 인증 앱 2단계 인증), 첫 SUPER 계정(.env), 12시간 관리자 세션, `GET /api/admin/me`, 처리 기록 남기기, 구단 인증 심사 목록 · 승인 · 반려 (+ 구단 알림 · 처리 기록) (테스트 60개 통과)
-- 남은 것: 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 날짜: 2026-10-13
+- 한 일: 6-2 클랜 심사 — 관리자 클랜 신청 목록(디스코드 확인 결과 · 비슷한 이름), 승인(인증 클랜 · 레이팅 1,000 · 배치 중), 반려(재신청 불가면 같은 디스코드 서버 막힘), 클랜장 알림(사이트 · DM · 이메일) · 처리 기록 (테스트 62개 통과)
+- 남은 것: 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
