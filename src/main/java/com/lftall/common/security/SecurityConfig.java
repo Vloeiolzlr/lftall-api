@@ -68,7 +68,8 @@ public class SecurityConfig {
 				.authorizeHttpRequests(a -> a
 						.requestMatchers("/api/admin/**").hasRole("ADMIN")
 						.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/refresh",
-								"/api/auth/logout", "/api/auth/admin/login", "/api/auth/admin/verify").permitAll()
+								"/api/auth/logout", "/api/auth/admin/login", "/api/auth/admin/verify",
+								"/api/auth/admin/invite/accept").permitAll()
 						.requestMatchers("/actuator/health", "/error", "/oauth2/**", "/login/oauth2/**").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/**").permitAll()
 						.anyRequest().authenticated())
