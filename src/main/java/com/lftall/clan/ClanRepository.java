@@ -79,9 +79,15 @@ public class ClanRepository {
 				ORDER BY t.created_at, t.id""", this::team);
 	}
 
-	/** 한 클랜의 팀 전부 — 만든 순서 (첫 팀 = 대표 팀) */
+	/**
+	 * 한 클랜의 팀 — 만든 순서 (첫 팀 = 대표 팀). 인증 클랜이면 운영 중(ACTIVE) 팀만
+	 * (팀 추가 심사 중인 팀은 승인 전까지 숨김, #55). 심사 중 · 반려 클랜은 대기 팀 그대로
+	 */
 	public List<TeamRow> teams(UUID clanId) {
-		return jdbc.query(TEAM_SELECT + "WHERE t.clan_id = ? ORDER BY t.created_at, t.id", this::team, clanId);
+		return jdbc.query(TEAM_SELECT + """
+				JOIN clans c ON c.id = t.clan_id
+				WHERE t.clan_id = ? AND (t.status = 'ACTIVE' OR c.status <> 'APPROVED')
+				ORDER BY t.created_at, t.id""", this::team, clanId);
 	}
 
 	public Map<UUID, Integer> memberCountsOfApproved() {
@@ -108,9 +114,12 @@ public class ClanRepository {
 				clanId);
 	}
 
+	/** 팀 명단 — teams() 와 같은 기준 (인증 클랜이면 심사 중인 팀 명단은 숨김) */
 	public List<TeamMemberRow> teamMembers(UUID clanId) {
 		return jdbc.query("""
-				SELECT user_id, game, position, tier, matches FROM clan_team_members WHERE clan_id = ?""",
+				SELECT tm.user_id, tm.game, tm.position, tm.tier, tm.matches FROM clan_team_members tm
+				JOIN clan_teams t ON t.id = tm.team_id JOIN clans c ON c.id = t.clan_id
+				WHERE tm.clan_id = ? AND (t.status = 'ACTIVE' OR c.status <> 'APPROVED')""",
 				(rs, i) -> new TeamMemberRow(rs.getObject("user_id", UUID.class), rs.getString("game"),
 						rs.getString("position"), rs.getString("tier"), rs.getInt("matches")),
 				clanId);
@@ -230,9 +239,29 @@ public class ClanRepository {
 
 	/** 관리자 심사 1건 (NEW). teams = ClanTeamApplication[] · discordCheck = 봇 확인 결과 사본 */
 	public void insertReview(UUID clanId, String teamsJson, String discordCheckJson, UUID applicantUserId) {
+		insertReview(clanId, "NEW", teamsJson, discordCheckJson, applicantUserId);
+	}
+
+	/** 관리자 심사 1건 — kind NEW (새 클랜) · ADD_TEAM (게임 팀 추가, #55). 클랜마다 대기 심사는 1건 */
+	public void insertReview(UUID clanId, String kind, String teamsJson, String discordCheckJson,
+			UUID applicantUserId) {
 		jdbc.update("""
 				INSERT INTO clan_reviews (clan_id, kind, teams, discord_check, applicant_user_id)
-				VALUES (?, 'NEW', ?::jsonb, ?::jsonb, ?)""", clanId, teamsJson, discordCheckJson, applicantUserId);
+				VALUES (?, ?, ?::jsonb, ?::jsonb, ?)""", clanId, kind, teamsJson, discordCheckJson, applicantUserId);
+	}
+
+	/** 대기 중인 심사가 있는지 (새 클랜 · 팀 추가 둘 다) */
+	public boolean reviewPending(UUID clanId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject(
+				"SELECT EXISTS (SELECT 1 FROM clan_reviews WHERE clan_id = ? AND status = 'PENDING')", Boolean.class,
+				clanId));
+	}
+
+	/** 이 게임 팀이 이미 있는지 — 운영 중 · 심사 중 둘 다 */
+	public boolean hasTeam(UUID clanId, String game) {
+		return Boolean.TRUE.equals(jdbc.queryForObject(
+				"SELECT EXISTS (SELECT 1 FROM clan_teams WHERE clan_id = ? AND game = ?)", Boolean.class, clanId,
+				game));
 	}
 
 	// ─────────── 안쪽 ───────────
