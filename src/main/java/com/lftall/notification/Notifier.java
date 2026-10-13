@@ -348,6 +348,33 @@ public class Notifier {
 				Extras.ALWAYS);
 	}
 
+	// ─────────── 공고 관리 (6-6) ───────────
+
+	/**
+	 * 관리자 숨김 · 강제 마감 → 구단 (NOTICE). 스위치와 상관없이 사이트 + DM + 이메일 (2026-10-13 결정, #47).
+	 * 본문 = 관리자가 보낸 안내문 그대로, 숨긴 공고도 구단은 볼 수 있어서 공고 페이지로
+	 */
+	public void postingModerated(UUID orgOwnerUserId, UUID postingId, String title, boolean hidden, String message,
+			UUID actor) {
+		notifications.send(List.of(orgOwnerUserId), actor, NOTICE, "/postings/" + postingId, "공고 보기",
+				z -> new Msg("「" + title + "」 공고가 " + (hidden ? "비공개" : "마감") + " 처리됐어요", message),
+				Extras.ALWAYS);
+	}
+
+	/** 숨김 해제 → 구단 */
+	public void postingUnhidden(UUID orgOwnerUserId, UUID postingId, String title, UUID actor) {
+		notifications.send(List.of(orgOwnerUserId), actor, NOTICE, "/postings/" + postingId, "공고 보기",
+				z -> new Msg("「" + title + "」 공고가 다시 공개됐어요", "지금부터 다시 공고 목록에 보여요."), Extras.ALWAYS);
+	}
+
+	/** 삭제 → 구단 (공고가 없어서 구단 관리로). 지원자에게는 안 보냄 */
+	public void postingDeleted(UUID orgOwnerUserId, String title, UUID actor) {
+		notifications.send(List.of(orgOwnerUserId), actor, NOTICE, "/me/org", "구단 관리 보기",
+				z -> new Msg("「" + title + "」 공고가 삭제됐어요",
+						"운영정책에 따라 공고와 받은 지원이 삭제됐어요. 궁금한 점은 운영팀 문의로 연락해 주세요."),
+				Extras.ALWAYS);
+	}
+
 	// ─────────── 문구 ───────────
 
 	private void war(WarTeam t, UUID actor, String cta, Function<ZoneId, Msg> text) {
