@@ -191,6 +191,16 @@
 - 승인: 새 클랜 → 인증 클랜(APPROVED) · 팀 운영(ACTIVE) · 레이팅 1,000 · 리그 비움(배치 중 = 프로필 2부) · 팀 추가(ADD_TEAM) → 대기 팀만 운영 · 반려: 새 클랜 → REJECTED + 클랜원 · 명단 지움 (클랜장이 바로 다시 신청 가능, 태그도 다시 씀) · `allowResubmit=false` 면 같은 디스코드 서버는 `DISCORD_SERVER_BLOCKED` 409 · 팀 추가 → 대기 팀 · 명단만 지움 · 대기 중 심사가 없으면 409 `ALREADY_DECIDED` · 없는 클랜 404
 - 클랜장 알림 `NOTICE` `/clans/{clanId}` — 스위치와 상관없이 사이트 + DM + 이메일 (`Extras.ALWAYS`, 디스코드 미연결이면 DM 빠짐) · 반려 본문 = 관리자가 보낸 안내문 · 처리 기록 `승인` / `반려` · `REVIEW` · `클랜 · [TAG] 이름` · 바로가기 없음 (프론트 `AuditEntry.link` 에 클랜 심사가 없음)
 - 게임 팀 추가 신청 API 는 아직 없음 (처리 쪽만 있음) — 나중 단계
+- 신고 (사용자): `GET /api/reports/mine?kind=&targetId=` → `{ reported }` · `POST /api/reports { kind, targetId, reason, text }` → 204 — 패키지 `com.lftall.report` · 2026-10-13 결정 (#41)
+- `kind` = `공고` · `프로필` · `구단` · `모집` (코드 `POSTING` · `PROFILE` · `ORG` · `RECRUIT` 도 받음) · `targetId` = postingId · playerId · orgId · recruitId · 사유는 프론트 `REPORT_REASONS_BY_KIND` 목록만 (400) · `기타` 면 `text` 5자 이상 · `text` 1000자 · 비로그인 401 · 관리자 404
+- 없거나 남에게 안 보이는 대상(숨김 · 숨긴 구단의 공고 · 게시 중이 아닌 모집 글) 404 · 내 것(내 공고 · 프로필 · 구단 · 내 클랜 모집 글) 400 `CANNOT_REPORT_OWN`
+- 같은 대상 신고는 미처리 묶음(`report_cases`) 하나로 모임 · 같은 묶음에 또 신고 409 `ALREADY_REPORTED` · 묶음이 처리되면 같은 사람이 다시 신고 가능 (V15: `reports` UNIQUE 를 `(case_id, reporter_user_id)` 로) · `/mine` 은 미처리 묶음에 내 신고가 있을 때만 true
+- 사본(`snapshot { tags, body }`) · 자동 감지(`flagged`)는 첫 신고 때: `외부 링크 N` (http · open.kakao · discord.gg · t.me) · `입금 요구` (입금 · 선입금 · 참가비 · 회비) · `전화번호 포함` · 긴급 = 신고자 3명 이상 또는 `입금 요구` · 공고 본문 = 블록의 제목 · 내용 · 항목 전부
+- 신고 (관리자): `GET /api/admin/reports?status=OPEN|CLOSED` · `POST /api/admin/reports/{id}/resolve { action, suspendDays?, ownerMessage, memo }` · `POST …/dismiss { memo }` — `{id}` = 묶음 id (`reportId`) · `ReportReviewService` · SUPER · OPERATOR 둘 다
+- 목록 (`ReportCase`): 미처리 전부(긴급 → 신고 많은 순 → 오래된 순) + 처리 완료 최근 100건 · 시간(`firstAt` · `reports[].at` · `decidedAt`) ISO UTC · `kind` 한글 · `target` = 공고 제목 / `닉네임 · 게임` / 구단명 / 모집 글 제목 · `owner` = 구단명 / 닉네임 / `[TAG] 클랜명` · `ownerMeta` = `선수 회원` / `구단 회원 · 인증|미인증` / `클랜 · 클랜장 닉네임` · `ownerStats` = `가입`(모집 글은 `클랜 창단`, ISO) · `작성 공고 N건`(모집 글은 `모집 글 N건`, 프로필은 없음) · `이전 경고`(1회 이상 danger) · `이전 정지` (제재 이력 표 기준) · `reports[].by` = 닉네임 / 구단명 · `decidedBy` = `운영자 민지` · `decisionNote` = 메모
+- 처리: 숨김 · 경고 · 정지 모두 대상 숨김(`hidden_at` + 가장 많은 사유) · 제재 받는 사람 = 공고 · 구단 → 구단 계정, 프로필 → 선수, 모집 글 → 클랜장 · `WARN` = 경고 +1 + 이력, 3 · 6 · 9 … 회째에 자동 7일 정지 (경고 수는 안 줄임, 자동 정지 이력 · 처리 기록은 관리자 없이) · `SUSPEND` = `suspendDays` 3 · 7 · 30 · PERM 필수 (400), PERM 은 SUPER 만 403 `SUPER_ONLY`, 이미 더 길게 정지 중이면 긴 쪽 · 탈퇴 대기 회원은 상태 안 바꿈 · `ownerMessage` 필수 2000자 · 이미 처리됨 409 `ALREADY_DECIDED`
+- 알림: 주인 `NOTICE` 대상 페이지 (`Extras.ALWAYS` 사이트 + DM + 이메일, 본문 = 안내문 그대로) · 신고자 전원 `REPORT` `/notifications` (사이트 + 각자 스위치, 어떤 제재인지는 안 알림) · 처리 기록 `숨김` (`CONTENT` · hide) / `숨김 + 경고` · `숨김 + 정지 N일` (`SANCTION` · suspend) / `숨김 + 영구 정지` (`IRREVERSIBLE`) / `기각` (`CONTENT` · reject) · 대상 `공고 · 제목` · 바로가기 `reports`
+- 숨김 해제 · 다시 공개 요청 · 정지 끝난 회원 상태 정리 · `/api/admin/counts` 는 뒤 단계 (6-5 · 6-6 · 6-8)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -217,16 +227,19 @@
 - [x] 5단계-1: 사이트 알림 (#33 · PR #34)
 - [x] 5단계-2: 디스코드 DM · 이메일 (#35 · PR #36)
 - [x] 6단계-1: 관리자 기본 · 구단 인증 심사 (#37 · PR #38)
+- [x] 6단계-2: 클랜 심사 (#39 · PR #40)
 
 ## 진행 중
-- [ ] 6단계-2: 클랜 심사 (#39, 브랜치 `feat/39-clan-review`)
-  - [x] 조각 1: `AdminDtos` · `ClanReviewRepository`
-  - [x] 조각 2: `DeliveryService` · `Notifier` · `ClanReviewService`
-  - [x] 조각 3: `AdminController` · `ClanReviewFlowTest` · PROGRESS.md
+- [ ] 6단계-3: 신고 (#41, 브랜치 `feat/41-report`)
+  - [x] 조각 1: V15 · `FlywayMigrationTest` · `ReportDtos`
+  - [x] 조각 2: `ReportRules` · `ReportRepository`
+  - [x] 조각 3: `ReportService` · `ReportController`
+  - [x] 조각 4: `Notifier` · `ReportReviewService` · `AdminController`
+  - [x] 조각 5: `ReportFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-6. 관리자: 6-3 신고 · 6-4 분쟁 판정 · 6-5 회원 관리 · 6-6 공고 관리 · 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
+6. 관리자: 6-4 분쟁 판정 · 6-5 회원 관리 · 6-6 공고 관리 · 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
 ## 막힌 것 · 물어볼 것
@@ -234,5 +247,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-13
-- 한 일: 6-2 클랜 심사 — 관리자 클랜 신청 목록(디스코드 확인 결과 · 비슷한 이름), 승인(인증 클랜 · 레이팅 1,000 · 배치 중), 반려(재신청 불가면 같은 디스코드 서버 막힘), 클랜장 알림(사이트 · DM · 이메일) · 처리 기록 (테스트 62개 통과)
-- 남은 것: 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 6-3 신고 — 사용자 신고(같은 대상은 미처리 묶음 하나로, 처리 뒤엔 다시 신고 가능 · 긴급 · 자동 감지), 관리자 신고 목록(`ReportCase`), 숨김 · 경고(3회마다 자동 7일 정지) · 정지(영구는 SUPER 만) · 기각, 주인 · 신고자 알림 · 처리 기록 (테스트 64개 통과)
+- 남은 것: 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
