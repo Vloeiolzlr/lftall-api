@@ -49,7 +49,7 @@ public class MemberRepository {
 	public List<Row> list(String q, String role, String status, Instant dayEnd, int limit) {
 		var where = new ArrayList<String>();
 		var args = new ArrayList<Object>();
-		where.add("u.role IN ('PLAYER', 'ORG')");
+		where.add("u.role IN ('PLAYER', 'ORG') AND u.status <> 'DELETED'"); // 개인정보를 지운 회원은 빼고 (6-9)
 		if (q != null) {
 			String like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
 			where.add("(" + NAME + " ILIKE ? OR u.email::text ILIKE ?)");
@@ -116,14 +116,14 @@ public class MemberRepository {
 				(Object) userIds.stream().map(UUID::toString).toArray(String[]::new));
 	}
 
-	/** 처리할 회원을 잠금. 관리자 계정 · 없는 회원은 빈 값 (→ 404) */
+	/** 처리할 회원을 잠금. 관리자 계정 · 개인정보를 지운 회원 · 없는 회원은 빈 값 (→ 404) */
 	public Optional<Target> lock(UUID id) {
 		return jdbc.query("""
 				SELECT u.id, %s AS name, u.status, u.suspend_perm
 				  FROM users u
 				  LEFT JOIN player_profiles p ON p.user_id = u.id
 				  LEFT JOIN orgs o ON o.owner_user_id = u.id
-				 WHERE u.id = ? AND u.role IN ('PLAYER', 'ORG')
+				 WHERE u.id = ? AND u.role IN ('PLAYER', 'ORG') AND u.status <> 'DELETED'
 				   FOR UPDATE OF u""".formatted(NAME),
 				(rs, i) -> new Target(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getBoolean(4)),
 				id).stream().findFirst();
@@ -141,15 +141,6 @@ public class MemberRepository {
 		jdbc.update("""
 				UPDATE users SET status = 'ACTIVE', suspend_perm = false, suspended_until = NULL
 				 WHERE id = ? AND status = 'SUSPENDED'""", id);
-	}
-
-	/** 탈퇴 대기 + 로그인 세션 모두 끊기 */
-	public void withdraw(UUID id) {
-		jdbc.update("""
-				UPDATE users SET status = 'WITHDRAWING', withdraw_requested_at = now(), suspend_perm = false,
-				                 suspended_until = NULL
-				 WHERE id = ?""", id);
-		jdbc.update("DELETE FROM sessions WHERE user_id = ?", id);
 	}
 
 	/** 기간이 끝난 정지 회원 → ACTIVE. 풀린 회원 id 들 (작업이 하나씩 이력 · 알림) */

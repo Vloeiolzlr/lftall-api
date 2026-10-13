@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.lftall.account.WithdrawService;
 import com.lftall.admin.AdminRepository.Admin;
 import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
@@ -35,7 +36,7 @@ import com.lftall.report.ReportRepository;
  * - 목록: ?q= 이름 · 이메일, ?role=PLAYER|ORG, ?status=ACTIVE|SUSPENDED|WITHDRAWING|EXPIRING. 관리자 계정 빼고 최근 가입순 200명
  * - 경고: +1, 3 · 6 · 9 … 회째에 자동 7일 정지 (6-3 신고와 같은 규칙, 이미 더 길게 정지 중이면 긴 쪽)
  * - 정지: 이미 정지 중이어도 새 기간으로 바꿈 (지금부터). 정지 해제: 정지 중 아니면 409 NOT_SUSPENDED
- * - 탈퇴: 탈퇴 대기 + 세션 끊기 (30일 뒤 개인정보 삭제는 DELETE /api/me 단계). 탈퇴 대기 회원은 경고 · 정지 · 해제 409
+ * - 탈퇴: 본인 탈퇴와 같은 정리 (WithdrawService, 클랜장도 막지 않음) → 30일 뒤 개인정보 삭제 (6-9). 탈퇴 대기 회원은 경고 · 정지 · 해제 409
  * - 회원 알림 (NOTICE, 스위치 무시 DM + 이메일) + 처리 기록 (바로가기 members)
  * - 기간 끝난 정지는 MemberJob 이 5분마다 풀어 줌 (이력 "정지 해제 · 기간 만료", 처리 기록 없음)
  */
@@ -53,12 +54,15 @@ public class MemberService {
 	private final ReportRepository sanctions;
 	private final AuditLog audit;
 	private final Notifier notifier;
+	private final WithdrawService withdrawals;
 
-	public MemberService(MemberRepository repo, ReportRepository sanctions, AuditLog audit, Notifier notifier) {
+	public MemberService(MemberRepository repo, ReportRepository sanctions, AuditLog audit, Notifier notifier,
+			WithdrawService withdrawals) {
 		this.repo = repo;
 		this.sanctions = sanctions;
 		this.audit = audit;
 		this.notifier = notifier;
+		this.withdrawals = withdrawals;
 	}
 
 	@Transactional(readOnly = true)
@@ -159,7 +163,7 @@ public class MemberService {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_WITHDRAWING", "이미 탈퇴 처리 중인 회원입니다");
 		}
 		String note = memo(memo);
-		repo.withdraw(t.id());
+		withdrawals.begin(t.id());
 		sanctions.sanction(t.id(), "WITHDRAW", null, null, null, null, note, admin.id(), null);
 		audit.write(admin, new Entry("탈퇴 처리", Category.IRREVERSIBLE, Tone.reject, "USER", t.id().toString(),
 				label(t), note, "members"), ip);
@@ -212,8 +216,12 @@ public class MemberService {
 		};
 	}
 
+	/** 처리자 — 관리자 없이 남은 탈퇴는 본인 탈퇴 (6-9) */
 	private static String by(Sanction s) {
-		return s.adminName() == null ? "자동" : Admin.actorName(s.adminLevel(), s.adminName());
+		if (s.adminName() == null) {
+			return "WITHDRAW".equals(s.type()) ? "본인" : "자동";
+		}
+		return Admin.actorName(s.adminLevel(), s.adminName());
 	}
 
 	/** "사유 — 메모" (둘 중 있는 것만) */

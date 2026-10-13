@@ -42,7 +42,7 @@ public class DeliveryRepository {
 		jdbc.query("""
 				SELECT u.id, u.role, u.status = 'ACTIVE' AS active, d.provider_user_id AS discord_id, u.email::text AS email
 				FROM users u LEFT JOIN user_identities d ON d.user_id = u.id AND d.provider = 'DISCORD'
-				WHERE u.id = ANY (?::uuid[])""", rs -> {
+				WHERE u.id = ANY (?::uuid[]) AND u.status <> 'DELETED'""", rs -> { // 개인정보를 지운 회원에겐 안 보냄 (6-9)
 			UUID id = rs.getObject("id", UUID.class);
 			out.put(id, new Recipient(id, rs.getString("role"), rs.getBoolean("active"), rs.getString("discord_id"),
 					rs.getString("email")));
