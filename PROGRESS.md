@@ -214,7 +214,7 @@
 - `lastSeenAt`: `users.last_seen_at` 을 로그인 · 세션 늘릴 때(1시간마다) 채움 (`SessionService`), 비면 가입 시각
 - 경고: `reason` 50자 · `message` 2000자 필수 · `memo` 500자 · 3 · 6 · 9 … 회째 자동 7일 정지 (신고와 같은 규칙, 이미 더 길게 정지 중이면 긴 쪽) · 정지 중이어도 경고 가능
 - 정지: `days` 3 · 7 · 30 · PERM (400) · PERM 은 SUPER 만 403 `SUPER_ONLY` · 이미 정지 중이면 새 기간으로 바꿈 (지금부터) · 영구 정지 중인 회원 바꾸기 · 해제도 SUPER 만 · 정지 해제: 정지 중 아니면 409 `NOT_SUSPENDED`, 경고 수 그대로
-- 탈퇴: SUPER 만 · 탈퇴 대기 + 세션 모두 삭제 · 이미 탈퇴 대기 409 `ALREADY_WITHDRAWING` · 탈퇴 대기 회원 경고 · 정지 · 해제 409 `MEMBER_WITHDRAWING` · 없는 회원 · 관리자 계정 404 · 30일 뒤 개인정보 삭제 · 공개 화면 숨김 · 클랜장 처리는 회원 본인 탈퇴(`DELETE /api/me`) 때 함께
+- 탈퇴: SUPER 만 · 탈퇴 대기 + 세션 모두 삭제 · 이미 탈퇴 대기 409 `ALREADY_WITHDRAWING` · 탈퇴 대기 회원 경고 · 정지 · 해제 409 `MEMBER_WITHDRAWING` · 없는 회원 · 관리자 계정 404 · 정리 · 숨김 · 30일 뒤 개인정보 삭제는 본인 탈퇴와 같음 (6-9, 관리자 처리는 클랜장도 막지 않음)
 - 자동 해제 (`MemberJob`, 5분마다 `lftall.jobs.member-interval`): 기간 끝난 정지 → ACTIVE + 이력 `정지 해제 · 기간 만료 · 자동` + 알림 (처리 기록 없음)
 - 알림 (`NOTICE`, `Extras.ALWAYS` 사이트 + DM + 이메일): 경고 · 정지 = 안내문 그대로, 자동 정지 · 해제 · 탈퇴 = 서버 문구 · **`Extras.ALWAYS` 알림은 정지 · 탈퇴 대기 회원에게도 DM · 이메일 발송** (전에는 활동 중인 회원만이라 6-3 정지 안내가 안 나갔음, 쌓을 때 로그인 이메일을 적어 둠) · 처리 기록 `경고` · `정지 N일` (`SANCTION` · suspend) / `영구 정지` · `탈퇴 처리` (`IRREVERSIBLE`) / `정지 해제` (`SANCTION` · approve) · 대상 `회원 · 이름` · 바로가기 `members`
 - 공고 관리: `GET /api/admin/postings?q=&level=&status=` · `POST /api/admin/postings/{id}/hide { reason, message, memo, resolveReports }` · `…/unhide { memo }` · `…/close { message, memo }` · `DELETE /api/admin/postings/{id} { memo }` → 204 — `{id}` = 공고 id · `PostingAdminRepository` · `PostingAdminService` · V16 (처리 기록 대상 인덱스) — 2026-10-13 결정 (#47)
@@ -247,6 +247,13 @@
 - 대시보드: 타입 모양 그대로, `reportQueue[].firstAt` (ISO) 추가 · 하루 경계 한국 시간 · `today` = `2026-10-05` · todos: verify (대기 수, flag `3일 경과 N`, note `가장 오래된 신청 · 2026-10-02`) · reports (열린 신고 묶음, flag `긴급 N`, note 긴급 묶음 사유 상위 2개 — 긴급 없으면 전체) · members (오늘 끝나는 기간 정지, note `오늘 안에 자동으로 풀립니다` — 정지는 끝나는 시각에 풀려서 "자정" 대신) · flag 0 이면 뺌 · series 30일 (signup = 관리자 뺀 가입, posting = 새 공고, apply = 지원) · activePostings = 지금 모집 중 (OPEN · 숨김 아님), deltaPct = 7일 전 같은 값 대비 % (7일 전 0 이면 0, 지워진 공고는 못 셈) · verifyQueue 오래된 순 3 (`meta` = `오버워치 2 · 아마추어 · 서류 2개`) · reportQueue 긴급 → 오래된 순 3 (`reason` = 묶음에서 많은 사유, `meta` = `신고 3`) · audit 최근 5 (`time` ISO), OPERATOR 는 본인 처리만 · `?range` 안 받음
 - 사이드바 건수 `GET /api/admin/counts` → `{ verify, clans, disputes, reports }` (구단 인증 대기 · 클랜 심사 대기 · 열린 분쟁 · 열린 신고 묶음)
 - 이름 수정 (6-1 약속): `PATCH /api/admin/me { name }` 본인 · 1~20자 → 관리자 이름 + 회원 표시 이름 · 예전 처리 기록 이름은 그때 이름 그대로
+- 회원 본인 탈퇴: `DELETE /api/me` (본문 없음) → 204 + 쿠키 지움 — `account` 패키지 `AccountController` · `WithdrawService` · `WithdrawRepository` · `PurgeService` · `PurgeRepository` · `PurgeJob` · V18 — 2026-10-13 결정 (#53)
+- 막는 것: 심사 중 · 인증 클랜의 클랜장 409 `CLAN_LEADER` (넘기기 · 해체 뒤 탈퇴) · 이미 탈퇴 대기 409 `ALREADY_WITHDRAWING` · 관리자 계정 403 · 다시 묻기(비밀번호) · 탈퇴 취소 없음 (탈퇴 대기 중엔 로그인 403 `ACCOUNT_WITHDRAWING`)
+- 바로 정리 (관리자 탈퇴 처리도 같음, 알림 없음): 탈퇴 대기 + 세션 삭제 · 심사 중 · 보류 지원 취소 (합격 · 불합격은 그대로) · 보낸 대기 신청 철회(CANCELED) · 받은 대기 신청 마감(CLOSED) · 클랜 나가기 (팀장이던 팀은 클랜장에게) · 내 게시판 글 마감 + 그 글의 대기 신청 마감 · 프로필 · 구단 · 내 모집 글 숨김(`hidden_at`, 사유 `회원 탈퇴`, 게시 중 모집 글은 마감도) · 구단의 열린 공고 마감 (구단을 숨겨서 공고도 404)
+- 회원 관리 이력: 본인 탈퇴 = `탈퇴 처리` · 메모 `본인 탈퇴` · 처리자 `본인`
+- 30일 뒤 삭제 (`PurgeJob` 매일 04:00 UTC `lftall.jobs.purge-cron`, 한 번에 500명, 회원마다 트랜잭션): 회원 줄은 남기고 `status = DELETED` + `deleted_at` (V18) · 이메일 `deleted-<id>@deleted.invalid` (같은 이메일로 새로 가입 가능) · 비밀번호 · 이름 `탈퇴한 회원` · 로그인 연결 · 알림 설정 · 받은 알림 · 발송 기록 · 봇 초대 · 세션 삭제 · 지원 내역 삭제 · 구단 · 공고 · 받은 지원 · 인증 신청 삭제 (그 구단 · 공고의 미처리 신고는 `DISMISS` · `회원 탈퇴로 대상 삭제` 로 닫음) · 올린 파일 (저장소 파일까지, 실패하면 로그만)
+- 남기는 것: 선수 프로필 줄 (대전 명단 · 클랜 기록이 씀 — 닉네임 `탈퇴한 회원 #<회원 id 끝 8자리>`, 소개 · 실명 · 경력 · 링크 · 사진 등 비움, 숨김 그대로) · 대전 결과 · 명단 · 스크린샷(WAR_SHOT) · 게시판 글 · 신고 · 제재 이력 · 처리 기록
+- DELETED 회원: 관리자 회원 목록 · 처리 대상에서 빠짐 (404) · DM · 이메일 안 보냄
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -279,15 +286,15 @@
 - [x] 6단계-5: 회원 관리 (#45 · PR #46)
 - [x] 6단계-6: 공고 관리 (#47 · PR #48)
 - [x] 6단계-7: 배너 · 서비스 공지 (#49 · PR #50)
+- [x] 6단계-8: 관리자 계정 · 처리 기록 · 대시보드 (#51 · PR #52)
 
 ## 진행 중
-- [ ] 6단계-8: 관리자 계정 · 처리 기록 · 대시보드 (#51, 브랜치 `feat/51-admin-accounts`)
-  - [x] 조각 1: `AdminAccountDtos` · `AdminAccountRepository`
-  - [x] 조각 2: `AdminRepository` · `AdminAuthService` · `AdminAccountService`
-  - [x] 조각 3: `AuditRepository` · `AuditService`
-  - [x] 조각 4: `DashboardRepository` · `DashboardService`
-  - [x] 조각 5: `AdminAccountController` · `AdminInviteController` · `SecurityConfig`
-  - [x] 조각 6: `AdminAccountFlowTest` · PROGRESS.md
+- [ ] 6단계-9: 회원 본인 탈퇴 · 개인정보 삭제 (#53, 브랜치 `feat/53-withdraw`)
+  - [x] 조각 1: V18 · `User` (DELETED) · `AuthService` · `FlywayMigrationTest`
+  - [x] 조각 2: `WithdrawRepository` · `WithdrawService` · `AccountController`
+  - [x] 조각 3: `MemberService` · `MemberRepository` · `DeliveryRepository`
+  - [x] 조각 4: `PurgeRepository` · `PurgeService` · `PurgeJob`
+  - [x] 조각 5: `WithdrawFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
@@ -298,5 +305,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-13
-- 한 일: 6-8 관리자 계정 · 처리 기록 · 대시보드 — 관리자 초대(72시간 메일 링크) · 재발송 · 취소 · 수락, 등급 변경 · 활성/비활성 · 2단계 초기화 (본인 · 마지막 SUPER 막기, 세션 폐기), 처리 기록 거르기 · CSV 내보내기, 대시보드 · 사이드바 건수, 관리자 이름 수정 (테스트 75개 통과)
-- 남은 것: 회원 본인 탈퇴 `DELETE /api/me` + 30일 뒤 개인정보 삭제 작업 · 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 6-9 회원 본인 탈퇴 `DELETE /api/me` — 클랜장 막기, 탈퇴 대기 + 바로 정리(지원 취소 · 신청 철회 · 클랜 나가기 · 게시판 글 마감) · 프로필 · 구단 · 모집 글 숨김, 30일 뒤 개인정보 삭제 작업 (회원 줄은 DELETED 로 남김, 같은 이메일 재가입 가능), 관리자 탈퇴 처리도 같은 정리 (테스트 77개 통과)
+- 남은 것: 게임 팀 추가 신청 API (6-10) · 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)

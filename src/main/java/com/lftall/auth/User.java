@@ -19,7 +19,7 @@ public class User {
 
 	public enum Role { PLAYER, ORG, ADMIN }
 
-	public enum Status { ACTIVE, SUSPENDED, WITHDRAWING }
+	public enum Status { ACTIVE, SUSPENDED, WITHDRAWING, DELETED }
 
 	@Id
 	@UuidGenerator(style = UuidGenerator.Style.VERSION_7) // DB 의 uuidv7() 과 같은 형식

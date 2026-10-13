@@ -102,6 +102,8 @@ public class AuthService {
 			}
 			case WITHDRAWING ->
 				throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_WITHDRAWING", "탈퇴 처리 중인 계정입니다");
+			case DELETED -> // 이메일 · 로그인 연결을 지워서 실제로는 못 찾음 (6-9)
+				throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 맞지 않습니다");
 		}
 	}
 
