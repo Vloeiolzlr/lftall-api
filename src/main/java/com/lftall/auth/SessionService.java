@@ -66,6 +66,7 @@ public class SessionService {
 				VALUES (?, ?, ?, ?, ?, ?, ?::inet)
 				""", userId, hash(token), Timestamp.from(now), Timestamp.from(now),
 				Timestamp.from(expiresAt), truncate(userAgent, 300), ip);
+		touchUser(userId, now);
 		return token;
 	}
 
@@ -95,8 +96,14 @@ public class SessionService {
 		if (r.role() != User.Role.ADMIN && r.lastUsedAt().isBefore(now.minus(TOUCH_EVERY))) {
 			jdbc.update("UPDATE sessions SET last_used_at = ?, expires_at = ? WHERE id = ?",
 					Timestamp.from(now), Timestamp.from(now.plus(TTL)), r.sessionId());
+			touchUser(r.userId(), now);
 		}
 		return Optional.of(new AuthSession(r.sessionId(), r.userId(), r.role()));
+	}
+
+	/** 마지막 접속 (관리자 회원 목록 lastSeenAt, #45) — 로그인할 때 + 세션을 늘릴 때(1시간마다) */
+	private void touchUser(UUID userId, Instant now) {
+		jdbc.update("UPDATE users SET last_seen_at = ? WHERE id = ?", Timestamp.from(now), userId);
 	}
 
 	/** refresh: 지금 세션을 지우고 새 토큰 발급 (토큰이 새도 오래 못 쓰게). 관리자는 끝나는 시각 그대로 */
