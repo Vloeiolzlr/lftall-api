@@ -51,6 +51,7 @@
 - 업로드는 로그인한 누구나 가능 · 역할 · 소유자 확인은 그 주소를 저장하는 API(프로필 · 구단 · 공고)에서 `uploads.owner_user_id` 로
 - 업로드 에러 code: `INVALID_PURPOSE` · `FILE_REQUIRED` · `FILE_TOO_LARGE` · `UNSUPPORTED_FILE_TYPE` · `INVALID_FILE`(400)
 - 선수 프로필: `GET /api/players/{id}` · `PATCH /api/players/{id}` (본인 PLAYER 만) · `PATCH /api/players/{id}/offers` · `{id}` 자리에 `me` = 내 프로필 (`GET /api/players/me` 는 API.md 에 없던 주소) — 2026-10-11 결정
+- 선수 찾기 목록 `GET /api/players` → `PlayerSummary[]` (누구나): 필수 항목 채움(listed) · 신고로 안 숨김 · 영입 제안 받기 켬 · 활동 중(ACTIVE) 회원만, 최근 수정순 500줄까지, 필터 · 탭 건수는 화면에서 (API.md 에 없던 주소) · 선수 + 스태프면 두 줄 (STAFF 줄: position = 직무, tier · career = 스태프 경력, picks = staffNote) — 2026-10-13 결정 (7-2 프론트 연결 중 발견)
 - isNew = 한 번도 PATCH 안 함 (V8 `first_saved_at`) · 조회수는 본인 아닌 사람이 열 때마다 +1 (조회수만 오를 땐 `updated_at` 안 바뀜, V8 트리거)
 - 닉네임: 대소문자 무시하고 하나 · 가입 · 수정 때 겹치면 409 `NICKNAME_TAKEN` · 구글 · 디스코드 첫 로그인은 뒤에 숫자 4자리 · 닉네임을 바꾸면 `users.display_name` 도 같이
 - 프로필 `discord` = 연결한 디스코드 아이디 (PATCH 로 못 바꿈) · 비로그인 → 뺌 · 로그인 → `openToOffers` 켜졌을 때만 · 본인 → 항상
@@ -293,6 +294,7 @@
 - [x] 6단계-9: 회원 본인 탈퇴 · 개인정보 삭제 (#53 · PR #54)
 - [x] 6단계-10: 클랜 게임 팀 추가 신청 (#55 · PR #56)
 - [x] 진짜 디스코드 DM · 이메일 도착 확인 (2026-10-13) — 공고 지원 → 구단 연락 이메일(Mailpit) · 합격 처리 → 선수 디스코드 DM + 이메일, `notification_deliveries` 4건 모두 SENT (1회)
+- [x] 선수 찾기 목록 `GET /api/players` (#59 · PR #60)
 
 ## 진행 중
 - (없음)
@@ -305,5 +307,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-13
-- 한 일: 진짜 디스코드 DM · Mailpit 이메일 도착 확인 (코드 변경 없음), 6-10 을 완료로 옮김
+- 한 일: 선수 찾기 목록 `GET /api/players` 추가 (프론트 7-2 에서 빠진 것 발견)
 - 남은 것: 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)

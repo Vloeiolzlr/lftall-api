@@ -20,6 +20,7 @@ import com.lftall.common.error.ApiException;
 import com.lftall.player.PlayerDtos.PlayerAward;
 import com.lftall.player.PlayerDtos.PlayerLink;
 import com.lftall.player.PlayerDtos.PlayerProfile;
+import com.lftall.player.PlayerDtos.PlayerSummary;
 import com.lftall.player.PlayerDtos.SubTier;
 import com.lftall.player.PlayerDtos.TeamHistoryEntry;
 import com.lftall.player.PlayerRepository.PlayerData;
@@ -39,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class PlayerService {
 
 	private static final int MAX_ITEMS = 30; // 팀 이력 · 성적 · 링크 · 다른 포지션 티어 각각
+	private static final int LIST_LIMIT = 500; // 선수 찾기 목록 최대 인원 (화면에서 거름)
 
 	private final PlayerRepository players;
 	private final FileStorage storage;
@@ -76,6 +78,26 @@ public class PlayerService {
 		catch (DuplicateKeyException e) { // 동시에 같은 닉네임
 			throw nicknameTaken();
 		}
+	}
+
+	/** GET /api/players — 선수 찾기 목록. 선수 · 스태프 둘 다면 두 줄 (선수 탭 · 스태프 탭에 각각) */
+	@Transactional(readOnly = true)
+	public List<PlayerSummary> list() {
+		List<PlayerSummary> out = new ArrayList<>();
+		for (PlayerData p : players.findListed(LIST_LIMIT)) {
+			String game = Game.valueOf(p.game).label();
+			String region = Region.valueOf(p.region).label();
+			if (p.roles.contains("PLAYER")) {
+				out.add(new PlayerSummary(p.id.toString(), p.nickname, "PLAYER", p.level, game, p.position,
+						p.currentTier, region, p.career == null ? "" : p.career, p.picks, p.openToOffers));
+			}
+			if (p.roles.contains("STAFF")) {
+				String career = p.staffCareer == null ? "" : p.staffCareer;
+				out.add(new PlayerSummary(p.id.toString(), p.nickname, "STAFF", p.level, game, p.staffPosition,
+						career, region, career, p.staffNote, p.openToOffers));
+			}
+		}
+		return out;
 	}
 
 	/** GET /api/players/{id} · /api/players/me */

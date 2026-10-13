@@ -1,5 +1,6 @@
 package com.lftall.player;
 
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
@@ -15,8 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.player.PlayerDtos.OffersBody;
 import com.lftall.player.PlayerDtos.PlayerProfile;
+import com.lftall.player.PlayerDtos.PlayerSummary;
 
 /**
+ * GET   /api/players              → PlayerSummary[] (선수 찾기 목록, 누구나. 최대 500줄, 필터는 화면에서)
  * GET   /api/players/{id}         → PlayerProfile (누구나. 연락처는 보는 사람에 따라 빠짐)
  * GET   /api/players/me           → 내 프로필 (API.md 에 없던 주소, 로그인 필요)
  * PATCH /api/players/{id}         → PlayerProfile (본인 PLAYER 만. {id} 자리에 me 도 됨)
@@ -31,6 +34,11 @@ public class PlayerController {
 
 	public PlayerController(PlayerService players) {
 		this.players = players;
+	}
+
+	@GetMapping
+	public List<PlayerSummary> list() {
+		return players.list();
 	}
 
 	// 비로그인이면 me 는 null (GET 은 SecurityConfig 에서 열려 있음)
