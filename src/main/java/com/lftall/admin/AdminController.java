@@ -21,11 +21,14 @@ import com.lftall.admin.AdminDtos.RejectBody;
 import com.lftall.admin.AdminDtos.VerifyRequest;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
+import com.lftall.report.ReportDtos.DismissBody;
+import com.lftall.report.ReportDtos.ReportCase;
+import com.lftall.report.ReportDtos.ResolveBody;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
-/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
+/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사 · 신고. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
@@ -33,11 +36,14 @@ public class AdminController {
 	private final AdminService admins;
 	private final VerifyService verifications;
 	private final ClanReviewService clans;
+	private final ReportReviewService reports;
 
-	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans) {
+	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans,
+			ReportReviewService reports) {
 		this.admins = admins;
 		this.verifications = verifications;
 		this.clans = clans;
+		this.reports = reports;
 	}
 
 	@GetMapping("/me")
@@ -86,6 +92,29 @@ public class AdminController {
 	public void rejectClan(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody RejectBody body, HttpServletRequest req) {
 		clans.reject(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	// ─────────── 신고 (6-3) — {id} = 묶음 id (ReportCase.reportId) ───────────
+
+	@GetMapping("/reports")
+	public List<ReportCase> reports(@AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String status) {
+		admins.current(me);
+		return reports.list(status);
+	}
+
+	@PostMapping("/reports/{id}/resolve")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void resolveReport(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody ResolveBody body, HttpServletRequest req) {
+		reports.resolve(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	@PostMapping("/reports/{id}/dismiss")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void dismissReport(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody(required = false) DismissBody body, HttpServletRequest req) {
+		reports.dismiss(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
 	}
 
 	private static UUID uuid(String id) {

@@ -3,6 +3,7 @@ package com.lftall.notification;
 import static com.lftall.notification.NotificationDtos.APPLY;
 import static com.lftall.notification.NotificationDtos.NOTICE;
 import static com.lftall.notification.NotificationDtos.POSTING;
+import static com.lftall.notification.NotificationDtos.REPORT;
 import static com.lftall.notification.NotificationDtos.RESULT;
 import static com.lftall.notification.NotificationDtos.WAR;
 
@@ -37,6 +38,7 @@ import com.lftall.notification.NotifierRepository.WarTeam;
  * - 클랜대전: 확정 · 결과 먼저 입력 · 결과 확정 · 분쟁 · 일정 변경 / 취소 요청과 답 · 노쇼 신고 → 팀을 다루는 사람
  * - 지원: 새 지원자 → 구단, 합격 · 마감 · 결과 변경 → 선수
  * - 관리자 (6-1): 구단 인증 승인 · 반려 → 구단 (NOTICE). (6-2): 클랜 심사 승인 · 반려 → 클랜장 (NOTICE, 스위치 무시 DM + 이메일)
+ *   (6-3): 신고 처리 → 대상 주인 (NOTICE, 스위치 무시 DM + 이메일) · 처리 / 기각 → 신고자 (REPORT)
  * DM · 이메일 (5-2): 받은 신청엔 신청자 디스코드, 가입 승인엔 클랜 초대 링크, 새 지원자 이메일은 공고 연락 이메일로
  */
 @Component
@@ -270,6 +272,24 @@ public class Notifier {
 										: "인증 클랜이 됐어요. 레이팅 1,000 · 배치 중으로 시작해요")
 						: new Msg(clan + " " + what + "이 반려됐어요", message),
 				Extras.ALWAYS);
+	}
+
+	// ─────────── 신고 (6-3) ───────────
+
+	/**
+	 * 신고 처리(숨김 · 경고 · 정지) → 대상 주인 (NOTICE). 스위치와 상관없이 사이트 + DM + 이메일 (2026-10-13 결정, #41).
+	 * 본문 = 관리자가 보낸 안내문 그대로, 숨긴 대상도 주인은 볼 수 있어서 대상 페이지로
+	 */
+	public void reportOwnerNotified(UUID ownerUserId, String href, String label, String message, UUID actor) {
+		notifications.send(List.of(ownerUserId), actor, NOTICE, href, "내용 보기",
+				z -> new Msg("「" + label + "」 신고 검토 결과를 알려드려요", message), Extras.ALWAYS);
+	}
+
+	/** 처리 · 기각 → 그 묶음의 신고자 모두 (REPORT). 어떤 제재인지는 안 알림, 숨긴 대상은 404 라서 알림 목록으로 */
+	public void reportDecided(Collection<UUID> reporters, String label, boolean resolved, UUID actor) {
+		notifications.send(reporters, actor, REPORT, "/notifications", "알림 보기",
+				z -> resolved ? new Msg("신고하신 「" + label + "」을 검토해 조치했어요", "알려 주셔서 감사합니다")
+						: new Msg("신고하신 「" + label + "」을 검토했지만 운영정책 위반이 아니었어요", "알려 주셔서 감사합니다"));
 	}
 
 	// ─────────── 문구 ───────────
