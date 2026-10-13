@@ -26,7 +26,8 @@ import com.lftall.notification.NotificationDtos.AlertPref;
  *   Extras.ALWAYS 면 스위치를 안 보고 DM + 이메일 (클랜 심사 결과, #39)
  * - 보내기: 예약 작업이 10초마다. 실패하면 1분 · 5분 · 30분 뒤 다시 (총 4번). DM 이 막혔거나(디스코드 4xx) 끝내 실패하면 이메일로 대신
  * - 하나라도 실제로 보내면 그 알림 dm = true. 문구는 사이트 알림과 같음 + "확인하기" 링크
- * - 활동 중(ACTIVE)이 아닌 회원 · 관리자에게는 안 보냄
+ * - 활동 중(ACTIVE)이 아닌 회원 · 관리자에게는 안 보냄. 단 Extras.ALWAYS(관리자 안내)는 정지 · 탈퇴 대기 회원에게도 보냄 —
+ *   보낼 때 이메일은 활동 중인 회원만 찾으므로 쌓을 때 로그인 이메일을 적어 둠 (#45)
  */
 @Service
 public class DeliveryService {
@@ -75,7 +76,7 @@ public class DeliveryService {
 		Map<UUID, Recipient> who = deliveries.recipients(created.stream().map(Created::userId).toList());
 		for (Created c : created) {
 			Recipient r = who.get(c.userId());
-			if (r == null || !r.active()) {
+			if (r == null || (!r.active() && !extras.always())) {
 				continue;
 			}
 			AlertPref pref = extras.always() ? new AlertPref(true, true) : prefs(r).get(kind);
@@ -89,8 +90,9 @@ public class DeliveryService {
 						extras.inviteServerId(), extras.inviteFallback());
 			}
 			if (email) {
-				deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "EMAIL", extras.emailTo(),
-						extras.note(), null, extras.inviteFallback());
+				String to = extras.emailTo() != null || r.active() ? extras.emailTo() : r.email();
+				deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "EMAIL", to, extras.note(), null,
+						extras.inviteFallback());
 			}
 		}
 	}

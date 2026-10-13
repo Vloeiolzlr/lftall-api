@@ -21,6 +21,9 @@ import com.lftall.admin.AdminDtos.RejectBody;
 import com.lftall.admin.AdminDtos.VerifyRequest;
 import com.lftall.admin.DisputeDtos.ClanWarDispute;
 import com.lftall.admin.DisputeDtos.DecideBody;
+import com.lftall.admin.MemberDtos.Member;
+import com.lftall.admin.MemberDtos.SuspendBody;
+import com.lftall.admin.MemberDtos.WarnBody;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
 import com.lftall.report.ReportDtos.DismissBody;
@@ -30,7 +33,7 @@ import com.lftall.report.ReportDtos.ResolveBody;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
-/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사 · 신고 · 대전 분쟁 판정. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
+/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사 · 신고 · 대전 분쟁 판정 · 회원 관리. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
@@ -40,14 +43,16 @@ public class AdminController {
 	private final ClanReviewService clans;
 	private final ReportReviewService reports;
 	private final DisputeReviewService disputes;
+	private final MemberService members;
 
 	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans,
-			ReportReviewService reports, DisputeReviewService disputes) {
+			ReportReviewService reports, DisputeReviewService disputes, MemberService members) {
 		this.admins = admins;
 		this.verifications = verifications;
 		this.clans = clans;
 		this.reports = reports;
 		this.disputes = disputes;
+		this.members = members;
 	}
 
 	@GetMapping("/me")
@@ -135,6 +140,43 @@ public class AdminController {
 	public void decideDispute(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody DecideBody body, HttpServletRequest req) {
 		disputes.decide(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	// ─────────── 회원 관리 (6-5) — {id} = 회원 id (Member.memberId) ───────────
+
+	@GetMapping("/members")
+	public List<Member> members(@AuthenticationPrincipal AuthSession me, @RequestParam(required = false) String q,
+			@RequestParam(required = false) String role, @RequestParam(required = false) String status) {
+		admins.current(me);
+		return members.list(q, role, status);
+	}
+
+	@PostMapping("/members/{id}/warn")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void warnMember(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody WarnBody body, HttpServletRequest req) {
+		members.warn(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	@PostMapping("/members/{id}/suspend")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void suspendMember(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody SuspendBody body, HttpServletRequest req) {
+		members.suspend(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	@PostMapping("/members/{id}/unsuspend")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void unsuspendMember(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
+		members.unsuspend(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
+	}
+
+	@PostMapping("/members/{id}/withdraw")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void withdrawMember(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
+		members.withdraw(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
 	}
 
 	private static UUID uuid(String id) {
