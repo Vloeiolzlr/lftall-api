@@ -2,6 +2,7 @@ package com.lftall.admin;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -10,7 +11,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** 관리자 요청 · 응답 모양 — 프론트 src/lib/admin.ts (AdminMe) · admin-verify.ts (VerifyRequest) 와 필드 이름을 같게 */
+/**
+ * 관리자 요청 · 응답 모양 — 프론트 src/lib/admin.ts (AdminMe) · admin-verify.ts (VerifyRequest) ·
+ * admin-clans.ts (ClanApplication) 와 필드 이름을 같게
+ */
 public final class AdminDtos {
 
 	private AdminDtos() {
@@ -67,11 +71,32 @@ public final class AdminDtos {
 	public record MemoBody(@Size(max = 500, message = "메모는 500자까지입니다") String memo) {
 	}
 
-	/** reject { reasons, message, allowResubmit } — 사유 · 안내문은 구단에 그대로 전달 */
+	/** reject { reasons, message, allowResubmit } — 사유 · 안내문은 구단 · 클랜장에게 그대로 전달 */
 	public record RejectBody(
 			@NotNull(message = "반려 사유를 골라 주세요") @Size(min = 1, max = 10, message = "반려 사유를 1~10개 골라 주세요") List<@NotBlank @Size(max = 50) String> reasons,
-			@NotBlank(message = "구단에 보낼 안내문을 입력해 주세요") @Size(max = 2000, message = "안내문은 2000자까지입니다") String message,
+			@NotBlank(message = "보낼 안내문을 입력해 주세요") @Size(max = 2000, message = "안내문은 2000자까지입니다") String message,
 			boolean allowResubmit) {
+	}
+
+	// ─────────── 클랜 심사 (6-2) ───────────
+
+	/**
+	 * ClanApplication. 타입과 다른 점 (2026-10-13 결정, #39): 시간은 ISO UTC,
+	 * teams = 신청할 때 저장한 ClanTeamApplication[] 사본 그대로,
+	 * decision = "운영자 민지 · 메모" / "운영자 서연 · 서버 활동 부족 · 재신청 가능"
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClanApplication(String clanId, String tag, String name, String kind, List<Map<String, Object>> teams,
+			String intro, String applicant, Instant submittedAt, String status, ClanDiscord discord,
+			List<String> similar, Instant decidedAt, String decision) {
+	}
+
+	/**
+	 * ClanApplication.discord. age → createdAt (ISO), msgs7d → recentActivity (봇은 7일 안에 메시지가 있었는지만 봄),
+	 * inviter = "닉네임 (관리자)", checkedAt = 봇이 확인한 시각 (= 신청 시각)
+	 */
+	public record ClanDiscord(String name, String serverId, String inviter, int members, Instant createdAt,
+			boolean recentActivity, Instant checkedAt, boolean isNew) {
 	}
 
 }
