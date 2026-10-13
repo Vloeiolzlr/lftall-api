@@ -22,7 +22,8 @@ import com.lftall.notification.NotificationDtos.AlertPref;
 
 /**
  * 사이트 알림을 디스코드 DM · 이메일로도 보내기 (2026-10-12 결정, #35)
- * - 쌓기: 알림과 같은 트랜잭션에서 종류별 스위치를 보고 발송 대기표에 넣음. DM 스위치가 켜졌는데 디스코드 미연결이면 이메일로 대신
+ * - 쌓기: 알림과 같은 트랜잭션에서 종류별 스위치를 보고 발송 대기표에 넣음. DM 스위치가 켜졌는데 디스코드 미연결이면 이메일로 대신.
+ *   Extras.ALWAYS 면 스위치를 안 보고 DM + 이메일 (클랜 심사 결과, #39)
  * - 보내기: 예약 작업이 10초마다. 실패하면 1분 · 5분 · 30분 뒤 다시 (총 4번). DM 이 막혔거나(디스코드 4xx) 끝내 실패하면 이메일로 대신
  * - 하나라도 실제로 보내면 그 알림 dm = true. 문구는 사이트 알림과 같음 + "확인하기" 링크
  * - 활동 중(ACTIVE)이 아닌 회원 · 관리자에게는 안 보냄
@@ -36,9 +37,16 @@ public class DeliveryService {
 	static final int BATCH = 50;
 
 	/** 알림과 함께 넘기는 것. emailTo = 회원 이메일 대신 보낼 곳, note = DM · 이메일에 덧붙일 줄, invite = DM 에 클랜 서버 초대 링크 */
-	public record Extras(String emailTo, String note, String inviteServerId, String inviteFallback) {
+	public record Extras(String emailTo, String note, String inviteServerId, String inviteFallback, boolean always) {
 
 		public static final Extras NONE = new Extras(null, null, null, null);
+
+		/** 스위치와 상관없이 DM(디스코드 연결 시) + 이메일 — 한 번뿐인 중요한 결과 (클랜 심사, #39) */
+		public static final Extras ALWAYS = new Extras(null, null, null, null, true);
+
+		public Extras(String emailTo, String note, String inviteServerId, String inviteFallback) {
+			this(emailTo, note, inviteServerId, inviteFallback, false);
+		}
 
 	}
 
@@ -70,7 +78,7 @@ public class DeliveryService {
 			if (r == null || !r.active()) {
 				continue;
 			}
-			AlertPref pref = prefs(r).get(kind);
+			AlertPref pref = extras.always() ? new AlertPref(true, true) : prefs(r).get(kind);
 			if (pref == null) { // 관리자 · 그 역할에 없는 종류
 				continue;
 			}

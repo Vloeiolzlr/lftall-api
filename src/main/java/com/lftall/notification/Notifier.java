@@ -36,7 +36,7 @@ import com.lftall.notification.NotifierRepository.WarTeam;
  * - 신청함: 받은 신청 → 받는 쪽 (글쓴이 / 클랜장 · 운영진 / 상대 구함 · 용병 구함 글 팀장), 수락 · 마감 · 글 수정 → 신청자
  * - 클랜대전: 확정 · 결과 먼저 입력 · 결과 확정 · 분쟁 · 일정 변경 / 취소 요청과 답 · 노쇼 신고 → 팀을 다루는 사람
  * - 지원: 새 지원자 → 구단, 합격 · 마감 · 결과 변경 → 선수
- * - 관리자 (6-1): 구단 인증 승인 · 반려 → 구단 (NOTICE)
+ * - 관리자 (6-1): 구단 인증 승인 · 반려 → 구단 (NOTICE). (6-2): 클랜 심사 승인 · 반려 → 클랜장 (NOTICE, 스위치 무시 DM + 이메일)
  * DM · 이메일 (5-2): 받은 신청엔 신청자 디스코드, 가입 승인엔 클랜 초대 링크, 새 지원자 이메일은 공고 연락 이메일로
  */
 @Component
@@ -253,6 +253,23 @@ public class Notifier {
 		notifications.send(List.of(orgOwnerUserId), actor, NOTICE, "/me/org", "구단 정보 보기",
 				z -> approved ? new Msg("구단 인증이 승인됐어요", "구단 프로필에 인증 배지가 붙었어요")
 						: new Msg("구단 인증이 반려됐어요", message));
+	}
+
+	/**
+	 * 클랜 심사 승인 · 반려 → 클랜장 (NOTICE). 스위치와 상관없이 사이트 + DM + 이메일 (2026-10-13 결정, #39).
+	 * addTeam = 게임 팀 추가 신청, 반려 본문 = 관리자가 보낸 안내문 그대로
+	 */
+	public void clanReviewDecided(UUID leaderUserId, UUID clanId, String tag, String name, boolean addTeam,
+			boolean approved, String message, UUID actor) {
+		String clan = clan(tag, name);
+		String what = addTeam ? "게임 팀 추가 신청" : "클랜 신청";
+		notifications.send(List.of(leaderUserId), actor, NOTICE, "/clans/" + clanId, "클랜 보기",
+				z -> approved
+						? new Msg(clan + " " + what + "이 승인됐어요",
+								addTeam ? "새 게임 팀이 배치 중(레이팅 1,000)으로 시작해요"
+										: "인증 클랜이 됐어요. 레이팅 1,000 · 배치 중으로 시작해요")
+						: new Msg(clan + " " + what + "이 반려됐어요", message),
+				Extras.ALWAYS);
 	}
 
 	// ─────────── 문구 ───────────
