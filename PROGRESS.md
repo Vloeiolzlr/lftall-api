@@ -225,6 +225,16 @@
 - 해제: 숨김만 풂 (status 그대로 = 숨기기 전 상태) · 숨김 아니면 409 `NOT_HIDDEN` · 마감: 이미 마감 409 `ALREADY_CLOSED` · 숨긴 공고도 마감 · 받은 지원 그대로 · 구단이 다시 열 수 있음
 - 삭제: SUPER 만 403 `SUPER_ONLY` · `memo`(사유) 필수 400 · 공고 + 지원 + 지원 결과 기록 삭제 (CASCADE) · 미처리 묶음 HIDE 로 닫고 신고자 알림 · 공고 이미지 파일은 남김 (정리는 나중)
 - 알림 (`NOTICE`, `Extras.ALWAYS`) → 구단만: 숨김 · 마감 = 안내문 그대로 (`/postings/{id}`) · 해제 · 삭제 = 서버 문구 (삭제는 `/me/org`) · 처리 기록 `숨김` (CONTENT · hide) · `숨김 해제` (CONTENT · approve) · `강제 마감` (CONTENT · reject) · `삭제` (IRREVERSIBLE · reject, 메모 = 사유만) · 대상 `공고 · 제목` · 바로가기 `postings`
+- 배너 · 서비스 공지: `GET /api/admin/banners` · `PUT /api/admin/banners/{slot} { items }` · `POST /api/admin/uploads` (multipart `file` → 201 `{ url }`) · `GET /api/admin/notices` · `GET /api/admin/notices/reach?audience=` · `POST /api/admin/notices` · `PUT /api/admin/notices/{id}` · `POST /api/admin/notices/{id}/publish` · `…/end` · `DELETE /api/admin/notices/{id}` / 공개 `GET /api/banners?slot=` · `GET /api/notices?kind=` · `GET /api/notices/{id}` · `GET /api/notices/pinned` — `com.lftall.site` (`SiteDtos` · `BannerRepository` · `BannerService` · `NoticeRepository` · `NoticeService` · `NoticeJob` · `SiteController`) · V17 (`notices.send_pending`) — 2026-10-13 결정 (#49)
+- 시간: 배너 `start` · `end` = 한국 날짜 `YYYY-MM-DD` · 공지 `start` · `end` = 한국 시각 `YYYY-MM-DDTHH:mm` (DB 는 UTC) · 둘 다 `""` = 즉시 / 계속 · `updated` · `sent` · 공개 `updatedAt` ISO UTC · 공개 `publishedAt` 한국 날짜 · 표시 문구(`10.04 16:02 · 준호`)는 안 줌, 누가 했는지는 처리 기록에서
+- API.md 에 없던 주소 2개 추가 (프론트 주석에 있던 것): 공개 배너 `GET /api/banners?slot=hero|band|list` → `{ bannerId, imageUrl, alt, href, newTab }[]` (지금 노출 중, 순서대로, 로그인 없이, slot 없으면 400) · 발송 인원 `GET /api/admin/notices/reach?audience=` → `{ mail, dm, ad }`
+- 배너 슬롯 저장: 보낸 목록이 슬롯의 전부 (빠진 배너 삭제, `new-…` 처럼 없는 아이디는 새로, 배열 순서 = 노출 순서, 바뀐 배너만 `updated` 바뀜) · 개수 제한 hero 6 · band 5 · list 3 (꺼짐 · 종료 포함) 400 `BANNER_LIMIT` · `imageUrl` 필수 · `href` 빈칸 · `https://` · `/` 만 · `start ≤ end` · 다른 슬롯 아이디 · 같은 아이디 두 번 → 400 `VALIDATION_FAILED` · 없는 슬롯 404 · 이름 비면 `이름 없음` · 노출 = 켜짐 + 시작일 ≤ 오늘(한국) ≤ 종료일 (종료일 당일까지) · 슬롯마다 한 번에 하나씩 저장 (advisory lock)
+- 공지: 임시저장 = 새 공지 POST (201), PUT 은 DRAFT 만 409 `NOTICE_NOT_DRAFT` (제목 비어도 됨) · 게시 = `{id}` 가 `new-…` 면 새로 만들며 게시, 제목 필수, end 지남 · start ≥ end 400, start 미래 → SCHEDULED, 비었거나 지남 → PUBLISHED (게시일 = 지금, 게시 중 공지를 다시 게시하면 내용만 저장 · 게시일 그대로) · 종료된 공지 다시 게시 가능 · 띠는 하나만: 띠 켜고 게시(예약은 시작 시각에)하면 기존 띠 공지의 띠만 꺼짐 · 내리기 = PUBLISHED · SCHEDULED 만 409 `NOTICE_NOT_LIVE`, 띠 해제, 보내기 전 예약 알림 취소 · 삭제 = DRAFT · ENDED 만 409 `NOTICE_LIVE` · `summary` null · `info` [] 그대로 (관리자 화면에 칸 없음) · 공개 상세 · 띠 없으면 404 (프론트가 null 로)
+- 예약 작업 (`NoticeJob`, 1분마다 `lftall.jobs.notice-interval`): 시작 시각 된 예약 → 게시 (게시일 = 시작 시각, 띠 이동, 기다리던 알림 발송) · 끝 시각 지난 게시 중 → ENDED + 띠 해제
+- 게시 알림: `sendNow` 이고 아직 안 보냈을 때만 — 지금 게시면 바로, 예약이면 시작 시각에 (V17 `send_pending`) · 게시할 때 `sent_at` = 보낼 시각으로 잠금, 다시 게시해도 안 보냄 · 받는 사람 = `audience` (ALL = 선수 + 구단) 활동 중 회원 (정지 · 탈퇴 대기 · 관리자 제외), `EVENT` 는 `marketing_opt_in` 회원만 (사이트 알림 포함) · 사이트 알림 `NOTICE` 모두 · 이메일 · DM 은 공지에서 켠 채널만 + 회원 NOTICE 스위치대로 (`Extras.only(email, dm)`, DM 못 받으면 이메일로 — 이메일 채널이 켜졌을 때만) · 제목 `[점검] 제목`, 내용 = 본문 첫 줄 80자, 링크 `/notices/{id}` · `reach` 도 같은 규칙 (ad = 이메일 받는 사람 중 동의)
+- 권한 · 처리 기록: SUPER · OPERATOR 둘 다 · `SITE` · tone banner · `배너 등록` · `배너 수정` · `배너 삭제` (대상 `홈 히어로 · 이름`, 메모 `2026.10.10 → 2026.10.31 · 노출 끔`) · 순서만 바뀌면 `배너 순서 변경` 한 줄 · `공지 임시저장` · `공지 게시` · `공지 수정` · `공지 예약` · `공지 내리기` · `공지 삭제` (대상 `공지 · 제목`, 메모 `알림 N명 · 이메일 · 디스코드 DM`) · 바로가기 `banners` · `notices`
+- 요청의 true/false 칸(`on` · `newTab` · `pinned` · `mail` · `dm` · `sendNow`)은 `Boolean` 으로 받고 빠지면 false — Jackson 3 는 `boolean` 칸이 빠지면 400 이라, 프론트 임시저장(`sendNow` 없음)이 막혔음 (수동 확인에서 발견)
+- 배너 이미지: 용도 BANNER (PNG · JPG · WEBP, 10MB, 공개 버킷 `banner/…`) — 프론트 `uploadBannerImage` 그대로 (`purpose` 없음)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -255,17 +265,21 @@
 - [x] 6단계-3: 신고 (#41 · PR #42)
 - [x] 6단계-4: 대전 분쟁 판정 (#43 · PR #44)
 - [x] 6단계-5: 회원 관리 (#45 · PR #46)
+- [x] 6단계-6: 공고 관리 (#47 · PR #48)
 
 ## 진행 중
-- [ ] 6단계-6: 공고 관리 (#47, 브랜치 `feat/47-posting`)
-  - [x] 조각 1: `V16__audit_target.sql` · `FlywayMigrationTest` · `PostingAdminDtos`
-  - [x] 조각 2: `PostingAdminRepository` · `Notifier`
-  - [x] 조각 3: `PostingAdminService` · `AdminController`
-  - [x] 조각 4: `PostingAdminFlowTest` · PROGRESS.md
+- [ ] 6단계-7: 배너 · 서비스 공지 (#49, 브랜치 `feat/49-banner-notice`)
+  - [x] 조각 1: `V17__notice_send.sql` · `FlywayMigrationTest` · `SiteDtos`
+  - [x] 조각 2: `BannerRepository` · `BannerService`
+  - [x] 조각 3: `DeliveryService` · `Notifier`
+  - [x] 조각 4: `NoticeRepository` · `NoticeService`
+  - [x] 조각 5: `NoticeJob` · `application.yaml` · `TestcontainersConfiguration`
+  - [x] 조각 6: `AdminController` · `SiteController` · `UploadService` (+ `SiteDtos` 빠진 true/false 칸 고침)
+  - [x] 조각 7: `SiteFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-6. 관리자: 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
+6. 관리자: 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
 ## 막힌 것 · 물어볼 것
@@ -273,5 +287,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-13
-- 한 일: 6-6 공고 관리 — 관리자 공고 목록(`AdminPosting`, 숨김 · 마감 포함, 미처리 신고 · 마감일 지남 · 이력), 숨기기(신고 함께 처리) · 숨김 해제 · 강제 마감 · 삭제(SUPER), 구단 알림 · 처리 기록, V16 처리 기록 대상 인덱스 (테스트 70개 통과)
-- 남은 것: 회원 본인 탈퇴 `DELETE /api/me` + 30일 뒤 개인정보 삭제 작업 · 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 6-7 배너 · 서비스 공지 — 관리자 배너 슬롯 저장(순서 · 개수 제한 · 노출 기간) · 배너 이미지 업로드 · 공개 배너, 공지 임시저장 · 게시 · 예약 · 내리기 · 삭제 · 띠 공지 하나, 게시 알림(대상 · 채널 · 이벤트 수신 동의 · 잠금) · 발송 인원, 예약 작업, 처리 기록, V17 (테스트 73개 통과)
+- 남은 것: 회원 본인 탈퇴 `DELETE /api/me` + 30일 뒤 개인정보 삭제 작업 · 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중

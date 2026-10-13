@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +29,7 @@ class FlywayMigrationTest {
 	void 마이그레이션이_모두_성공한다() {
 		List<String> versions = jdbc.queryForList(
 				"SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
-		assertThat(versions).contains("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16");
+		assertThat(versions).contains("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17");
 	}
 
 	@Test
@@ -208,6 +209,16 @@ class FlywayMigrationTest {
 		jdbc.update("""
 				INSERT INTO audit_log (actor_name, action, category, tone, target_label, note)
 				VALUES ('운영자 민지', '승인', 'REVIEW', 'approve', 'T1 Overwatch', '서류 확인')""");
+	}
+
+	@Test
+	void 예약_공지_알림_대기는_발송_시각이_있어야_한다() {
+		jdbc.update("""
+				INSERT INTO notices (kind, title, status, start_at, sent_at, send_pending)
+				VALUES ('MAINT', '점검 예약', 'SCHEDULED', now() + interval '1 day', now() + interval '1 day', true)""");
+		assertThatThrownBy(() -> jdbc.update("""
+				INSERT INTO notices (kind, title, status, send_pending) VALUES ('MAINT', '잘못된 대기', 'DRAFT', true)"""))
+				.isInstanceOf(DataIntegrityViolationException.class);
 	}
 
 	// 에러가 나면 그 트랜잭션은 더 못 쓰므로, 에러는 테스트마다 마지막에 한 번만 냅니다.

@@ -111,6 +111,7 @@ lftall:
     from: ${MAIL_FROM:LFTALL <no-reply@lftall.gg>}
   jobs:
     delivery-delay: ${DELIVERY_DELAY:10s}     # DM · 이메일 발송 작업 간격
+    notice-interval: ${NOTICE_INTERVAL:1m}    # 공지 예약 게시 · 자동 종료 작업 간격
   # 파일 저장소 (S3 호환). 기본값은 로컬 RustFS (compose.yaml)
   storage:
     endpoint: ${STORAGE_ENDPOINT:http://localhost:9000}   # AWS S3 는 비워 둠, R2 는 https://<계정ID>.r2.cloudflarestorage.com
