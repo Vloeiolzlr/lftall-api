@@ -18,8 +18,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class DeliveryRepository {
 
-	/** 받는 사람 — discordId 는 연결 안 했으면 null */
-	public record Recipient(UUID userId, String role, boolean active, String discordId) {
+	/** 받는 사람 — discordId 는 연결 안 했으면 null, email = 로그인 이메일 */
+	public record Recipient(UUID userId, String role, boolean active, String discordId, String email) {
 	}
 
 	/** 보낼 차례가 된 줄. attempts 는 이번 시도를 센 값 */
@@ -40,11 +40,12 @@ public class DeliveryRepository {
 	public Map<UUID, Recipient> recipients(Collection<UUID> userIds) {
 		var out = new HashMap<UUID, Recipient>();
 		jdbc.query("""
-				SELECT u.id, u.role, u.status = 'ACTIVE' AS active, d.provider_user_id AS discord_id
+				SELECT u.id, u.role, u.status = 'ACTIVE' AS active, d.provider_user_id AS discord_id, u.email::text AS email
 				FROM users u LEFT JOIN user_identities d ON d.user_id = u.id AND d.provider = 'DISCORD'
 				WHERE u.id = ANY (?::uuid[])""", rs -> {
 			UUID id = rs.getObject("id", UUID.class);
-			out.put(id, new Recipient(id, rs.getString("role"), rs.getBoolean("active"), rs.getString("discord_id")));
+			out.put(id, new Recipient(id, rs.getString("role"), rs.getBoolean("active"), rs.getString("discord_id"),
+					rs.getString("email")));
 		}, (Object) userIds.stream().map(UUID::toString).toArray(String[]::new));
 		return out;
 	}

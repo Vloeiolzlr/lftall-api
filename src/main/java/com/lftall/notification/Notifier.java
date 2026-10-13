@@ -40,6 +40,7 @@ import com.lftall.notification.NotifierRepository.WarTeam;
  * - 관리자 (6-1): 구단 인증 승인 · 반려 → 구단 (NOTICE). (6-2): 클랜 심사 승인 · 반려 → 클랜장 (NOTICE, 스위치 무시 DM + 이메일)
  *   (6-3): 신고 처리 → 대상 주인 (NOTICE, 스위치 무시 DM + 이메일) · 처리 / 기각 → 신고자 (REPORT)
  *   (6-4): 분쟁 판정 → 양쪽 팀 (WAR, 스위치대로)
+ *   (6-5): 경고 · 정지 · 정지 해제 · 탈퇴 → 그 회원 (NOTICE, 스위치 무시 DM + 이메일, 정지 · 탈퇴 대기여도 보냄)
  * DM · 이메일 (5-2): 받은 신청엔 신청자 디스코드, 가입 승인엔 클랜 초대 링크, 새 지원자 이메일은 공고 연락 이메일로
  */
 @Component
@@ -314,6 +315,37 @@ public class Notifier {
 		notifications.send(reporters, actor, REPORT, "/notifications", "알림 보기",
 				z -> resolved ? new Msg("신고하신 「" + label + "」을 검토해 조치했어요", "알려 주셔서 감사합니다")
 						: new Msg("신고하신 「" + label + "」을 검토했지만 운영정책 위반이 아니었어요", "알려 주셔서 감사합니다"));
+	}
+
+	// ─────────── 회원 관리 (6-5) ───────────
+
+	/** 경고 · 정지 → 회원. 관리자가 쓴 안내문 그대로. days = null 이면 경고, "PERM" 이면 영구 */
+	public void memberSanctioned(UUID userId, String days, String message, UUID actor) {
+		String title = days == null ? "운영정책 위반으로 경고가 기록되었어요"
+				: "PERM".equals(days) ? "계정 이용이 영구 제한되었어요" : "계정 이용이 " + days + "일간 제한되었어요";
+		notifications.send(List.of(userId), actor, NOTICE, "/notifications", "알림 보기", z -> new Msg(title, message),
+				Extras.ALWAYS);
+	}
+
+	/** 경고가 쌓여 자동 정지 → 회원 */
+	public void memberAutoSuspended(UUID userId, int warns, String days) {
+		notifications.send(List.of(userId), null, NOTICE, "/notifications", "알림 보기",
+				z -> new Msg("경고 " + warns + "회가 쌓여 계정 이용이 " + days + "일간 제한되었어요",
+						"기간이 끝나면 자동으로 다시 이용할 수 있어요. 이의가 있으시면 운영팀 문의로 연락해 주세요."),
+				Extras.ALWAYS);
+	}
+
+	/** 정지 해제 (관리자 · 기간 만료) → 회원. actor = null 이면 자동 */
+	public void memberReleased(UUID userId, UUID actor) {
+		notifications.send(List.of(userId), actor, NOTICE, "/", "LFTALL 열기",
+				z -> new Msg("계정 이용 제한이 풀렸어요", "지금부터 LFTALL 을 다시 이용할 수 있어요."), Extras.ALWAYS);
+	}
+
+	/** 운영팀 탈퇴 처리 → 회원 (로그인은 못 하니 사실상 DM · 이메일) */
+	public void memberWithdrawn(UUID userId, UUID actor) {
+		notifications.send(List.of(userId), actor, NOTICE, "/", "LFTALL 열기",
+				z -> new Msg("운영팀에서 탈퇴 처리했어요", "30일 뒤 개인정보가 삭제됩니다. 이의가 있으시면 운영팀 문의로 연락해 주세요."),
+				Extras.ALWAYS);
 	}
 
 	// ─────────── 문구 ───────────
