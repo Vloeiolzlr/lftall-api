@@ -38,10 +38,17 @@ public final class SiteDtos {
 			@Size(max = 1000, message = "이미지 주소가 너무 깁니다") String imageUrl,
 			@Size(max = 200, message = "대체 문구는 200자까지입니다") String alt,
 			@Size(max = 500, message = "링크는 500자까지입니다") String href,
-			boolean newTab,
+			Boolean newTab,
 			@Pattern(regexp = DATE, message = "시작일은 YYYY-MM-DD 형식입니다") String start,
 			@Pattern(regexp = DATE, message = "종료일은 YYYY-MM-DD 형식입니다") String end,
-			boolean on) {
+			Boolean on) {
+
+		/** 빠진 true/false 칸은 false (Jackson 3 는 boolean 칸이 빠지면 400 이라 Boolean 으로 받음) */
+		public BannerInput {
+			newTab = Boolean.TRUE.equals(newTab);
+			on = Boolean.TRUE.equals(on);
+		}
+
 	}
 
 	/** PUT /api/admin/banners/{slot} { items } — 순서 포함 슬롯 전체 */
@@ -68,13 +75,22 @@ public final class SiteDtos {
 			@Pattern(regexp = "MAINT|UPDATE|POLICY|EVENT", message = "kind 는 MAINT · UPDATE · POLICY · EVENT 중 하나입니다") String kind,
 			@Size(max = 100, message = "제목은 100자까지입니다") String title,
 			@Size(max = 10000, message = "본문은 10000자까지입니다") String body,
-			boolean pinned,
+			Boolean pinned,
 			@Pattern(regexp = DATE_TIME, message = "시작 시각은 YYYY-MM-DDTHH:mm 형식입니다") String start,
 			@Pattern(regexp = DATE_TIME, message = "끝 시각은 YYYY-MM-DDTHH:mm 형식입니다") String end,
-			boolean mail,
-			boolean dm,
+			Boolean mail,
+			Boolean dm,
 			@Pattern(regexp = "ALL|PLAYER|ORG", message = "audience 는 ALL · PLAYER · ORG 중 하나입니다") String audience,
-			boolean sendNow) {
+			Boolean sendNow) {
+
+		/** 빠진 true/false 칸은 false — 임시저장(saveNoticeDraft)은 sendNow 를 안 보냄 */
+		public NoticeInput {
+			pinned = Boolean.TRUE.equals(pinned);
+			mail = Boolean.TRUE.equals(mail);
+			dm = Boolean.TRUE.equals(dm);
+			sendNow = Boolean.TRUE.equals(sendNow);
+		}
+
 	}
 
 	/** { noticeId } */

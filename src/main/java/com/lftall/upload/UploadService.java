@@ -33,7 +33,15 @@ public class UploadService {
 	}
 
 	public String upload(UUID ownerUserId, String purposeValue, MultipartFile file) {
-		UploadPurpose purpose = parsePurpose(purposeValue);
+		return upload(ownerUserId, parsePurpose(purposeValue), file);
+	}
+
+	/** 관리자 배너 이미지 (POST /api/admin/uploads, #49) — 용도는 BANNER 로 고정 */
+	public String uploadBanner(UUID adminUserId, MultipartFile file) {
+		return upload(adminUserId, UploadPurpose.BANNER, file);
+	}
+
+	private String upload(UUID ownerUserId, UploadPurpose purpose, MultipartFile file) {
 		if (file == null || file.isEmpty()) {
 			throw bad("FILE_REQUIRED", "파일을 선택해 주세요");
 		}
