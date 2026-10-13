@@ -115,7 +115,8 @@ public final class AdminAccountDtos {
 
 	/**
 	 * 접속 IP 가리기 — IPv4 는 앞 두 칸 ("211.234.*.*"), IPv6 는 앞 두 묶음 ("2001:db8:*").
-	 * 처리 기록 · CSV · 관리자 계정 목록 모두 이 값만 내보냄 (DB 에는 원래 값)
+	 * IPv6 는 줄여 쓴 모양("::1")과 풀어 쓴 모양("0:0:0:0:0:0:0:1")이 같게 나오도록 먼저 풀고,
+	 * IPv4 를 담은 IPv6 ("::ffff:1.2.3.4")는 IPv4 로. 처리 기록 · CSV · 관리자 계정 목록 모두 이 값만 내보냄 (DB 에는 원래 값)
 	 */
 	public static String maskIp(String ip) {
 		if (ip == null || ip.isBlank()) {
@@ -126,12 +127,21 @@ public final class AdminAccountDtos {
 		if (slash > 0) {
 			v = v.substring(0, slash);
 		}
-		if (v.contains(":")) {
-			String[] g = v.split(":", -1);
-			return g.length < 2 ? "*" : g[0] + ":" + g[1] + ":*";
+		if (!v.matches("[0-9A-Fa-f:.%]+")) { // 숫자 주소만 (이름을 넘기면 DNS 조회가 일어나므로)
+			return "*";
 		}
-		String[] p = v.split("\\.");
-		return p.length == 4 ? p[0] + "." + p[1] + ".*.*" : "*";
+		byte[] b;
+		try {
+			b = java.net.InetAddress.getByName(v.split("%")[0]).getAddress();
+		}
+		catch (java.net.UnknownHostException e) {
+			return "*";
+		}
+		if (b.length == 4) {
+			return (b[0] & 0xff) + "." + (b[1] & 0xff) + ".*.*";
+		}
+		return Integer.toHexString(((b[0] & 0xff) << 8) | (b[1] & 0xff)) + ":"
+				+ Integer.toHexString(((b[2] & 0xff) << 8) | (b[3] & 0xff)) + ":*";
 	}
 
 }
