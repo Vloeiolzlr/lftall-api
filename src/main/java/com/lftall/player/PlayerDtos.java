@@ -70,6 +70,25 @@ public final class PlayerDtos {
 	public record Clan(String clanId, String tag, String name, String role) {
 	}
 
+	/**
+	 * GET /api/players 목록 한 줄 — 프론트 PlayerSummary. 선수 · 스태프를 둘 다 고른 사람은 kind 별로 한 줄씩.
+	 * STAFF 줄: position = 스태프 직무, tier · career = 스태프 경력, picks = 주요 업무(staffNote)
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record PlayerSummary(
+			String playerId,
+			String nickname,
+			String kind,               // PLAYER · STAFF
+			String level,
+			String gameTitle,
+			String position,
+			String tier,
+			String region,
+			String career,
+			String picks,              // 비어 있으면 빠짐
+			boolean openToOffers) {
+	}
+
 	/** PATCH /api/players/{id}/offers */
 	public record OffersBody(Boolean openToOffers) {
 	}

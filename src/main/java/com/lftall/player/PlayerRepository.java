@@ -75,6 +75,18 @@ public class PlayerRepository {
 		return jdbc.query("SELECT * FROM player_profiles WHERE id = ?", this::map, id).stream().findFirst();
 	}
 
+	/**
+	 * 선수 찾기 목록: 필수 항목을 채웠고(listed) · 신고로 안 숨겨졌고 · 영입 제안 받기가 켜졌고 · 활동 중(ACTIVE)인 회원.
+	 * 최근 수정순 최대 limit 명 (필터는 화면에서, 2026-10-13 결정)
+	 */
+	public List<PlayerData> findListed(int limit) {
+		return jdbc.query("""
+				SELECT p.* FROM player_profiles p JOIN users u ON u.id = p.user_id
+				WHERE p.listed AND p.hidden_at IS NULL AND p.open_to_offers AND u.status = 'ACTIVE'
+				ORDER BY p.updated_at DESC, p.id
+				LIMIT ?""", this::map, limit);
+	}
+
 	public Optional<PlayerData> findByUserId(UUID userId) {
 		return jdbc.query("SELECT * FROM player_profiles WHERE user_id = ?", this::map, userId).stream().findFirst();
 	}
