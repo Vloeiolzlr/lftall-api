@@ -217,6 +217,14 @@
 - 탈퇴: SUPER 만 · 탈퇴 대기 + 세션 모두 삭제 · 이미 탈퇴 대기 409 `ALREADY_WITHDRAWING` · 탈퇴 대기 회원 경고 · 정지 · 해제 409 `MEMBER_WITHDRAWING` · 없는 회원 · 관리자 계정 404 · 30일 뒤 개인정보 삭제 · 공개 화면 숨김 · 클랜장 처리는 회원 본인 탈퇴(`DELETE /api/me`) 때 함께
 - 자동 해제 (`MemberJob`, 5분마다 `lftall.jobs.member-interval`): 기간 끝난 정지 → ACTIVE + 이력 `정지 해제 · 기간 만료 · 자동` + 알림 (처리 기록 없음)
 - 알림 (`NOTICE`, `Extras.ALWAYS` 사이트 + DM + 이메일): 경고 · 정지 = 안내문 그대로, 자동 정지 · 해제 · 탈퇴 = 서버 문구 · **`Extras.ALWAYS` 알림은 정지 · 탈퇴 대기 회원에게도 DM · 이메일 발송** (전에는 활동 중인 회원만이라 6-3 정지 안내가 안 나갔음, 쌓을 때 로그인 이메일을 적어 둠) · 처리 기록 `경고` · `정지 N일` (`SANCTION` · suspend) / `영구 정지` · `탈퇴 처리` (`IRREVERSIBLE`) / `정지 해제` (`SANCTION` · approve) · 대상 `회원 · 이름` · 바로가기 `members`
+- 공고 관리: `GET /api/admin/postings?q=&level=&status=` · `POST /api/admin/postings/{id}/hide { reason, message, memo, resolveReports }` · `…/unhide { memo }` · `…/close { message, memo }` · `DELETE /api/admin/postings/{id} { memo }` → 204 — `{id}` = 공고 id · `PostingAdminRepository` · `PostingAdminService` · V16 (처리 기록 대상 인덱스) — 2026-10-13 결정 (#47)
+- 목록 (`AdminPosting`): 숨김 · 마감 포함, 거른 것 중 최근 등록순 200건 + 미처리 신고 공고는 그 밖이어도 포함 · 정렬 = 미처리 신고 많은 순 → 최근 순 · `q` = 제목 · 구단 이름 일부(100자) · `level` = PRO · AMATEUR · `status` = OPEN · CLOSED · HIDDEN · 잘못된 값 400 · `createdAt` · `hidden.at` · `history[].at` ISO UTC · `deadline` 날짜만 (`2026-10-17`, 타입 주석의 `YYYY.MM.DD` 대신)
+- `status` = 숨김이면 HIDDEN + `prevStatus` (DB status) · `game` · `region` 라벨 · `org` = 구단 이름 · `applies` = 지원 (취소 제외) · `body` = 글 블록 + 목록 항목(`· `)을 줄바꿈으로 · `contact` = `디스코드 xxx · 이메일 yyy` · `overdue` = 마감일 지났는데 아직 OPEN (자동 마감 작업 전) · `reportId` · `reportReason` = 미처리 묶음, 많은 사유 순 ` · `
+- 이력 · `hidden.by`: 새 테이블 없이 처리 기록(audit_log, `target_type = 'POSTING'`)에서 읽음 — 공고 관리 처리 + 6-3 신고 처리로 숨긴 것 (기각 빼고) · tone 숨김 hide / 해제 release / 마감 close · 자동 마감은 이력 없음
+- 숨기기: `reason` 50자 · `message` 2000자 필수 · `memo` 500자 · 이미 숨김 409 `ALREADY_HIDDEN` · `resolveReports` 면 미처리 묶음 HIDE 로 닫고 신고자 결과 알림 (경고 · 정지 없음), 기록 메모 `사유 · 신고 N건 함께 처리 · 메모`
+- 해제: 숨김만 풂 (status 그대로 = 숨기기 전 상태) · 숨김 아니면 409 `NOT_HIDDEN` · 마감: 이미 마감 409 `ALREADY_CLOSED` · 숨긴 공고도 마감 · 받은 지원 그대로 · 구단이 다시 열 수 있음
+- 삭제: SUPER 만 403 `SUPER_ONLY` · `memo`(사유) 필수 400 · 공고 + 지원 + 지원 결과 기록 삭제 (CASCADE) · 미처리 묶음 HIDE 로 닫고 신고자 알림 · 공고 이미지 파일은 남김 (정리는 나중)
+- 알림 (`NOTICE`, `Extras.ALWAYS`) → 구단만: 숨김 · 마감 = 안내문 그대로 (`/postings/{id}`) · 해제 · 삭제 = 서버 문구 (삭제는 `/me/org`) · 처리 기록 `숨김` (CONTENT · hide) · `숨김 해제` (CONTENT · approve) · `강제 마감` (CONTENT · reject) · `삭제` (IRREVERSIBLE · reject, 메모 = 사유만) · 대상 `공고 · 제목` · 바로가기 `postings`
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -246,17 +254,18 @@
 - [x] 6단계-2: 클랜 심사 (#39 · PR #40)
 - [x] 6단계-3: 신고 (#41 · PR #42)
 - [x] 6단계-4: 대전 분쟁 판정 (#43 · PR #44)
+- [x] 6단계-5: 회원 관리 (#45 · PR #46)
 
 ## 진행 중
-- [ ] 6단계-5: 회원 관리 (#45, 브랜치 `feat/45-member`)
-  - [x] 조각 1: `MemberDtos` · `MemberRepository`
-  - [x] 조각 2: `DeliveryRepository` · `DeliveryService` · `Notifier` (정지 · 탈퇴 대기 회원에게도 관리자 안내)
-  - [x] 조각 3: `SessionService` (lastSeenAt) · `MemberService` · `MemberJob`
-  - [x] 조각 4: `AdminController` · `MemberFlowTest` · PROGRESS.md
+- [ ] 6단계-6: 공고 관리 (#47, 브랜치 `feat/47-posting`)
+  - [x] 조각 1: `V16__audit_target.sql` · `FlywayMigrationTest` · `PostingAdminDtos`
+  - [x] 조각 2: `PostingAdminRepository` · `Notifier`
+  - [x] 조각 3: `PostingAdminService` · `AdminController`
+  - [x] 조각 4: `PostingAdminFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-6. 관리자: 6-6 공고 관리 · 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
+6. 관리자: 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
 ## 막힌 것 · 물어볼 것
@@ -264,5 +273,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-13
-- 한 일: 6-5 회원 관리 — 관리자 회원 목록 · 검색(`Member`), 경고(3회마다 자동 7일 정지) · 정지(새 기간으로 바꿈, 영구는 SUPER) · 해제 · 탈퇴(SUPER, 세션 끊기), 기간 끝난 정지 자동 해제, 회원 알림 · 처리 기록, lastSeenAt 기록 (테스트 68개 통과)
-- 남은 것: 회원 본인 탈퇴 `DELETE /api/me` + 30일 뒤 개인정보 삭제 작업 · 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 6-6 공고 관리 — 관리자 공고 목록(`AdminPosting`, 숨김 · 마감 포함, 미처리 신고 · 마감일 지남 · 이력), 숨기기(신고 함께 처리) · 숨김 해제 · 강제 마감 · 삭제(SUPER), 구단 알림 · 처리 기록, V16 처리 기록 대상 인덱스 (테스트 70개 통과)
+- 남은 것: 회원 본인 탈퇴 `DELETE /api/me` + 30일 뒤 개인정보 삭제 작업 · 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중

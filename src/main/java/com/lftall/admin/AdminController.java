@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,6 +25,10 @@ import com.lftall.admin.DisputeDtos.DecideBody;
 import com.lftall.admin.MemberDtos.Member;
 import com.lftall.admin.MemberDtos.SuspendBody;
 import com.lftall.admin.MemberDtos.WarnBody;
+import com.lftall.admin.PostingAdminDtos.AdminPosting;
+import com.lftall.admin.PostingAdminDtos.CloseBody;
+import com.lftall.admin.PostingAdminDtos.DeleteBody;
+import com.lftall.admin.PostingAdminDtos.HideBody;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
 import com.lftall.report.ReportDtos.DismissBody;
@@ -33,7 +38,7 @@ import com.lftall.report.ReportDtos.ResolveBody;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
-/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사 · 신고 · 대전 분쟁 판정 · 회원 관리. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
+/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사 · 신고 · 대전 분쟁 판정 · 회원 관리 · 공고 관리. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
@@ -44,15 +49,18 @@ public class AdminController {
 	private final ReportReviewService reports;
 	private final DisputeReviewService disputes;
 	private final MemberService members;
+	private final PostingAdminService postings;
 
 	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans,
-			ReportReviewService reports, DisputeReviewService disputes, MemberService members) {
+			ReportReviewService reports, DisputeReviewService disputes, MemberService members,
+			PostingAdminService postings) {
 		this.admins = admins;
 		this.verifications = verifications;
 		this.clans = clans;
 		this.reports = reports;
 		this.disputes = disputes;
 		this.members = members;
+		this.postings = postings;
 	}
 
 	@GetMapping("/me")
@@ -177,6 +185,44 @@ public class AdminController {
 	public void withdrawMember(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
 		members.withdraw(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
+	}
+
+	// ─────────── 공고 관리 (6-6) — {id} = 공고 id (AdminPosting.postingId) ───────────
+
+	@GetMapping("/postings")
+	public List<AdminPosting> postings(@AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String q, @RequestParam(required = false) String level,
+			@RequestParam(required = false) String status) {
+		admins.current(me);
+		return postings.list(q, level, status);
+	}
+
+	@PostMapping("/postings/{id}/hide")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void hidePosting(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody HideBody body, HttpServletRequest req) {
+		postings.hide(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	@PostMapping("/postings/{id}/unhide")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void unhidePosting(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
+		postings.unhide(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
+	}
+
+	@PostMapping("/postings/{id}/close")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void closePosting(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody CloseBody body, HttpServletRequest req) {
+		postings.close(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	@DeleteMapping("/postings/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void deletePosting(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody DeleteBody body, HttpServletRequest req) {
+		postings.delete(admins.current(me), uuid(id), body.memo(), req.getRemoteAddr());
 	}
 
 	private static UUID uuid(String id) {
