@@ -92,7 +92,7 @@ public class BannerService {
 		}
 		if (items.size() > s.limit()) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "BANNER_LIMIT",
-					s.label() + "는 최대 " + s.limit() + "개까지 등록할 수 있어요");
+					s.label() + " 슬롯은 최대 " + s.limit() + "개까지 등록할 수 있어요");
 		}
 		var fields = items.stream().map(BannerService::fields).toList();
 
