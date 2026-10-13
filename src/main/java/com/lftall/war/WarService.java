@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
@@ -44,7 +45,7 @@ import com.lftall.war.WarRules.Rules;
  * - 결과: 경기 시각이 지나야 (409 WAR_NOT_STARTED). 상대가 넣기 전엔 고칠 수 있음. 같으면 확정, 다르면 DISPUTE,
  *   한쪽만이면 처음 입력 + 48시간 뒤 그 결과로 확정 (WarJob)
  * - 확정: Elo K=32 (승강전 48), 배치 5경기가 끝나면 주전 평균 티어로 리그 배정, 승강전에서 아래 리그가 이기면 리그 맞바꿈
- * 일정 변경 · 취소 · 노쇼(#27)는 WarRequestService
+ * 일정 변경 · 취소 · 노쇼(#27)는 WarRequestService, 운영팀 분쟁 판정(#43)은 judge (admin.DisputeReviewService 가 부름)
  * 알림 (#33): 상대가 결과를 먼저 넣음 → 우리 팀, 확정 · 분쟁 → 양쪽 (확정 알림은 게시판 수락에서)
  */
 @Service
@@ -299,6 +300,16 @@ public class WarService {
 		finish(w, w.aReport() != null ? w.aReport() : WarRules.flip(w.bReport()));
 		notifier.warConfirmed(w.id(), null, false);
 		return true;
+	}
+
+	/**
+	 * 운영팀 분쟁 판정 (6-4) — 분쟁 중인 경기를 scoreA(a 기준)로 확정. countPlayers = 결과 불일치면 true,
+	 * 노쇼 몰수면 false. 호출하는 쪽이 경기를 이미 잠금 (같은 트랜잭션)
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void judge(UUID warId, String scoreA, boolean countPlayers) {
+		WarRow w = wars.lock(warId).orElseThrow(ApiException::notFound);
+		finish(w, scoreA, countPlayers);
 	}
 
 	private void finish(WarRow w, String scoreA) {

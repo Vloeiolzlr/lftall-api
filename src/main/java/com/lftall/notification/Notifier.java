@@ -39,6 +39,7 @@ import com.lftall.notification.NotifierRepository.WarTeam;
  * - 지원: 새 지원자 → 구단, 합격 · 마감 · 결과 변경 → 선수
  * - 관리자 (6-1): 구단 인증 승인 · 반려 → 구단 (NOTICE). (6-2): 클랜 심사 승인 · 반려 → 클랜장 (NOTICE, 스위치 무시 DM + 이메일)
  *   (6-3): 신고 처리 → 대상 주인 (NOTICE, 스위치 무시 DM + 이메일) · 처리 / 기각 → 신고자 (REPORT)
+ *   (6-4): 분쟁 판정 → 양쪽 팀 (WAR, 스위치대로)
  * DM · 이메일 (5-2): 받은 신청엔 신청자 디스코드, 가입 승인엔 클랜 초대 링크, 새 지원자 이메일은 공고 연락 이메일로
  */
 @Component
@@ -180,6 +181,29 @@ public class Notifier {
 		for (WarTeam t : List.of(w.a(), w.b())) {
 			war(t, actor, "결과 보기", z -> new Msg(with(clan(w.other(t.id()))) + " 입력한 결과가 서로 달라요",
 					"운영팀이 스크린샷을 보고 판정해요"));
+		}
+	}
+
+	/**
+	 * 운영팀 분쟁 판정 (6-4) → 양쪽 (WAR). 판정 사유는 두 팀 모두에게 보임.
+	 * voided = 무효 (경기 취소), noShow = 노쇼 분쟁 (무효면 "신고 기각", 승패면 몰수)
+	 */
+	public void warJudged(UUID warId, boolean voided, boolean noShow, String reason, UUID actor) {
+		WarCtx w = repo.war(warId).orElse(null);
+		if (w == null || (!voided && w.finalScore() == null)) {
+			return;
+		}
+		for (WarTeam t : List.of(w.a(), w.b())) {
+			String opp = with(clan(w.other(t.id())));
+			if (voided) {
+				war(t, actor, "클랜대전 보기", z -> new Msg(opp + (noShow ? " 경기의 노쇼 신고가 기각됐어요"
+						: " 클랜대전을 운영팀이 무효로 판정했어요"), reason));
+				continue;
+			}
+			String ours = t == w.a() ? w.finalScore() : flip(w.finalScore());
+			String delta = t.delta() == null ? null : "레이팅 " + (t.delta() >= 0 ? "+" : "") + t.delta();
+			war(t, actor, "결과 보기", z -> new Msg(opp + " 클랜대전을 운영팀이 판정했어요",
+					join(noShow ? "노쇼 몰수" : null, "우리 기준 " + ours + (wins(ours) ? " 승" : " 패"), delta, reason)));
 		}
 	}
 
