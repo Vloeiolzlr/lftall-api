@@ -201,6 +201,13 @@
 - 처리: 숨김 · 경고 · 정지 모두 대상 숨김(`hidden_at` + 가장 많은 사유) · 제재 받는 사람 = 공고 · 구단 → 구단 계정, 프로필 → 선수, 모집 글 → 클랜장 · `WARN` = 경고 +1 + 이력, 3 · 6 · 9 … 회째에 자동 7일 정지 (경고 수는 안 줄임, 자동 정지 이력 · 처리 기록은 관리자 없이) · `SUSPEND` = `suspendDays` 3 · 7 · 30 · PERM 필수 (400), PERM 은 SUPER 만 403 `SUPER_ONLY`, 이미 더 길게 정지 중이면 긴 쪽 · 탈퇴 대기 회원은 상태 안 바꿈 · `ownerMessage` 필수 2000자 · 이미 처리됨 409 `ALREADY_DECIDED`
 - 알림: 주인 `NOTICE` 대상 페이지 (`Extras.ALWAYS` 사이트 + DM + 이메일, 본문 = 안내문 그대로) · 신고자 전원 `REPORT` `/notifications` (사이트 + 각자 스위치, 어떤 제재인지는 안 알림) · 처리 기록 `숨김` (`CONTENT` · hide) / `숨김 + 경고` · `숨김 + 정지 N일` (`SANCTION` · suspend) / `숨김 + 영구 정지` (`IRREVERSIBLE`) / `기각` (`CONTENT` · reject) · 대상 `공고 · 제목` · 바로가기 `reports`
 - 숨김 해제 · 다시 공개 요청 · 정지 끝난 회원 상태 정리 · `/api/admin/counts` 는 뒤 단계 (6-5 · 6-6 · 6-8)
+- 대전 분쟁 판정: `GET /api/admin/clan-war-disputes?status=OPEN|DECIDED` · `POST /api/admin/clan-war-disputes/{id}/decide { outcome, score?, reason }` → 204 — `{id}` = 분쟁 id · `DisputeRepository` · `DisputeReviewService` · SUPER · OPERATOR 둘 다 · DB 변경 없음 — 2026-10-13 결정 (#43)
+- 목록 (`ClanWarDispute`): 대기 전부(오래된 순) + 완료 최근 100건 · 시각(`when` · `opened` · `a/b.at` · `decidedAt`) ISO UTC · 화면 a · b = 결과 불일치면 경기의 두 팀, 노쇼면 a 신고한 팀 · b 신고당한 팀 · `meta` = 리그 이름(`배치 중`) · `rating` = 지금 레이팅 · `score` = 그 팀 입력(`미입력`) / `노쇼 신고` · `소명` · `응답 없음` · `at` 없으면 `""` · `shots` = 그 팀 증빙 스크린샷 전부 · `memo` = 노쇼 신고 글 · 소명 글
+- `notes` 는 서버가 만듦: 둘 다 승리 · 둘 다 패배 · 스코어만 다름 / `스크린샷 A N장 · B M장` (한쪽 0장이면 `!`) / 노쇼 소명 전 · 후 / `두 팀 이전 대전 N회 · 분쟁 이력 N회` / `B 최근 30일 노쇼 신고 N건` · `decision` = `운영자 민지 · BSB 3 : 1 승 · 사유` / `운영자 민지 · 무효 · 사유` / `자동 처리 · RDX 노쇼 몰수승`
+- 판정: 대기 중이면 언제든 (노쇼 소명 24시간 안이라도, 판정되면 자동 몰수는 건너뜀) · 이미 판정됨(자동 몰수 포함) 409 `ALREADY_DECIDED` · `reason` 2~500자 · 결과 불일치 A · B = 보통 확정(레이팅 · 승패 · 배치 · 승강전 · 선수 경기 수, 기록에 `judged`) · `score` 는 이긴 팀 기준 (`"3:1"` 도 받음), 비면 이긴 팀이 넣은 값, 그것도 없으면 400 `SCORE_REQUIRED` · 노쇼 A · B = 이긴 쪽 몰수승(score 무시, 선수 경기 수 안 셈) · VOID = 경기 `CANCELED` (기록 · 레이팅 없음, 노쇼면 신고 기각)
+- DB 의 `outcome` · `score` 는 경기 기준 (A = 경기의 a 팀, score 는 a 기준 — 자동 몰수와 같음) · 노쇼 자동 몰수 작업과 겹치지 않게 경기 → 분쟁 순서로 잠금
+- 알림: 양쪽 팀 `WAR` (스위치대로) — `운영팀이 판정했어요 · 우리 기준 · 레이팅 · 사유` / `무효로 판정했어요` · `노쇼 신고가 기각됐어요` + 사유 · 처리 기록 `분쟁 판정 · BSB 3 : 1 승` (approve) / `분쟁 무효` · `노쇼 기각` (reject) · `REVIEW` · `클랜대전 · [A] vs [B]` · 바로가기 없음 (DB 목록에 분쟁이 없음)
+- 판정 되돌리기 · 무효 뒤 재경기 자동 잡기 · `/api/admin/counts` 는 하지 않음 (counts 는 6-8)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -228,18 +235,17 @@
 - [x] 5단계-2: 디스코드 DM · 이메일 (#35 · PR #36)
 - [x] 6단계-1: 관리자 기본 · 구단 인증 심사 (#37 · PR #38)
 - [x] 6단계-2: 클랜 심사 (#39 · PR #40)
+- [x] 6단계-3: 신고 (#41 · PR #42)
 
 ## 진행 중
-- [ ] 6단계-3: 신고 (#41, 브랜치 `feat/41-report`)
-  - [x] 조각 1: V15 · `FlywayMigrationTest` · `ReportDtos`
-  - [x] 조각 2: `ReportRules` · `ReportRepository`
-  - [x] 조각 3: `ReportService` · `ReportController`
-  - [x] 조각 4: `Notifier` · `ReportReviewService` · `AdminController`
-  - [x] 조각 5: `ReportFlowTest` · PROGRESS.md
+- [ ] 6단계-4: 대전 분쟁 판정 (#43, 브랜치 `feat/43-dispute`)
+  - [x] 조각 1: `DisputeDtos` · `DisputeRepository`
+  - [x] 조각 2: `WarService` · `Notifier` · `DisputeReviewService`
+  - [x] 조각 3: `AdminController` · `DisputeFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-6. 관리자: 6-4 분쟁 판정 · 6-5 회원 관리 · 6-6 공고 관리 · 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
+6. 관리자: 6-5 회원 관리 · 6-6 공고 관리 · 6-7 배너 · 공지 · 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
 ## 막힌 것 · 물어볼 것
@@ -247,5 +253,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-13
-- 한 일: 6-3 신고 — 사용자 신고(같은 대상은 미처리 묶음 하나로, 처리 뒤엔 다시 신고 가능 · 긴급 · 자동 감지), 관리자 신고 목록(`ReportCase`), 숨김 · 경고(3회마다 자동 7일 정지) · 정지(영구는 SUPER 만) · 기각, 주인 · 신고자 알림 · 처리 기록 (테스트 64개 통과)
-- 남은 것: 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 6-4 대전 분쟁 판정 — 관리자 분쟁 목록(`ClanWarDispute`, 자동 메모), A · B 판정(결과 불일치는 보통 확정 · 노쇼는 몰수승) · VOID(경기 취소 · 노쇼 기각), 양쪽 팀 알림 · 처리 기록 (테스트 66개 통과)
+- 남은 것: 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중

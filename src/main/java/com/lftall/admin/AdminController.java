@@ -19,6 +19,8 @@ import com.lftall.admin.AdminDtos.ClanApplication;
 import com.lftall.admin.AdminDtos.MemoBody;
 import com.lftall.admin.AdminDtos.RejectBody;
 import com.lftall.admin.AdminDtos.VerifyRequest;
+import com.lftall.admin.DisputeDtos.ClanWarDispute;
+import com.lftall.admin.DisputeDtos.DecideBody;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
 import com.lftall.report.ReportDtos.DismissBody;
@@ -28,7 +30,7 @@ import com.lftall.report.ReportDtos.ResolveBody;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
-/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사 · 신고. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
+/** API.md "관리자" — 내 정보 · 구단 인증 심사 · 클랜 심사 · 신고 · 대전 분쟁 판정. 관리자가 아니면 전부 404 (SecurityConfig + AdminService) */
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
@@ -37,13 +39,15 @@ public class AdminController {
 	private final VerifyService verifications;
 	private final ClanReviewService clans;
 	private final ReportReviewService reports;
+	private final DisputeReviewService disputes;
 
 	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans,
-			ReportReviewService reports) {
+			ReportReviewService reports, DisputeReviewService disputes) {
 		this.admins = admins;
 		this.verifications = verifications;
 		this.clans = clans;
 		this.reports = reports;
+		this.disputes = disputes;
 	}
 
 	@GetMapping("/me")
@@ -115,6 +119,22 @@ public class AdminController {
 	public void dismissReport(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody(required = false) DismissBody body, HttpServletRequest req) {
 		reports.dismiss(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
+	}
+
+	// ─────────── 대전 분쟁 판정 (6-4) — {id} = 분쟁 id (ClanWarDispute.id) ───────────
+
+	@GetMapping("/clan-war-disputes")
+	public List<ClanWarDispute> disputes(@AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String status) {
+		admins.current(me);
+		return disputes.list(status);
+	}
+
+	@PostMapping("/clan-war-disputes/{id}/decide")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void decideDispute(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody DecideBody body, HttpServletRequest req) {
+		disputes.decide(admins.current(me), uuid(id), body, req.getRemoteAddr());
 	}
 
 	private static UUID uuid(String id) {
