@@ -21,6 +21,7 @@ import com.lftall.clan.ClanDtos.ClanProfile;
 import com.lftall.clan.ClanDtos.ClanSettings;
 import com.lftall.clan.ClanDtos.Created;
 import com.lftall.clan.ClanDtos.DiscordServerCheck;
+import com.lftall.clan.ClanDtos.DivisionForm;
 import com.lftall.clan.ClanDtos.JoinForm;
 import com.lftall.clan.ClanDtos.ListClan;
 import com.lftall.clan.ClanDtos.ManageView;
@@ -41,6 +42,7 @@ import com.lftall.clan.ClanDtos.TransferForm;
  * DELETE /api/clans/{id}/members/{playerId} → 204 (클랜장 · 운영진)
  * POST   /api/clans/{id}/transfer           → 204 { playerId } (클랜장만, 나는 운영진)
  * DELETE /api/clans/{id}                    → 204 (클랜장만, 되돌릴 수 없음)
+ * POST   /api/clans/{id}/divisions          → 204 { game, server } (클랜장만, 관리자 심사 뒤 운영)
  */
 @RestController
 @RequestMapping("/api/clans")
@@ -49,11 +51,14 @@ public class ClanController {
 	private final ClanService clans;
 	private final ClanJoinService joins;
 	private final ClanManageService manage;
+	private final ClanDivisionService divisions;
 
-	public ClanController(ClanService clans, ClanJoinService joins, ClanManageService manage) {
+	public ClanController(ClanService clans, ClanJoinService joins, ClanManageService manage,
+			ClanDivisionService divisions) {
 		this.clans = clans;
 		this.joins = joins;
 		this.manage = manage;
+		this.divisions = divisions;
 	}
 
 	// GET 은 SecurityConfig 에서 열려 있음 → 비로그인이면 me 는 null (verify 는 서비스에서 401)
@@ -147,6 +152,15 @@ public class ClanController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void disband(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
 		manage.disband(id, me);
+	}
+
+	// ─────────── 게임 팀 추가 신청 (#55) ───────────
+
+	@PostMapping("/{id}/divisions")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void addDivision(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
+			@RequestBody DivisionForm form) {
+		divisions.add(id, me, form);
 	}
 
 }
