@@ -180,7 +180,7 @@
 - 관리자 기본: `POST /api/auth/admin/login` · `POST /api/auth/admin/verify` (API.md 에 없던 주소) · `GET /api/admin/me` — `com.lftall.admin` (`Totp` · `AdminDtos` · `AdminRepository` · `AuditLog` · `AdminAuthService` · `AdminAuthController` · `AdminBootstrap` · `AdminService` · `AdminController`), V14 `admin_login_challenges` · `admin_accounts.totp_last_step` — 2026-10-12 결정 (#37)
 - 로그인: 비밀번호 → `{ challenge, setup, otpauthUrl? }` (5분 · 1회용) → 인증 앱 6자리 코드 → 쿠키 + `AuthTokens` (일반 로그인과 같은 모양) · 일반 `/api/auth/login` · 구글 · 디스코드 로그인은 관리자 계정을 막음 (일반 로그인은 `INVALID_CREDENTIALS` 401 로 관리자 계정이 있는지 숨김) · 프론트 `/admin/login` 화면은 7단계
 - 2단계 인증: TOTP (RFC 6238, 6자리 · 30초 · SHA1) 직접 구현 · 앞뒤 30초까지 인정 · 한 번 쓴 코드는 다시 못 씀 (`totp_last_step`) · 5번 틀리면 challenge 폐기 (`TOO_MANY_ATTEMPTS`, 그다음 `CHALLENGE_EXPIRED`) · 처음 로그인이면 새 비밀 키를 challenge 에 들고 있다가 코드가 맞을 때 등록 · 비밀 키는 AES-256-GCM 암호화(`v1:…`), 키 = env `ADMIN_TOTP_KEY` (바꾸면 인증 앱 다시 등록)
-- 첫 SUPER: `.env` 의 `ADMIN_BOOTSTRAP_EMAIL` · `ADMIN_BOOTSTRAP_PASSWORD`(8자 이상) · `ADMIN_BOOTSTRAP_NAME` → 관리자가 한 명도 없을 때 서버가 켜지면서 만듦 (회원 줄 role ADMIN + 관리자 줄 SUPER · ACTIVE) · 이메일 형식이 아니거나 이미 가입된 이메일이면 안 만들고 경고 로그 · `.env` 는 한글을 못 읽으므로 이름은 영어로 (한글 이름은 6-8 에서 바꾸게) · 다음 관리자부터는 초대 (6-8)
+- 첫 SUPER: `.env` 의 `ADMIN_BOOTSTRAP_EMAIL` · `ADMIN_BOOTSTRAP_PASSWORD`(8자 이상) · `ADMIN_BOOTSTRAP_NAME` → 관리자가 한 명도 없을 때 서버가 켜지면서 만듦 (회원 줄 role ADMIN + 관리자 줄 SUPER · ACTIVE) · 이메일 형식이 아니거나 이미 가입된 이메일이면 안 만들고 경고 로그 · `.env` 는 한글을 못 읽으므로 이름은 영어로 (한글 이름은 `PATCH /api/admin/me` 로 바꿈 (6-8)) · 다음 관리자부터는 초대 (6-8)
 - 관리자 세션: 12시간 고정 (연장 · refresh 해도 끝나는 시각 그대로), 쿠키도 12시간 · 비활성화(DISABLED)되면 다음 요청부터 끊김 · `/api/admin/**` 는 role ADMIN + ACTIVE 관리자 줄이 아니면 404
 - 처리 기록: `AuditLog.write(관리자, Entry, ip)` — INSERT 만, 처리와 같은 트랜잭션 · `actor_name` = 그때 이름 (`운영자 민지` / `최고관리자 준호`) · SUPER 만 되는 처리는 `AdminService.requireSuper` (아니면 404)
 - 구단 인증 심사: `GET /api/admin/verifications?status=` · `POST /api/admin/verifications/{id}/approve { memo }` · `POST …/reject { reasons, message, allowResubmit }` — `VerifyRepository` · `VerifyService` · SUPER · OPERATOR 둘 다
@@ -235,6 +235,18 @@
 - 권한 · 처리 기록: SUPER · OPERATOR 둘 다 · `SITE` · tone banner · `배너 등록` · `배너 수정` · `배너 삭제` (대상 `홈 히어로 · 이름`, 메모 `2026.10.10 → 2026.10.31 · 노출 끔`) · 순서만 바뀌면 `배너 순서 변경` 한 줄 · `공지 임시저장` · `공지 게시` · `공지 수정` · `공지 예약` · `공지 내리기` · `공지 삭제` (대상 `공지 · 제목`, 메모 `알림 N명 · 이메일 · 디스코드 DM`) · 바로가기 `banners` · `notices`
 - 요청의 true/false 칸(`on` · `newTab` · `pinned` · `mail` · `dm` · `sendNow`)은 `Boolean` 으로 받고 빠지면 false — Jackson 3 는 `boolean` 칸이 빠지면 400 이라, 프론트 임시저장(`sendNow` 없음)이 막혔음 (수동 확인에서 발견)
 - 배너 이미지: 용도 BANNER (PNG · JPG · WEBP, 10MB, 공개 버킷 `banner/…`) — 프론트 `uploadBannerImage` 그대로 (`purpose` 없음)
+- 관리자 계정 · 처리 기록 · 대시보드: `GET /api/admin/admins` · `POST /api/admin/admins/invite` (201 `{ adminId }`) · `POST /api/admin/admins/{id}/invite/resend` · `DELETE /api/admin/admins/{id}/invite` · `PATCH /api/admin/admins/{id} { level }` · `POST /api/admin/admins/{id}/enable` · `…/disable` · `…/reset-2fa` · `GET /api/admin/audit?range=&kind=&actor=&q=` · `GET /api/admin/audit/export` (CSV) · `GET /api/admin/dashboard` · `GET /api/admin/counts` · `PATCH /api/admin/me { name }` / 로그인 전 `GET /api/auth/admin/invite?token=` · `POST /api/auth/admin/invite/accept { token, password }` — `AdminAccountDtos` · `AdminAccountRepository` · `AdminAccountService` · `AuditRepository` · `AuditService` · `DashboardRepository` · `DashboardService` · `AdminAccountController` · `AdminInviteController`, DB 변경 없음 — 2026-10-13 결정 (#51)
+- 권한: 관리자 계정 · 처리 기록은 SUPER 만 (OPERATOR · 비관리자 404) · 대시보드 · 건수 · 이름 수정은 모든 관리자 · 처리 기록 category `ADMIN` · 바로가기 `admins`
+- 초대 (API.md 에 없던 수락 주소 추가, 프론트에 화면 없음): 메일 링크 `{WEB_URL}/admin/invite?token=…` (72시간, 토큰은 SHA-256 만 저장) · 이미 관리자 이메일 409 `ADMIN_EMAIL_TAKEN` · 일반 회원 이메일 409 `EMAIL_IN_USE` (관리자는 따로 이메일) · 메일 실패 502 `MAIL_FAILED` (초대도 취소) · 재발송 = 새 링크 + 72시간 (이전 링크 무효, 지난 초대도 됨) · 취소 = 줄 삭제 (같은 이메일 다시 초대 가능) · 초대 중이 아니면 409 `NOT_INVITED`
+- 수락: 비밀번호(8~72자)만 → 회원 줄(role ADMIN · 표시 이름 = 초대 이름) + 관리자 ACTIVE · 없는 · 쓴 링크 404 `INVITE_NOT_FOUND` · 지난 링크 410 `INVITE_EXPIRED` · 2단계 인증은 따로 안 만들고 첫 관리자 로그인의 등록(`setup=true`)을 그대로
+- 등급 · 활성/비활성 · 2단계: 본인 대상 409 `SELF_CHANGE` · 활성 SUPER 가 1명뿐인데 강등 · 비활성화 409 `LAST_SUPER` (활성 SUPER 줄을 잠그고 셈 — 동시에 서로 강등해도 한 명 남음) · 같은 등급이면 아무것도 안 함 · 비활성화 = ACTIVE 만 (409 `NOT_ACTIVE`), 세션 · 로그인 challenge 즉시 폐기, 사유 `""` · 다시 켜기 = DISABLED 만 (409 `NOT_DISABLED`), 2단계 인증도 초기화 · 2단계 초기화 = ACTIVE 만, 비밀 키 지우고 세션 폐기 → 다음 로그인 때 QR · 대상에게 알림 없음
+- `AdminAccount`: 시간 ISO UTC · `invite` (초대 중만) · `disabled` (비활성만) 의 `by` = `최고관리자 준호` · `lastLocation` = 마지막 로그인 IP 를 가린 값 (`211.234.*.*`, 위치 조회 없음, 관리자 로그인 때 `last_location` 에 저장 시작) · 정렬 SUPER → OPERATOR → 만든 순
+- 처리 기록 이름: `관리자 초대` · `관리자 초대 재발송` · `관리자 초대 취소` · `관리자 초대 수락` · `관리자 등급 변경` (메모 `운영자 → 최고관리자`) · `관리자 비활성화` · `관리자 활성화` · `관리자 2단계 인증 초기화` · `관리자 이름 변경` (메모 `옛 이름 → 새 이름`) · `처리 기록 내보내기` (메모 = 거르기 조건 · 건수, 바로가기 없음) · 대상 `관리자 · 이름`
+- 처리 기록 조회: 거르기 모두 선택 · 최신순 최대 1000건 · `range` TODAY · 7 · 30 · ALL (한국 날짜 0시 기준, 화면 `daysAgo` 와 같게) · `kind` = DB category · `actor` = 표시 이름 (`ALL` = 전체) · `q` = 처리 · 대상 · 메모 일부 (100자) · 잘못된 값 400 · `at` ISO UTC · `ip` 가린 값 (IPv6 는 풀어 쓴 앞 두 묶음 `2001:db8:*` — 로컬 `::1` 은 `0:0:*`, `::ffff:1.2.3.4` 는 IPv4 로)
+- CSV: 같은 거르기 · 최대 10000건 · BOM · 줄바꿈 CRLF · 열 `시각(KST),관리자,처리,대상,메모,접속 IP` · 시각 한국 시간 `YYYY-MM-DD HH:mm:ss` · 모든 칸 따옴표 · `= + - @` 로 시작하면 앞에 `'` (엑셀 수식 막기) · 파일 이름 `lftall-audit-YYYY-MM-DD.csv` · 내보낸 사실을 같은 트랜잭션에 기록
+- 대시보드: 타입 모양 그대로, `reportQueue[].firstAt` (ISO) 추가 · 하루 경계 한국 시간 · `today` = `2026-10-05` · todos: verify (대기 수, flag `3일 경과 N`, note `가장 오래된 신청 · 2026-10-02`) · reports (열린 신고 묶음, flag `긴급 N`, note 긴급 묶음 사유 상위 2개 — 긴급 없으면 전체) · members (오늘 끝나는 기간 정지, note `오늘 안에 자동으로 풀립니다` — 정지는 끝나는 시각에 풀려서 "자정" 대신) · flag 0 이면 뺌 · series 30일 (signup = 관리자 뺀 가입, posting = 새 공고, apply = 지원) · activePostings = 지금 모집 중 (OPEN · 숨김 아님), deltaPct = 7일 전 같은 값 대비 % (7일 전 0 이면 0, 지워진 공고는 못 셈) · verifyQueue 오래된 순 3 (`meta` = `오버워치 2 · 아마추어 · 서류 2개`) · reportQueue 긴급 → 오래된 순 3 (`reason` = 묶음에서 많은 사유, `meta` = `신고 3`) · audit 최근 5 (`time` ISO), OPERATOR 는 본인 처리만 · `?range` 안 받음
+- 사이드바 건수 `GET /api/admin/counts` → `{ verify, clans, disputes, reports }` (구단 인증 대기 · 클랜 심사 대기 · 열린 분쟁 · 열린 신고 묶음)
+- 이름 수정 (6-1 약속): `PATCH /api/admin/me { name }` 본인 · 1~20자 → 관리자 이름 + 회원 표시 이름 · 예전 처리 기록 이름은 그때 이름 그대로
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -266,20 +278,19 @@
 - [x] 6단계-4: 대전 분쟁 판정 (#43 · PR #44)
 - [x] 6단계-5: 회원 관리 (#45 · PR #46)
 - [x] 6단계-6: 공고 관리 (#47 · PR #48)
+- [x] 6단계-7: 배너 · 서비스 공지 (#49 · PR #50)
 
 ## 진행 중
-- [ ] 6단계-7: 배너 · 서비스 공지 (#49, 브랜치 `feat/49-banner-notice`)
-  - [x] 조각 1: `V17__notice_send.sql` · `FlywayMigrationTest` · `SiteDtos`
-  - [x] 조각 2: `BannerRepository` · `BannerService`
-  - [x] 조각 3: `DeliveryService` · `Notifier`
-  - [x] 조각 4: `NoticeRepository` · `NoticeService`
-  - [x] 조각 5: `NoticeJob` · `application.yaml` · `TestcontainersConfiguration`
-  - [x] 조각 6: `AdminController` · `SiteController` · `UploadService` (+ `SiteDtos` 빠진 true/false 칸 고침)
-  - [x] 조각 7: `SiteFlowTest` · PROGRESS.md
+- [ ] 6단계-8: 관리자 계정 · 처리 기록 · 대시보드 (#51, 브랜치 `feat/51-admin-accounts`)
+  - [x] 조각 1: `AdminAccountDtos` · `AdminAccountRepository`
+  - [x] 조각 2: `AdminRepository` · `AdminAuthService` · `AdminAccountService`
+  - [x] 조각 3: `AuditRepository` · `AuditService`
+  - [x] 조각 4: `DashboardRepository` · `DashboardService`
+  - [x] 조각 5: `AdminAccountController` · `AdminInviteController` · `SecurityConfig`
+  - [x] 조각 6: `AdminAccountFlowTest` · PROGRESS.md
   - [ ] PR
 
 ## 다음
-6. 관리자: 6-8 관리자 계정 · 처리 기록 조회 · 대시보드 (`/api/admin/counts`)
 7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`)
 
 ## 막힌 것 · 물어볼 것
@@ -287,5 +298,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-13
-- 한 일: 6-7 배너 · 서비스 공지 — 관리자 배너 슬롯 저장(순서 · 개수 제한 · 노출 기간) · 배너 이미지 업로드 · 공개 배너, 공지 임시저장 · 게시 · 예약 · 내리기 · 삭제 · 띠 공지 하나, 게시 알림(대상 · 채널 · 이벤트 수신 동의 · 잠금) · 발송 인원, 예약 작업, 처리 기록, V17 (테스트 73개 통과)
-- 남은 것: 회원 본인 탈퇴 `DELETE /api/me` + 30일 뒤 개인정보 삭제 작업 · 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중
+- 한 일: 6-8 관리자 계정 · 처리 기록 · 대시보드 — 관리자 초대(72시간 메일 링크) · 재발송 · 취소 · 수락, 등급 변경 · 활성/비활성 · 2단계 초기화 (본인 · 마지막 SUPER 막기, 세션 폐기), 처리 기록 거르기 · CSV 내보내기, 대시보드 · 사이드바 건수, 관리자 이름 수정 (테스트 75개 통과)
+- 남은 것: 회원 본인 탈퇴 `DELETE /api/me` + 30일 뒤 개인정보 삭제 작업 · 게임 팀 추가 신청 API · 진짜 DM 수신 · Mailpit 이메일 확인 (통합 검증 때) · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중

@@ -71,14 +71,15 @@ public class AdminRepository {
 
 	/**
 	 * 코드가 맞음 → 이 칸 번호를 기록 (더 작은 칸만 덮어써서, 같은 코드를 동시에 두 번 내도 한 번만 통과).
-	 * newSecret 이 있으면 2단계 인증 등록도 같이. 통과하면 true
+	 * newSecret 이 있으면 2단계 인증 등록도 같이. ip = 접속 위치 (관리자 계정 목록에는 가려서 보여 줌, 6-8). 통과하면 true
 	 */
-	public boolean markLogin(UUID adminId, long step, String newSecret) {
+	public boolean markLogin(UUID adminId, long step, String newSecret, String ip) {
 		return jdbc.update("""
 				UPDATE admin_accounts
-				   SET totp_last_step = ?, totp_secret = coalesce(?, totp_secret), last_login_at = now()
+				   SET totp_last_step = ?, totp_secret = coalesce(?, totp_secret), last_login_at = now(),
+				       last_location = ?
 				 WHERE id = ? AND status = 'ACTIVE' AND (totp_last_step IS NULL OR totp_last_step < ?)
-				""", step, newSecret, adminId, step) == 1;
+				""", step, newSecret, ip, adminId, step) == 1;
 	}
 
 	// ─────────── challenge ───────────

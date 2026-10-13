@@ -86,7 +86,7 @@ public class AdminAuthService {
 		}
 		String secret = totp.decrypt(c.setupSecret() != null ? c.setupSecret() : admin.totpSecret());
 		OptionalLong step = Totp.verify(secret, code.trim(), Instant.now(), admin.totpLastStep());
-		if (step.isEmpty() || !admins.markLogin(admin.id(), step.getAsLong(), c.setupSecret())) {
+		if (step.isEmpty() || !admins.markLogin(admin.id(), step.getAsLong(), c.setupSecret(), ip)) {
 			if (c.attempts() + 1 >= MAX_ATTEMPTS) {
 				admins.deleteChallenge(c.id());
 				throw new ApiException(HttpStatus.UNAUTHORIZED, "TOO_MANY_ATTEMPTS", "코드를 여러 번 틀렸습니다. 다시 로그인해 주세요");
