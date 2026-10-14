@@ -20,10 +20,13 @@ import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgDtos.FormLink;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgLink;
+import com.lftall.org.OrgDtos.OrgListItem;
 import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.org.OrgDtos.OrgSection;
 import com.lftall.org.OrgDtos.OrgSummary;
+import com.lftall.org.OrgDtos.Page;
 import com.lftall.org.OrgRepository.LastVerification;
+import com.lftall.org.OrgRepository.ListFilter;
 import com.lftall.org.OrgRepository.OrgData;
 import com.lftall.upload.FileStorage;
 
@@ -35,7 +38,8 @@ import tools.jackson.databind.json.JsonMapper;
  * - 수정은 본인 구단만 (403 NOT_ORG_OWNER) · 로고는 내가 ORG_LOGO 로 올린 파일만 (400 INVALID_UPLOAD)
  * - 게임: gameTitles 가 오면 덮어씀, game 하나만 오면 대표(맨 앞)로 옮기고 나머지는 유지
  * - 인증 신청: verify BUSINESS · LEAGUE + 내가 VERIFY_DOC 로 올린 서류. 대기 중이면 409, 반려 + 재제출 불가면 409,
- *   인증된 구단도 다시 낼 수 있음(배지 유지). 막히면 구단 정보 저장도 같이 취소 (한 트랜잭션)
+ *   이미 인증된 구단도 409 (7-12 — 바꿀 게 있으면 문의). 막히면 구단 정보 저장도 같이 취소 (한 트랜잭션)
+ * - 목록(7-12): 인증 안 된 구단도 보임(verified 로 구분) · 숨긴 구단 · 등록 전 구단은 뺌 · 모집 중 공고 많은 순
  * - 공개 프로필: 숨긴 구단은 본인 말고 404 · 비로그인이면 discord · email 뺌 · 인증 서류는 안 넣음
  * - 승인 · 반려(관리자)는 6단계
  */
@@ -43,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class OrgService {
 
 	private static final int MAX_LINKS = 10;
+	private static final int MAX_PAGE_SIZE = 50;
 	private static final List<String> LEAGUES = List.of("TIER1", "TIER2", "AMATEUR");
 	private static final Map<String, String> DOC_TYPES = Map.of("BUSINESS", "사업자등록증", "LEAGUE", "리그 참가 확인 자료");
 	private static final Map<String, String> REF_KEYS = Map.of("BUSINESS", "사업자등록번호", "LEAGUE", "리그 · 시즌");
@@ -60,12 +65,49 @@ public class OrgService {
 		this.verifyDocPrefix = apiUrl.replaceAll("/+$", "") + "/api/admin/uploads/";
 	}
 
+	/** GET /api/orgs?game=&level=&q=&page=&size= — 누구나 */
+	@Transactional(readOnly = true)
+	public Page<OrgListItem> list(String game, String level, String q, int page, int size) {
+		if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
+			throw invalid("page 는 0 이상, size 는 1~" + MAX_PAGE_SIZE + " 입니다");
+		}
+		String g = strip(game);
+		String l = strip(level);
+		if (l != null && !"all".equals(l) && !List.of("PRO", "AMATEUR").contains(l)) {
+			throw invalid("level 은 PRO · AMATEUR 입니다");
+		}
+		String query = strip(q);
+		if (query != null && query.length() > 100) {
+			throw invalid("검색어는 100자까지입니다");
+		}
+		var filter = new ListFilter(g == null || "all".equals(g) ? null : game(g), "all".equals(l) ? null : l, query);
+		var content = orgs.search(filter, page, size).stream().map(r -> {
+			OrgData o = r.org();
+			return new OrgListItem(o.id.toString(), o.name, Region.valueOf(o.region).label(), gameLabels(o), o.verified,
+					o.logoUrl, o.level, r.openPostings());
+		}).toList();
+		return new Page<>(content, page, size, orgs.count(filter));
+	}
+
 	/** GET /api/orgs/me */
 	@Transactional(readOnly = true)
 	public OrgSummary me(AuthSession viewer) {
 		OrgData o = myOrg(viewer);
 		return new OrgSummary(o.id.toString(), o.name, o.region == null ? "" : Region.valueOf(o.region).label(),
-				o.games.stream().map(g -> Game.valueOf(g).label()).toList(), o.verified, o.logoUrl);
+				gameLabels(o), o.verified, o.logoUrl, verification(o));
+	}
+
+	/** 인증 배지가 있으면 VERIFIED, 없으면 마지막 신청 상태 (PENDING · REJECTED), 낸 적 없으면 NONE */
+	private String verification(OrgData o) {
+		if (o.verified) {
+			return "VERIFIED";
+		}
+		return orgs.lastVerification(o.id).map(v -> "APPROVED".equals(v.status()) ? "VERIFIED" : v.status())
+				.orElse("NONE");
+	}
+
+	private static List<String> gameLabels(OrgData o) {
+		return o.games.stream().map(g -> Game.valueOf(g).label()).toList();
 	}
 
 	/** GET /api/orgs/{id} ({id} 자리에 me 도 됨) */
@@ -145,8 +187,10 @@ public class OrgService {
 		if (!DOC_TYPES.containsKey(route)) {
 			throw invalid("인증 방법(verify)은 BUSINESS · LEAGUE · LATER 중 하나입니다");
 		}
-		UUID uploadId = verifyDoc(f.verifyFileUrl(), viewer.userId());
-
+		// 상태로 막히는 건 서류 확인보다 먼저 (화면은 인증 칸을 막아 두지만, 예전 화면이 보내도 409 로)
+		if (o.verified) {
+			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_VERIFIED", "이미 인증된 구단입니다. 바꿀 내용이 있으면 운영팀에 문의해 주세요");
+		}
 		LastVerification last = orgs.lastVerification(o.id).orElse(null);
 		if (last != null && "PENDING".equals(last.status())) {
 			throw pending();
@@ -155,6 +199,7 @@ public class OrgService {
 		if (rejected && !Boolean.TRUE.equals(last.allowResubmit())) {
 			throw new ApiException(HttpStatus.CONFLICT, "RESUBMIT_NOT_ALLOWED", "다시 제출할 수 없는 신청입니다. 운영팀에 문의해 주세요");
 		}
+		UUID uploadId = verifyDoc(f.verifyFileUrl(), viewer.userId());
 
 		String ref = max(f.verifyRef(), 60, "verifyRef");
 		var facts = ref == null ? List.of() : List.of(Map.of("k", REF_KEYS.get(route), "v", ref));
