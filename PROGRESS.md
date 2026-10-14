@@ -82,7 +82,7 @@
 - 구단 종목: `gameTitles`(여러 개)가 오면 덮어씀 · `game`(하나, 지금 폼)만 오면 맨 앞(대표)으로 옮기고 나머지 유지
 - 구단 로고는 내가 `ORG_LOGO` 로 올린 공개 파일만 (400 `INVALID_UPLOAD`) · `logoUrl` 을 안 보내면 그대로, `""` 이면 지움
 - 구단 공개 프로필: 숨긴 구단은 본인 말고 404 · 비로그인이면 `discord` · `email` 뺌 · 인증 서류는 넣지 않음 · `region` · `league` 는 타입 주석대로 코드(`KR` · `TIER1`)
-- 구단 인증 신청: 저장할 때 `verify` 가 BUSINESS · LEAGUE 면 `org_verifications` 1건 + 서류(`org_verification_docs`) · `verifyRef` 는 facts 로 · 신청 이메일 = 계정 이메일 · 서류 없음 400 `VERIFY_DOC_REQUIRED` · 남의 서류 400 `INVALID_UPLOAD` · 대기 중 409 `VERIFICATION_PENDING` · 반려 + 재제출 불가 409 `RESUBMIT_NOT_ALLOWED` · 인증된 구단도 다시 낼 수 있음 · 막히면 구단 정보 저장도 같이 취소
+- 구단 인증 신청: 저장할 때 `verify` 가 BUSINESS · LEAGUE 면 `org_verifications` 1건 + 서류(`org_verification_docs`) · `verifyRef` 는 facts 로 · 신청 이메일 = 계정 이메일 · 서류 없음 400 `VERIFY_DOC_REQUIRED` · 남의 서류 400 `INVALID_UPLOAD` · 대기 중 409 `VERIFICATION_PENDING` · 반려 + 재제출 불가 409 `RESUBMIT_NOT_ALLOWED` · 이미 인증된 구단 409 `ALREADY_VERIFIED` (7-12 에서 바꿈, 다시 내려면 문의 · 상태 확인이 서류 확인보다 먼저) · 막히면 구단 정보 저장도 같이 취소
 - 인증 안 된 구단도 공고 등록 가능 (2-4 결정 유지) · 승인 · 반려 · `/api/admin/verifications` 는 6단계
 - 클랜: `GET /api/clans/discord/verify?serverId=` (선수만, `DiscordServerCheck`) · `POST /api/clans` (선수만, `{ clanId }`, 심사 대기 PENDING + `clan_reviews` NEW 1건) · `GET /api/clans` (인증 클랜만, 필터 game · server · league · recruiting · q · sort=rating|active|members 서버에서도 처리) · `GET /api/clans/{id}` (`ClanProfile`) — 2026-10-12 결정
 - 디스코드 봇: 지금은 `clan.FakeDiscordServerChecker` (서버 id 숫자 17~20자리면 통과 · 끝 000 = 멤버 3명 · 끝 999 = 관리자 아님) · 진짜 봇(JDA) · 봇 초대 콜백은 알림 단계에서 `DiscordServerChecker` 로 바꿔 끼움 · 등록 때도 다시 확인 (조건: 멤버 5명 이상 · 초대한 사람 관리자 · 최근 7일 활동)
@@ -265,6 +265,10 @@
 - `POST /api/auth/password/forgot { email }` → 항상 204 (없는 이메일도 같게) · 관리자 · 탈퇴 대기 · 삭제 회원은 메일 안 보냄 · 같은 회원 1분에 한 번 · 새로 요청하면 안 쓴 예전 링크 지움 · 메일 실패도 204 (로그만) · 링크 `WEB_URL/reset?token=` · 토큰은 SHA-256 해시만 저장
 - `POST /api/auth/password/reset { token, password }` → 204 + 쿠키 지움 · 30분 · 1회용, 틀림 · 만료 · 이미 씀 400 `RESET_LINK_INVALID` · 바꾸면 그 회원 세션 모두 삭제 (자동 로그인 안 함 → 화면이 로그인으로) · 비밀번호 없는 구글 · 디스코드 계정도 이걸로 비밀번호를 만듦 (이후 설정 `loginMethod` 는 `이메일`) · 정지 회원도 바꿀 수는 있음 (로그인은 계속 막힘)
 - 소셜 첫 가입: `terms_agreed_at` = 가입 시각 (프론트 소셜 버튼 아래 "계속하면 약관 · 개인정보처리방침에 동의 · 만 14세 이상" 문구)
+- 구단 목록 · 인증 상태 (7-12, #72, 2026-10-14): `GET /api/orgs?game=&level=&q=&page=0&size=20` (누구나, size 최대 50) → `Page<OrgListItem>` `{ orgId, name, region(표시값), gameTitles(표시값), verified, logoUrl?, level, openPostings }`
+- 목록: 인증 안 된 구단도 나옴 (`verified` 로 구분) · 숨긴 구단(탈퇴 포함) · 등록 전 구단(`region` 없음)은 뺌 · 정지 회원 구단은 공고 목록처럼 그대로 · `game` = 구단 종목 중 하나 (코드 · 표시값) · `level` = PRO(TIER1 · TIER2) · AMATEUR · `q` = 구단명 일부 (100자) · `all` · 빈 값 = 안 거름 · 잘못된 값 400 `VALIDATION_FAILED`
+- `openPostings` = 숨기지 않은 OPEN 공고 중 마감 시각 전 · 정렬 = `openPostings` 많은 순 → 최근 가입순
+- `GET /api/orgs/me` 에 `verification`: 배지 있으면 `VERIFIED`, 없으면 마지막 신청 상태 (`PENDING` · `REJECTED`), 낸 적 없으면 `NONE`
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -307,18 +311,20 @@
 - [x] 노쇼 소명 칸(`noShowBy` · `explainUntil` · `explained`) · 게시판 작성자 `href` (#65)
 - [x] 내 공고 목록에 지원자 수 · 새 지원 여부 `applicantCount` · `hasNewApplicants` (#67)
 - [x] 7-11 비밀번호 규칙 · 비밀번호 찾기 · 소셜 가입 약관 동의 (#69)
+- [x] 7-12 구단 목록 API · 인증 상태 (#72)
 
 ## 진행 중
 - (없음)
 
 ## 다음
 - lftall-web 7-11: 가입 비밀번호 규칙 안내 · `/forgot` · `/reset?token=` 화면 · 소셜 버튼 아래 약관 문구
-- 7-12 구단 목록 API · 인증 상태
+- lftall-web 7-12: `/orgs` 구단 목록 화면 · 구단 수정 화면 인증 칸 (`verification` 이 PENDING · VERIFIED 면 막기)
+- 7-13 클랜 (대전 기록 · 팀별 거르기 · 디스코드 초대 링크 · 봇 상태)
 
 ## 막힌 것 · 물어볼 것
 - (없음)
 
 ## 마지막 작업
 - 날짜: 2026-10-14
-- 한 일: 7-11 (#69) 비밀번호 규칙(8~72자 영문 · 숫자 · 특수문자) · 비밀번호 찾기 `POST /api/auth/password/forgot` · `/reset` (V19, 30분 1회용 링크 메일, 바꾸면 모든 세션 로그아웃) · 구글 · 디스코드 첫 가입에 약관 동의 시각. 테스트 비밀번호 `password123` → `Passw0rd!23`
+- 한 일: 7-12 (#72) 구단 목록 `GET /api/orgs` (게임 · 프로/아마 · 이름 검색, 모집 중 공고 많은 순, `openPostings`) · `/api/orgs/me` 에 `verification` · 인증된 구단 재신청 409 `ALREADY_VERIFIED`
 - 남은 것: 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)
