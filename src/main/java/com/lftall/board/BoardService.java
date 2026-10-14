@@ -171,7 +171,8 @@ public class BoardService {
 		return new BoardPost(p.id().toString(), p.kind(), p.game(), p.server(), p.league(), p.title(), p.startsAt(),
 				hours, p.format(), p.positions(), p.body(), clanPost ? p.clanName() : p.nickname(),
 				clanPost ? p.clanTag() : "", clanPost ? Objects.requireNonNullElse(rank, 0) : null,
-				clanPost ? null : p.warMatches(), roster(p.roster()), p.minTier(), mercTier(p.mercTier()), mine, promo);
+				clanPost ? null : p.warMatches(), roster(p.roster()), p.minTier(), mercTier(p.mercTier()), mine, promo,
+				clanPost ? "/clans/" + p.clanId() : p.profileId() == null ? null : "/players/" + p.profileId());
 	}
 
 	// ─────────── 글쓰기 · 수정 · 마감 ───────────

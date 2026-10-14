@@ -28,7 +28,7 @@ public class BoardRepository {
 	record PostRow(UUID id, String kind, String game, String server, String league, UUID authorUserId, UUID teamId,
 			String title, List<String> positions, Instant startsAt, String format, String body, String roster,
 			String minTier, String mercTier, String status, UUID clanId, String clanName, String clanTag,
-			String nickname, int warMatches) {
+			String nickname, int warMatches, UUID profileId) {
 
 		boolean open(Instant now) {
 			return "OPEN".equals(status) && startsAt.isAfter(now);
@@ -51,6 +51,7 @@ public class BoardRepository {
 
 	private static final String POST_SELECT = """
 			SELECT b.*, c.id AS clan_id, c.name AS clan_name, c.tag::text AS clan_tag, p.nickname::text AS nickname,
+			       p.id AS profile_id,
 			       CASE WHEN b.clan_team_id IS NULL
 			            THEN (SELECT coalesce(sum(tm.matches), 0) FROM clan_team_members tm WHERE tm.user_id = b.author_user_id)
 			            ELSE 0 END AS war_matches
@@ -296,7 +297,7 @@ public class BoardRepository {
 				instant(rs, "starts_at"), rs.getString("format"), rs.getString("body"), rs.getString("roster"),
 				rs.getString("min_tier"), rs.getString("merc_tier"), rs.getString("status"),
 				rs.getObject("clan_id", UUID.class), rs.getString("clan_name"), rs.getString("clan_tag"),
-				rs.getString("nickname"), rs.getInt("war_matches"));
+				rs.getString("nickname"), rs.getInt("war_matches"), rs.getObject("profile_id", UUID.class));
 	}
 
 	private TeamRow teamRow(ResultSet rs, int i) throws SQLException {

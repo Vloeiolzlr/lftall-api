@@ -13,6 +13,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * - BoardPost: when → startsAt (UTC ISO), meta → format, authorMeta → rank(클랜 글) · warMatches(선수 글), game · server 코드 추가
  * - BoardViewer.clan.rank 는 숫자 (배치 중 0)
  * - BoardGameData.cfg 는 { game, server } 코드만 (로고 · 안내 문구는 프론트 상수)
+ * 7-6 프론트 연결(#65)에서 BoardPost.href 추가 (신청함 InboxItem.href 와 같은 규칙)
  */
 public final class BoardDtos {
 
@@ -45,13 +46,13 @@ public final class BoardDtos {
 	/**
 	 * 게시판 글 하나. author · tag 는 클랜 글이면 클랜 이름 · 태그, 선수 글이면 닉네임 · "".
 	 * rank 는 클랜 글만 (그 리그 안 레이팅 순위, 배치 중 0), warMatches 는 선수 글만 (클랜대전 출전 수).
-	 * mine · promo 는 로그인했을 때 true 인 것만
+	 * mine · promo 는 로그인했을 때 true 인 것만. href = 작성자 화면 (클랜 글 /clans/{id} · 선수 글 /players/{id})
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record BoardPost(String id, String kind, String game, String server, String league, String title,
 			Instant startsAt, long hoursLeft, String format, List<String> needs, String body, String author,
 			String tag, Integer rank, Integer warMatches, List<List<String>> roster, String minTier,
-			List<String> mercTier, Boolean mine, Boolean promo) {
+			List<String> mercTier, Boolean mine, Boolean promo, String href) {
 	}
 
 	/** 보는 사람 — 클랜장 · 운영진 · 팀장이면 clan (그 게임 팀), 아니면 null. tiers 는 프로필의 포지션별 티어 */

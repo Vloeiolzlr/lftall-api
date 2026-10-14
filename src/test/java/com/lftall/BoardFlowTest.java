@@ -78,6 +78,7 @@ class BoardFlowTest {
 				.andExpect(jsonPath("$[0].league").value("골드"))
 				.andExpect(jsonPath("$[0].author").value("Board Alpha"))
 				.andExpect(jsonPath("$[0].tag").value("BDA"))
+				.andExpect(jsonPath("$[0].href").value("/clans/" + clanA))
 				.andExpect(jsonPath("$[0].rank").value(0))
 				.andExpect(jsonPath("$[0].startsAt").value(kst(1, 20).toString()))
 				.andExpect(jsonPath("$[0].format").value("3판 2선승"))
@@ -173,6 +174,8 @@ class BoardFlowTest {
 				.andExpect(jsonPath("$[0].league").value("마스터"))
 				.andExpect(jsonPath("$[0].mercTier[0]").value("힐러"))
 				.andExpect(jsonPath("$[0].mercTier[1]").value("마스터 2"))
+				.andExpect(jsonPath("$[0].href").value("/players/" + jdbc.queryForObject(
+						"SELECT id::text FROM player_profiles WHERE nickname = 'MercHealer'", String.class)))
 				.andExpect(jsonPath("$[0].author").value("MercHealer"))
 				.andExpect(jsonPath("$[0].tag").value(""))
 				.andExpect(jsonPath("$[0].warMatches").value(0))
