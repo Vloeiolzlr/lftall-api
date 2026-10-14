@@ -52,6 +52,10 @@ class OAuthLoginTest {
 				String.class);
 		assertThat(handle).isEqualTo("@haewol");
 
+		// 소셜 첫 가입도 약관 동의 시각이 남음 (7-11)
+		assertThat(jdbc.queryForObject("SELECT terms_agreed_at IS NOT NULL FROM users WHERE email = 'haewol@discord.test'",
+				Boolean.class)).isTrue();
+
 		// 선수 프로필 줄도 같이 만들어짐 (닉네임 = 디스코드 이름)
 		assertThat(jdbc.queryForObject("""
 				SELECT p.nickname FROM player_profiles p JOIN users u ON u.id = p.user_id

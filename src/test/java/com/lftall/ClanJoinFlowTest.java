@@ -221,7 +221,7 @@ class ClanJoinFlowTest {
 
 	private Cookie signupOrg(String email, String orgName) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
 				""".formatted(email, orgName)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");
@@ -229,7 +229,7 @@ class ClanJoinFlowTest {
 
 	private Cookie signupPlayer(String email, String nickname) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"PLAYER","nickname":"%s","agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"PLAYER","nickname":"%s","agreedToTerms":true}
 				""".formatted(email, nickname)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");

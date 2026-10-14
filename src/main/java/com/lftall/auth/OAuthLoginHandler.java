@@ -1,6 +1,7 @@
 package com.lftall.auth;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,7 +32,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * 구글 · 디스코드 로그인이 끝나면:
  * 1) user_identities 에 (구글 sub · 디스코드 id) 있으면 그 회원
  * 2) 없으면 같은 이메일 회원에 연결 — 제공자가 이메일을 "확인됨"으로 줄 때만 (남의 계정 가로채기 방지)
- * 3) 그것도 없으면 PLAYER 로 새로 가입 (비밀번호 없음)
+ * 3) 그것도 없으면 PLAYER 로 새로 가입 (비밀번호 없음, 약관 동의 시각 = 가입 시각)
  * → 세션 쿠키를 굽고 프론트로 돌려보냄: next 가 있으면 그쪽, 없으면 역할별 첫 화면
  * 실패하면 프론트 /login?error=코드
  * 디스코드 로그인은 LFTALL 공식 서버에도 넣음 (guilds.join, 봇 DM 이 닿게 — #35). 받은 디스코드 토큰은 쓰고 바로 버림
@@ -138,7 +139,10 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 			// 3) 새로 가입 — PLAYER (2026-10-11 결정)
 			String name = (p.name() == null || p.name().isBlank()) ? p.email().substring(0, p.email().indexOf('@'))
 					: p.name();
-			user = users.saveAndFlush(new User(p.email(), null, User.Role.PLAYER, name.length() > 30 ? name.substring(0, 30) : name));
+			user = new User(p.email(), null, User.Role.PLAYER, name.length() > 30 ? name.substring(0, 30) : name);
+			// 로그인 버튼 아래 "계속하면 약관 · 개인정보처리방침에 동의하며 만 14세 이상" 문구 → 첫 가입 시각을 동의 시각으로 (7-11)
+			user.agreeToTerms(Instant.now());
+			user = users.saveAndFlush(user);
 			// 선수 프로필 줄 — 닉네임이 겹치면 뒤에 숫자 4자리 (2026-10-11 결정)
 			players.createForSignup(user.getId(), user.getDisplayName(), null, true);
 		}

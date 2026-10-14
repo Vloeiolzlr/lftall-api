@@ -112,14 +112,14 @@ class AdminAccountFlowTest {
 		jdbc.update("UPDATE admin_accounts SET invite_expires_at = now() - interval '1 minute' WHERE id = ?::uuid", newId);
 		mvc.perform(get("/api/auth/admin/invite").param("token", token2)).andExpect(status().isGone())
 				.andExpect(jsonPath("$.code").value("INVITE_EXPIRED"));
-		accept(token2, "password123").andExpect(status().isGone());
+		accept(token2, "Passw0rd!23").andExpect(status().isGone());
 		mvc.perform(post("/api/admin/admins/{id}/invite/resend", newId).cookie(sup)).andExpect(status().isNoContent());
 		String token3 = lastToken("acc-new@lftall.gg");
 
 		// 수락 (비밀번호만) → 다시 수락 404 → 첫 로그인에서 인증 앱 등록
 		accept(token3, "short").andExpect(status().isBadRequest());
-		accept(token3, "password123").andExpect(status().isNoContent());
-		accept(token3, "password123").andExpect(status().isNotFound());
+		accept(token3, "Passw0rd!23").andExpect(status().isNoContent());
+		accept(token3, "Passw0rd!23").andExpect(status().isNotFound());
 		mvc.perform(post("/api/admin/admins/{id}/invite/resend", newId).cookie(sup)).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("NOT_INVITED"));
 		Cookie doyun = firstLogin("acc-new@lftall.gg");
@@ -144,7 +144,7 @@ class AdminAccountFlowTest {
 		mvc.perform(post("/api/admin/admins/{id}/disable", opId).cookie(sup)).andExpect(status().isNoContent());
 		mvc.perform(get("/api/admin/me").cookie(op)).andExpect(status().isNotFound());
 		mvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"acc-op@lftall.gg\",\"password\":\"password123\"}"))
+				.content("{\"email\":\"acc-op@lftall.gg\",\"password\":\"Passw0rd!23\"}"))
 				.andExpect(status().isUnauthorized());
 		@SuppressWarnings("unchecked")
 		Map<String, Object> off = (Map<String, Object>) account(sup, opId).get("disabled");
@@ -368,7 +368,7 @@ class AdminAccountFlowTest {
 	/** 2단계 인증 등록 전 관리자 로그인 → QR(otpauthUrl) 의 비밀 키로 코드 → 쿠키 */
 	private Cookie firstLogin(String email) throws Exception {
 		String body = mvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"" + email + "\",\"password\":\"password123\"}"))
+				.content("{\"email\":\"" + email + "\",\"password\":\"Passw0rd!23\"}"))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.setup").value(true))
 				.andReturn().getResponse().getContentAsString();
 		String url = JsonPath.read(body, "$.otpauthUrl");
@@ -385,12 +385,12 @@ class AdminAccountFlowTest {
 		String secret = Totp.newSecret();
 		UUID userId = jdbc.queryForObject("""
 				INSERT INTO users (email, password_hash, role, display_name) VALUES (?, ?, 'ADMIN', ?) RETURNING id""",
-				UUID.class, email, encoder.encode("password123"), name);
+				UUID.class, email, encoder.encode("Passw0rd!23"), name);
 		jdbc.update("""
 				INSERT INTO admin_accounts (user_id, name, email, level, status, totp_secret, joined_at)
 				VALUES (?, ?, ?, ?, 'ACTIVE', ?, now())""", userId, name, email, level, totp.encrypt(secret));
 		String challenge = JsonPath.read(mvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"" + email + "\",\"password\":\"password123\"}"))
+				.content("{\"email\":\"" + email + "\",\"password\":\"Passw0rd!23\"}"))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString(), "$.challenge");
 		return mvc.perform(post("/api/auth/admin/verify").contentType(MediaType.APPLICATION_JSON)
@@ -401,7 +401,7 @@ class AdminAccountFlowTest {
 
 	private Cookie signupOrg(String email, String orgName) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
 				""".formatted(email, orgName)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");
@@ -409,7 +409,7 @@ class AdminAccountFlowTest {
 
 	private Cookie signupPlayer(String email, String nickname) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"PLAYER","nickname":"%s","agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"PLAYER","nickname":"%s","agreedToTerms":true}
 				""".formatted(email, nickname)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");

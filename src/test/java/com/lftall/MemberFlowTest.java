@@ -221,12 +221,12 @@ class MemberFlowTest {
 		String secret = Totp.newSecret();
 		UUID userId = jdbc.queryForObject("""
 				INSERT INTO users (email, password_hash, role, display_name) VALUES (?, ?, 'ADMIN', ?) RETURNING id""",
-				UUID.class, email, encoder.encode("password123"), name);
+				UUID.class, email, encoder.encode("Passw0rd!23"), name);
 		jdbc.update("""
 				INSERT INTO admin_accounts (user_id, name, email, level, status, totp_secret, joined_at)
 				VALUES (?, ?, ?, ?, 'ACTIVE', ?, now())""", userId, name, email, level, totp.encrypt(secret));
 		String challenge = JsonPath.read(mvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"" + email + "\",\"password\":\"password123\"}"))
+				.content("{\"email\":\"" + email + "\",\"password\":\"Passw0rd!23\"}"))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString(), "$.challenge");
 		return mvc.perform(post("/api/auth/admin/verify").contentType(MediaType.APPLICATION_JSON)
@@ -237,7 +237,7 @@ class MemberFlowTest {
 
 	private Cookie signupOrg(String email, String orgName) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
 				""".formatted(email, orgName)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");
@@ -245,7 +245,7 @@ class MemberFlowTest {
 
 	private Cookie signupPlayer(String email, String nickname) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"PLAYER","nickname":"%s","agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"PLAYER","nickname":"%s","agreedToTerms":true}
 				""".formatted(email, nickname)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");

@@ -65,13 +65,13 @@ class AdminFlowTest {
 	@Order(1)
 	void 첫_SUPER_로그인하고_구단_인증_승인() throws Exception {
 		// 이메일 형식이 아니면 안 만듦 · 관리자가 없을 때만 만들어짐
-		assertThat(bootstrap.createFirstSuper("vloeiolzlr", "password123", "준호")).isEqualTo(Result.SKIPPED_INVALID_EMAIL);
-		assertThat(bootstrap.createFirstSuper("super@lftall.gg", "password123", "준호")).isEqualTo(Result.CREATED);
-		assertThat(bootstrap.createFirstSuper("other@lftall.gg", "password123", "다른")).isEqualTo(Result.SKIPPED_ADMIN_EXISTS);
+		assertThat(bootstrap.createFirstSuper("vloeiolzlr", "Passw0rd!23", "준호")).isEqualTo(Result.SKIPPED_INVALID_EMAIL);
+		assertThat(bootstrap.createFirstSuper("super@lftall.gg", "Passw0rd!23", "준호")).isEqualTo(Result.CREATED);
+		assertThat(bootstrap.createFirstSuper("other@lftall.gg", "Passw0rd!23", "다른")).isEqualTo(Result.SKIPPED_ADMIN_EXISTS);
 
 		// 일반 로그인으로는 못 들어옴 (2단계 인증 건너뛰기 금지) · 비밀번호 틀림 → 같은 401
 		mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"super@lftall.gg\",\"password\":\"password123\"}"))
+				.content("{\"email\":\"super@lftall.gg\",\"password\":\"Passw0rd!23\"}"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
 		mvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON)
@@ -238,7 +238,7 @@ class AdminFlowTest {
 				UPDATE admin_accounts SET status = 'DISABLED', disabled_at = now() WHERE email = 'seoyeon@lftall.gg'""");
 		mvc.perform(get("/api/admin/me").cookie(admin)).andExpect(status().isNotFound());
 		mvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"seoyeon@lftall.gg\",\"password\":\"password123\"}"))
+				.content("{\"email\":\"seoyeon@lftall.gg\",\"password\":\"Passw0rd!23\"}"))
 				.andExpect(status().isUnauthorized());
 	}
 
@@ -246,7 +246,7 @@ class AdminFlowTest {
 
 	private String adminLogin(String email) throws Exception {
 		return mvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"" + email + "\",\"password\":\"password123\"}"))
+				.content("{\"email\":\"" + email + "\",\"password\":\"Passw0rd!23\"}"))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
 	}
@@ -281,7 +281,7 @@ class AdminFlowTest {
 	private void operator(String email, String name, String secret) {
 		UUID userId = jdbc.queryForObject("""
 				INSERT INTO users (email, password_hash, role, display_name) VALUES (?, ?, 'ADMIN', ?) RETURNING id""",
-				UUID.class, email, encoder.encode("password123"), name);
+				UUID.class, email, encoder.encode("Passw0rd!23"), name);
 		jdbc.update("""
 				INSERT INTO admin_accounts (user_id, name, email, level, status, totp_secret, joined_at)
 				VALUES (?, ?, ?, 'OPERATOR', 'ACTIVE', ?, now())""", userId, name, email, totp.encrypt(secret));
@@ -314,7 +314,7 @@ class AdminFlowTest {
 
 	private Cookie signupOrg(String email, String orgName) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
 				""".formatted(email, orgName)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");
@@ -322,7 +322,7 @@ class AdminFlowTest {
 
 	private Cookie signupPlayer(String email, String nickname) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"PLAYER","nickname":"%s","agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"PLAYER","nickname":"%s","agreedToTerms":true}
 				""".formatted(email, nickname)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");
