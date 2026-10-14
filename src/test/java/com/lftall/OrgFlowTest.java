@@ -30,6 +30,7 @@ import jakarta.servlet.http.Cookie;
 
 // 3단계 통합 테스트: 구단 정보 수정이 /api/orgs/me · 공개 프로필에 반영 → 인증 서류를 내면 심사 대기 →
 // 대기 중 중복 · 남의 구단 · 남이 올린 파일은 거절
+// 7-12: 구단 목록 (거르기 · 정렬 · 모집 중 공고 수) · /api/orgs/me 의 인증 상태 · 인증된 구단은 다시 못 냄
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -60,6 +61,7 @@ class OrgFlowTest {
 				.andExpect(jsonPath("$.gameTitles[0]").value("발로란트"))
 				.andExpect(jsonPath("$.gameTitles[1]").value("오버워치 2"))
 				.andExpect(jsonPath("$.verified").value(false))
+				.andExpect(jsonPath("$.verification").value("NONE"))
 				.andExpect(jsonPath("$.logoUrl").value(logo));
 
 		// 공개 프로필: 비로그인은 연락처 없음 · level 은 league 로 정해짐(보낸 PRO 무시) · 빈 채널은 빠짐
@@ -86,6 +88,7 @@ class OrgFlowTest {
 				.andExpect(jsonPath("$.orgId").value(orgId));
 		mvc.perform(get("/api/orgs/me").cookie(org))
 				.andExpect(jsonPath("$.name").value("Busan Barrier GG"))
+				.andExpect(jsonPath("$.verification").value("PENDING"))
 				.andExpect(jsonPath("$.gameTitles.length()").value(1))
 				.andExpect(jsonPath("$.logoUrl").value(logo)); // logoUrl 을 안 보내면 그대로
 
@@ -122,10 +125,100 @@ class OrgFlowTest {
 		jdbc.update("""
 				UPDATE org_verifications SET status = 'REJECTED', decided_at = now(), allow_resubmit = false
 				WHERE org_id = ?::uuid AND status = 'PENDING'""", orgId);
+		mvc.perform(get("/api/orgs/me").cookie(org)).andExpect(jsonPath("$.verification").value("REJECTED"));
 		mvc.perform(patch("/api/orgs/me").cookie(org).contentType(MediaType.APPLICATION_JSON)
 				.content(form("Busan Barrier GG", "\"game\":\"OW2\"", "LEAGUE", doc, null)))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("RESUBMIT_NOT_ALLOWED"));
+
+		// 인증된 구단 → VERIFIED, 다시 내면 409 (서류가 없어도 상태가 먼저) · LATER 로 정보 수정은 됨
+		jdbc.update("UPDATE orgs SET verified = true, verified_at = now() WHERE id = ?::uuid", orgId);
+		mvc.perform(get("/api/orgs/me").cookie(org)).andExpect(jsonPath("$.verification").value("VERIFIED"));
+		mvc.perform(patch("/api/orgs/me").cookie(org).contentType(MediaType.APPLICATION_JSON)
+				.content(form("Busan Barrier GG", "\"game\":\"OW2\"", "BUSINESS", null, null)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("ALREADY_VERIFIED"));
+		mvc.perform(patch("/api/orgs/me").cookie(org).contentType(MediaType.APPLICATION_JSON)
+				.content(form("Busan Barrier GG", "\"game\":\"OW2\"", "LATER", null, null)))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void 구단_목록_거르기_정렬() throws Exception {
+		// 이름이 모두 Listq 로 시작 → q=listq 로 이 테스트 구단만 봄 (대소문자 무시)
+		Cookie a = signupOrg("org-list-a@lftall.gg", "Listq Alpha");   // 등록 · AMATEUR · 공고 0
+		Cookie b = signupOrg("org-list-b@lftall.gg", "Listq Bravo");   // 등록 · PRO · 모집 중 2 (+ 마감 · 숨김 · 기한 지남)
+		Cookie c = signupOrg("org-list-c@lftall.gg", "Listq Charlie"); // 등록 · PRO · 발로란트 · 모집 중 1 · 인증됨
+		signupOrg("org-list-d@lftall.gg", "Listq Delta");              // 등록 안 함 → 빠짐
+		Cookie e = signupOrg("org-list-e@lftall.gg", "Listq Echo");    // 등록했지만 숨김 → 빠짐
+		mvc.perform(post("/api/orgs").cookie(a).contentType(MediaType.APPLICATION_JSON)
+				.content(form("Listq Alpha", "\"game\":\"OW2\"", "LATER", null, null))).andExpect(status().isOk());
+		String bId = register(b, "Listq Bravo", "\"game\":\"OW2\"", "TIER2");
+		String cId = register(c, "Listq Charlie", "\"gameTitles\":[\"VAL\"]", "TIER1");
+		String eId = register(e, "Listq Echo", "\"game\":\"OW2\"", "TIER1");
+		jdbc.update("UPDATE orgs SET hidden_at = now() WHERE id = ?::uuid", eId);
+		jdbc.update("UPDATE orgs SET verified = true, verified_at = now() WHERE id = ?::uuid", cId);
+		try {
+			listAndFilter(bId, cId);
+		}
+		finally { // 공고 목록 테스트(PostingFlowTest)가 전체 건수를 세므로 넣은 공고는 지움
+			jdbc.update("DELETE FROM postings WHERE title = 'list'");
+		}
+	}
+
+	private void listAndFilter(String bId, String cId) throws Exception {
+		posting(bId, "OPEN", null, false);
+		posting(bId, "OPEN", null, false);
+		posting(bId, "CLOSED", null, false);
+		posting(bId, "OPEN", null, true);
+		posting(bId, "OPEN", "now() - interval '1 hour'", false);
+		posting(cId, "OPEN", "now() + interval '3 days'", false);
+
+		// 비로그인 · 모집 중 많은 순 (Bravo 2 → Charlie 1 → Alpha 0) · 등록 전 · 숨긴 구단 빠짐
+		mvc.perform(get("/api/orgs").param("q", "listq"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(3))
+				.andExpect(jsonPath("$.page").value(0))
+				.andExpect(jsonPath("$.size").value(20))
+				.andExpect(jsonPath("$.content[0].orgId").value(bId))
+				.andExpect(jsonPath("$.content[0].openPostings").value(2))
+				.andExpect(jsonPath("$.content[0].level").value("PRO"))
+				.andExpect(jsonPath("$.content[0].region").value("한국"))
+				.andExpect(jsonPath("$.content[0].gameTitles[0]").value("오버워치 2"))
+				.andExpect(jsonPath("$.content[0].verified").value(false))
+				.andExpect(jsonPath("$.content[0].discord").doesNotExist())
+				.andExpect(jsonPath("$.content[1].name").value("Listq Charlie"))
+				.andExpect(jsonPath("$.content[1].verified").value(true))
+				.andExpect(jsonPath("$.content[2].name").value("Listq Alpha"))
+				.andExpect(jsonPath("$.content[2].level").value("AMATEUR"))
+				.andExpect(jsonPath("$.content[2].openPostings").value(0));
+
+		// 거르기: game (코드 · 표시값 둘 다) · level · 이름 일부 · all = 안 거름 · 페이지
+		mvc.perform(get("/api/orgs").param("q", "listq").param("game", "OW2"))
+				.andExpect(jsonPath("$.totalElements").value(2));
+		mvc.perform(get("/api/orgs").param("q", "listq").param("game", "발로란트"))
+				.andExpect(jsonPath("$.content[0].orgId").value(cId))
+				.andExpect(jsonPath("$.totalElements").value(1));
+		mvc.perform(get("/api/orgs").param("q", "listq").param("level", "AMATEUR"))
+				.andExpect(jsonPath("$.content[0].name").value("Listq Alpha"))
+				.andExpect(jsonPath("$.totalElements").value(1));
+		mvc.perform(get("/api/orgs").param("q", "listq").param("level", "PRO").param("game", "all"))
+				.andExpect(jsonPath("$.totalElements").value(2));
+		mvc.perform(get("/api/orgs").param("q", "LISTQ BRA"))
+				.andExpect(jsonPath("$.content[0].orgId").value(bId))
+				.andExpect(jsonPath("$.totalElements").value(1));
+		mvc.perform(get("/api/orgs").param("q", "listq").param("page", "1").param("size", "2"))
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andExpect(jsonPath("$.content[0].name").value("Listq Alpha"))
+				.andExpect(jsonPath("$.totalElements").value(3));
+		mvc.perform(get("/api/orgs").param("q", "listq%")).andExpect(jsonPath("$.totalElements").value(0));
+
+		// 잘못된 값 → 400
+		mvc.perform(get("/api/orgs").param("level", "TIER1"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		mvc.perform(get("/api/orgs").param("game", "starcraft")).andExpect(status().isBadRequest());
+		mvc.perform(get("/api/orgs").param("size", "51")).andExpect(status().isBadRequest());
 	}
 
 	@Test
@@ -188,6 +281,25 @@ class OrgFlowTest {
 	}
 
 	// ─────────── 도우미 ───────────
+
+	/** 구단 등록 (리그만 바꿔서) → orgId */
+	private String register(Cookie who, String name, String games, String league) throws Exception {
+		return JsonPath.read(mvc.perform(post("/api/orgs").cookie(who).contentType(MediaType.APPLICATION_JSON)
+				.content(form(name, games, "LATER", null, null).replace("\"league\":\"AMATEUR\"",
+						"\"league\":\"" + league + "\"")))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString(), "$.orgId");
+	}
+
+	/** 공고 한 줄 바로 넣기. closesAt = SQL 식 (null = 상시모집) */
+	private void posting(String orgId, String status, String closesAt, boolean hidden) {
+		jdbc.update("""
+				INSERT INTO postings (org_id, title, game, position, employment_type, level, region, status,
+				                      deadline, deadline_tz, closes_at, hidden_at, contact_discord)
+				VALUES (?::uuid, 'list', 'OW2', '탱커', '정규', 'PRO', 'KR', ?, %s, %s, %s, %s, 'list#0001')""".formatted(
+				closesAt == null ? "NULL" : "(" + closesAt + ")::date", closesAt == null ? "NULL" : "'Asia/Seoul'",
+				closesAt == null ? "NULL" : closesAt, hidden ? "now()" : "NULL"), orgId, status);
+	}
 
 	/** OrgOnboardingForm.tsx 가 보내는 모양 그대로 (+ logoUrl · verifyFileUrl). games = "\"game\":…" 또는 "\"gameTitles\":[…]" */
 	private static String form(String name, String games, String verify, String verifyFileUrl, String logoUrl) {
