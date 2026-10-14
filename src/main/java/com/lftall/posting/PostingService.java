@@ -169,6 +169,21 @@ public class PostingService {
 		return postings.findByOrg(myOrg(viewer).id()).stream().map(p -> toJobPosting(p, true)).toList();
 	}
 
+	/**
+	 * GET /api/orgs/{id}/postings — 구단 공개 프로필의 공고. 누구나 · 마감 포함 · 조회수 없음, 최근 등록순.
+	 * 숨긴 공고는 올린 구단만 보이고, 숨긴 구단은 본인 말고 404
+	 */
+	@Transactional(readOnly = true)
+	public List<JobPosting> orgPostings(String orgId, AuthSession viewer) {
+		OrgData org = postings.findOrg(uuid(orgId)).orElseThrow(ApiException::notFound);
+		boolean owner = viewer != null && viewer.userId().equals(org.ownerUserId());
+		if (org.hiddenAt() != null && !owner) {
+			throw ApiException.notFound();
+		}
+		return postings.findByOrg(org.id()).stream().filter(p -> owner || p.hiddenAt == null)
+				.map(p -> toJobPosting(p, false)).toList();
+	}
+
 	/** GET /api/players/{id}/matches — {id} 자리에 me 도 됨 */
 	@Transactional(readOnly = true)
 	public List<JobPosting> matches(String id, AuthSession viewer) {
