@@ -301,6 +301,13 @@ public class Notifier {
 				Extras.ALWAYS);
 	}
 
+	/** 클랜원 탈퇴 → 클랜장 · 운영진 (APPLY, 스위치대로). 탈퇴한 본인은 이미 명단에 없음 */
+	public void clanMemberLeft(UUID clanId, String tag, String name, String nickname, UUID actor) {
+		String who = nickname == null || nickname.isBlank() ? "클랜원" : nickname + "님";
+		notifications.send(repo.clanStaff(clanId), actor, APPLY, "/me/clan", "클랜 관리 보기",
+				z -> new Msg(who + "이 " + clan(tag, name) + "을 탈퇴했어요", "모든 게임 팀 명단에서 빠졌어요"));
+	}
+
 	// ─────────── 신고 (6-3) ───────────
 
 	/**

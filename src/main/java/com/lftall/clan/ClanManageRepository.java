@@ -149,6 +149,12 @@ public class ClanManageRepository {
 		jdbc.update("DELETE FROM clan_members WHERE clan_id = ? AND user_id = ?", clanId, userId);
 	}
 
+	/** 탈퇴 알림에 쓸 닉네임 (프로필이 없으면 "") */
+	public String nickname(UUID userId) {
+		return jdbc.queryForList("SELECT nickname::text FROM player_profiles WHERE user_id = ?", String.class, userId)
+			.stream().findFirst().orElse("");
+	}
+
 	/** 클랜장 넘기기 — 나는 운영진, 상대는 클랜장 (클랜장 1명 인덱스 때문에 내 역할부터 바꿈) */
 	public void transfer(UUID clanId, UUID fromUserId, UUID toUserId) {
 		setRole(clanId, fromUserId, "STAFF");
