@@ -39,7 +39,7 @@
 - 에러 code: `INVALID_CREDENTIALS`(401) · `EMAIL_TAKEN`(409) · `TERMS_REQUIRED` · `INVALID_ROLE` · `VALIDATION_FAILED`(400) · `ACCOUNT_SUSPENDED` · `ACCOUNT_WITHDRAWING`(403) · `UNAUTHORIZED`(401) · `NOT_FOUND`(404)
 - 탈퇴 대기(30일) 중인 회원은 로그인 막음 (`ACCOUNT_WITHDRAWING` 403, 로그인으로 탈퇴 취소 안 됨) — 2026-10-11 결정
 - 가입하면 PLAYER 는 선수 프로필 줄(닉네임 · `mainGameTitle`), ORG 는 `orgs` 줄(`orgName` · `gameTitles`)을 바로 만듦 (구글 · 디스코드 첫 로그인도 프로필 만듦) — 2026-10-11 결정
-- 비밀번호 8자 이상 · 가입 이메일 인증은 나중 · 관리자 2단계 인증(TOTP)은 6단계에서
+- 비밀번호 8~72자 + 영문 · 숫자 · 특수문자 (7-11 에서 강화) · 가입 이메일 인증은 나중 · 관리자 2단계 인증(TOTP)은 6단계에서
 - 권한: `/api/admin/**` ADMIN 만 (아니면 404) · GET `/api/**` 열림 · 나머지 로그인 필요 · "내 것" GET(…/me)은 컨트롤러에 `@PreAuthorize("isAuthenticated()")` · 로그인한 사람은 `@AuthenticationPrincipal AuthSession`
 - 에러: `common.error.ApiException` 을 던지면 `GlobalExceptionHandler` 가 `{ code, message }` 로 바꿈
 - 관리자 id 컬럼(`decided_by` 등)의 FK 는 `admin_accounts` 를 만드는 V6 에서 붙임
@@ -260,6 +260,11 @@
 - 클랜 게임 팀 추가 신청: `POST /api/clans/{id}/divisions { game, server }` → 204 — `ClanDivisionService` · DB 변경 없음 — 2026-10-13 결정 (#55)
 - 바로 시작하지 않고 관리자 심사 (`clan_reviews` kind `ADD_TEAM`, 승인 · 반려는 6-2 그대로) · 인증 클랜의 클랜장만 (403 `NOT_CLAN_LEADER`, 인증 클랜이 아니면 404) · 이미 있는 게임 409 `TEAM_EXISTS` · 대기 심사가 있으면 409 `CLAN_REVIEW_PENDING` · 클랜장은 새 팀 팀장 + 명단 (그 게임에서 다른 클랜 팀이면 409 `ALREADY_IN_CLAN_GAME`)
 - 심사 중인 팀은 승인 전까지 클랜 프로필 · 찾기 · 관리 화면에 안 보임 (인증 클랜의 `teams` · 명단은 ACTIVE 팀만) · 디스코드 서버는 신청할 때 봇으로 다시 확인해 심사 자료로 남김 · 심사 `teams` = 운영 중 팀(`existing: true`) + 새 팀
+- 비밀번호 규칙 · 비밀번호 찾기 · 소셜 약관 (7-11, #69, 2026-10-14 결정): `auth/Password.java` (검사) · `PasswordResetService` · V19 `password_resets`
+- 비밀번호 규칙: 8~72자 + 영문 · 숫자 · 특수문자(공백 · 한글 아닌 기호) 모두 — 가입 · 재설정 같은 검사, 틀리면 400 `VALIDATION_FAILED` (`fields.password`) · 관리자 초대 수락은 그대로 8~72자
+- `POST /api/auth/password/forgot { email }` → 항상 204 (없는 이메일도 같게) · 관리자 · 탈퇴 대기 · 삭제 회원은 메일 안 보냄 · 같은 회원 1분에 한 번 · 새로 요청하면 안 쓴 예전 링크 지움 · 메일 실패도 204 (로그만) · 링크 `WEB_URL/reset?token=` · 토큰은 SHA-256 해시만 저장
+- `POST /api/auth/password/reset { token, password }` → 204 + 쿠키 지움 · 30분 · 1회용, 틀림 · 만료 · 이미 씀 400 `RESET_LINK_INVALID` · 바꾸면 그 회원 세션 모두 삭제 (자동 로그인 안 함 → 화면이 로그인으로) · 비밀번호 없는 구글 · 디스코드 계정도 이걸로 비밀번호를 만듦 (이후 설정 `loginMethod` 는 `이메일`) · 정지 회원도 바꿀 수는 있음 (로그인은 계속 막힘)
+- 소셜 첫 가입: `terms_agreed_at` = 가입 시각 (프론트 소셜 버튼 아래 "계속하면 약관 · 개인정보처리방침에 동의 · 만 14세 이상" 문구)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -301,17 +306,19 @@
 - [x] 클랜 탈퇴 `DELETE /api/clans/{id}/members/me` (#63)
 - [x] 노쇼 소명 칸(`noShowBy` · `explainUntil` · `explained`) · 게시판 작성자 `href` (#65)
 - [x] 내 공고 목록에 지원자 수 · 새 지원 여부 `applicantCount` · `hasNewApplicants` (#67)
+- [x] 7-11 비밀번호 규칙 · 비밀번호 찾기 · 소셜 가입 약관 동의 (#69)
 
 ## 진행 중
 - (없음)
 
 ## 다음
-7. 프론트 연결 확인 (`NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`) — lftall-web 수정은 먼저 확인받기
+- lftall-web 7-11: 가입 비밀번호 규칙 안내 · `/forgot` · `/reset?token=` 화면 · 소셜 버튼 아래 약관 문구
+- 7-12 구단 목록 API · 인증 상태
 
 ## 막힌 것 · 물어볼 것
 - (없음)
 
 ## 마지막 작업
 - 날짜: 2026-10-14
-- 한 일: `GET /api/orgs/me/postings` 공고마다 `applicantCount`(취소 안 한 지원 수) · `hasNewApplicants`(24시간 안에 들어온 지원 있음) 추가, 쿼리 한 번으로 집계 (다른 공고 목록에는 빠짐). 프론트 7-9 점검에서 구단 관리 지원자 수가 목업이던 것 발견
+- 한 일: 7-11 (#69) 비밀번호 규칙(8~72자 영문 · 숫자 · 특수문자) · 비밀번호 찾기 `POST /api/auth/password/forgot` · `/reset` (V19, 30분 1회용 링크 메일, 바꾸면 모든 세션 로그아웃) · 구글 · 디스코드 첫 가입에 약관 동의 시각. 테스트 비밀번호 `password123` → `Passw0rd!23`
 - 남은 것: 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)
