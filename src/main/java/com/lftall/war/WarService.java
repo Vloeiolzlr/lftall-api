@@ -32,6 +32,7 @@ import com.lftall.war.WarRepository.ActiveRow;
 import com.lftall.war.WarRepository.LineupRow;
 import com.lftall.war.WarRepository.RosterRow;
 import com.lftall.war.WarRepository.TeamRow;
+import com.lftall.war.WarRequestRepository.NoShowRow;
 import com.lftall.war.WarRepository.WarRow;
 import com.lftall.war.WarRules.Rules;
 
@@ -122,10 +123,12 @@ public class WarService {
 		WarReq req = requests.pending(w.id())
 			.map(r -> new WarReq(r.type(), r.byTeam().equals(t.id()) ? "MINE" : "THEIRS", r.proposedAt(), r.note()))
 			.orElse(null);
-		Boolean noShow = "DISPUTE".equals(w.state()) && requests.noShow(w.id()).isPresent() ? true : null;
+		NoShowRow ns = "DISPUTE".equals(w.state()) ? requests.noShow(w.id()).orElse(null) : null;
 		return new ClanWarMatch(w.id().toString(), state, kind(w.kind()), w.promo() ? true : null, a.oppTag(),
 				a.oppName(), a.oppRating(), w.startsAt(), w.format(), w.message(), ours, theirs,
-				lineup.isEmpty() ? null : ordered(WarRules.of(t.game()), lineup), req, noShow);
+				lineup.isEmpty() ? null : ordered(WarRules.of(t.game()), lineup), req, ns == null ? null : true,
+				ns == null ? null : ns.reporterTeam().equals(t.id()) ? "MINE" : "THEIRS",
+				ns == null ? null : ns.explainUntil(), ns == null ? null : ns.explained());
 	}
 
 	// ─────────── 만들기 (서비스 안쪽) ───────────

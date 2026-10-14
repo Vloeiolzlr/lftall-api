@@ -11,7 +11,8 @@ import com.lftall.clan.ClanDtos.Record;
  * 클랜대전 요청 · 응답 — 프론트 src/lib/clan-war.ts 와 같은 이름 · 모양.
  * 2026-10-12 결정(#25)으로 바뀐 점: when · date 는 UTC ISO 시각, record 는 { w, l },
  * WarTeam 에 league(null = 배치 중) · placementPlayed 추가, opponents 는 항상 [] (상대 찾기는 대전 게시판에서만).
- * 4-6(#27) 에서 req · noShow 채움, 소명 요청(ExplainForm) 추가
+ * 4-6(#27) 에서 req · noShow 채움, 소명 요청(ExplainForm) 추가.
+ * 7-6 프론트 연결(#65)에서 noShowBy · explainUntil · explained 추가 (신고당한 팀이 소명 버튼을 띄우도록)
  */
 public final class WarDtos {
 
@@ -69,12 +70,15 @@ public final class WarDtos {
 	/**
 	 * 진행 중 대전 한 개 — state 는 보는 팀 기준 (INCOMING · OUTGOING · SCHEDULED · REPORT · CONFIRM · WAITING · DISPUTE).
 	 * ourReport · theirReport 는 각 팀 기준 스코어, lineup 은 우리 명단 (주전 먼저, 정하지 않았으면 null).
-	 * req = 답을 기다리는 일정 변경 · 취소 요청 (없으면 빠짐), noShow = 노쇼 신고로 분쟁이 된 경기면 true
+	 * req = 답을 기다리는 일정 변경 · 취소 요청 (없으면 빠짐), noShow = 노쇼 신고로 분쟁이 된 경기면 true.
+	 * 노쇼 경기만: noShowBy = 신고한 쪽 (MINE = 우리가 신고 · THEIRS = 우리가 신고당함),
+	 * explainUntil = 신고당한 팀의 소명 기한, explained = 소명했는지
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record ClanWarMatch(String id, String state, String kind, Boolean promo, String tag, String opp,
 			int oppRating, Instant when, String format, String msg, String ourReport, String theirReport,
-			@JsonInclude(JsonInclude.Include.ALWAYS) List<String> lineup, WarReq req, Boolean noShow) {
+			@JsonInclude(JsonInclude.Include.ALWAYS) List<String> lineup, WarReq req, Boolean noShow,
+			String noShowBy, Instant explainUntil, Boolean explained) {
 	}
 
 	/** 일정 변경 · 취소 요청 — type RESCHEDULE · CANCEL, by MINE · THEIRS, when = 바꾸려는 시각, note = 메시지 · 취소 사유 */

@@ -168,9 +168,14 @@ class ClanWarRequestFlowTest {
 		assertThat(state(war)).isEqualTo("DISPUTE");
 		mvc.perform(get("/api/clan-wars/me").cookie(a))
 				.andExpect(jsonPath("$.teams[0].matches[0].state").value("DISPUTE"))
-				.andExpect(jsonPath("$.teams[0].matches[0].noShow").value(true));
+				.andExpect(jsonPath("$.teams[0].matches[0].noShow").value(true))
+				.andExpect(jsonPath("$.teams[0].matches[0].noShowBy").value("MINE"))
+				.andExpect(jsonPath("$.teams[0].matches[0].explained").value(false));
 		mvc.perform(get("/api/clan-wars/me").cookie(b))
-				.andExpect(jsonPath("$.teams[0].matches[0].noShow").value(true));
+				.andExpect(jsonPath("$.teams[0].matches[0].noShow").value(true))
+				.andExpect(jsonPath("$.teams[0].matches[0].noShowBy").value("THEIRS"))
+				.andExpect(jsonPath("$.teams[0].matches[0].explainUntil").isNotEmpty())
+				.andExpect(jsonPath("$.teams[0].matches[0].explained").value(false));
 		// 신고한 쪽은 소명 못 함 · 결과 입력 · 다시 신고 못 함
 		explain(a, war, "not us").andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("EXPLAIN_NOT_ALLOWED"));
@@ -206,6 +211,9 @@ class ClanWarRequestFlowTest {
 		explain(a, war2, " ").andExpect(status().isBadRequest());
 		explain(a, war2, "Server outage, we were in the lobby").andExpect(status().isNoContent());
 		explain(a, war2, "again").andExpect(status().isConflict());
+		mvc.perform(get("/api/clan-wars/me").cookie(a))
+				.andExpect(jsonPath("$.teams[0].matches[0].noShowBy").value("THEIRS"))
+				.andExpect(jsonPath("$.teams[0].matches[0].explained").value(true));
 		jdbc.update("UPDATE clan_war_disputes SET explain_until = now() - interval '1 minute' WHERE war_id = ?", war2);
 		job.run();
 		assertThat(state(war2)).isEqualTo("DISPUTE");
