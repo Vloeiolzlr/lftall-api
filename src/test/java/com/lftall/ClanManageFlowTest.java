@@ -23,7 +23,7 @@ import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 
 // 4-3 통합 테스트: 관리 화면 → 운영진 임명 → 모집 설정 (운영진) · 이름 · 태그 (클랜장, 30일에 1번) → 내보내기 (팀장 넘어감,
-// 바로 재신청) → 클랜장 넘기기 → 해체. 권한 없는 사람 · 다른 클랜 운영진 · 형식 오류는 거절
+// 바로 재신청) → 클랜장 넘기기 → 해체. 권한 없는 사람 · 다른 클랜 운영진 · 형식 오류는 거절. 클랜원 · 운영진 본인 탈퇴 (클랜장은 409)
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -187,6 +187,48 @@ class ClanManageFlowTest {
 			.isEqualTo("DISBANDED");
 	}
 
+	@Test
+	void 클랜원_탈퇴() throws Exception {
+		Cookie leader = signupPlayer("leave-leader@lftall.gg", "LeaveLeader");
+		String clanId = approvedClan(leader, "Leave Clan", "LVC", "1129384756102936005");
+		Cookie a = member("leave-a@lftall.gg", "LeaveA");
+		Cookie b = member("leave-b@lftall.gg", "LeaveB");
+		Cookie outsider = signupPlayer("leave-out@lftall.gg", "LeaveOut");
+		join(a, clanId).andExpect(status().isNoContent());
+		join(b, clanId).andExpect(status().isNoContent());
+		approveAll(leader, clanId);
+		setRole(leader, clanId, playerId("LeaveB"), "STAFF").andExpect(status().isNoContent());
+
+		// 클랜장은 탈퇴 못 함 (넘기기 · 해체 먼저), 클랜원이 아니면 403, 없는 클랜 · 비로그인
+		leave(leader, clanId).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("LEADER_CANNOT_LEAVE"));
+		leave(outsider, clanId).andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("NOT_CLAN_MEMBER"));
+		mvc.perform(delete("/api/clans/" + clanId + "/members/me")).andExpect(status().isUnauthorized());
+
+		// 클랜원 a 탈퇴: a 가 팀장이던 발로란트 팀은 클랜장에게, 모든 팀 명단에서 빠짐, 클랜장 · 운영진에게 알림
+		jdbc.update("""
+				UPDATE clan_teams SET lead_user_id = (SELECT id FROM users WHERE email = 'leave-a@lftall.gg')
+				WHERE clan_id = ?::uuid AND game = 'VAL'""", clanId);
+		leave(a, clanId).andExpect(status().isNoContent());
+		mvc.perform(get("/api/clans/" + clanId).cookie(leader))
+				.andExpect(jsonPath("$.members[?(@.nickname == 'LeaveA')]").isEmpty())
+				.andExpect(jsonPath("$.divisions[1].leadId").value(playerId("LeaveLeader")));
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM clan_team_members tm JOIN users u ON u.id = tm.user_id
+				WHERE tm.clan_id = ?::uuid AND u.email = 'leave-a@lftall.gg'""", Integer.class, clanId)).isZero();
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM notifications n JOIN users u ON u.id = n.user_id
+				WHERE u.email IN ('leave-leader@lftall.gg', 'leave-b@lftall.gg') AND n.title LIKE 'LeaveA님이 %탈퇴했어요'""",
+				Integer.class)).isEqualTo(2);
+
+		// 다시 탈퇴하면 403, 바로 다시 가입 신청 가능. 운영진 b 도 탈퇴 가능
+		leave(a, clanId).andExpect(status().isForbidden());
+		join(a, clanId).andExpect(status().isNoContent());
+		leave(b, clanId).andExpect(status().isNoContent());
+		mvc.perform(get("/api/clans/me/manage").cookie(b)).andExpect(status().isNotFound());
+	}
+
 	// ─────────── 도우미 ───────────
 
 	/** 클랜 등록 → SQL 로 승인 (관리자 심사는 6단계). 오버워치 팀만 모집 중 */
@@ -242,6 +284,10 @@ class ClanManageFlowTest {
 
 	private ResultActions kick(Cookie who, String clanId, String playerId) throws Exception {
 		return mvc.perform(delete("/api/clans/" + clanId + "/members/" + playerId).cookie(who));
+	}
+
+	private ResultActions leave(Cookie who, String clanId) throws Exception {
+		return mvc.perform(delete("/api/clans/" + clanId + "/members/me").cookie(who));
 	}
 
 	private ResultActions transfer(Cookie who, String clanId, String playerId) throws Exception {

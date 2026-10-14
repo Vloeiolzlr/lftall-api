@@ -40,6 +40,7 @@ import com.lftall.clan.ClanDtos.TransferForm;
  * PATCH  /api/clans/{id}                    → 204 (모집은 운영진도, 이름 · 태그 · 소개 · 정기 활동은 클랜장만)
  * PATCH  /api/clans/{id}/members/{playerId} → 204 { role } (클랜장만)
  * DELETE /api/clans/{id}/members/{playerId} → 204 (클랜장 · 운영진)
+ * DELETE /api/clans/{id}/members/me        → 204 (클랜원 · 운영진 본인 탈퇴, 클랜장은 409 LEADER_CANNOT_LEAVE)
  * POST   /api/clans/{id}/transfer           → 204 { playerId } (클랜장만, 나는 운영진)
  * DELETE /api/clans/{id}                    → 204 (클랜장만, 되돌릴 수 없음)
  * POST   /api/clans/{id}/divisions          → 204 { game, server } (클랜장만, 관리자 심사 뒤 운영)
@@ -139,6 +140,13 @@ public class ClanController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void kick(@PathVariable String id, @PathVariable String playerId, @AuthenticationPrincipal AuthSession me) {
 		manage.kick(id, playerId, me);
+	}
+
+	// "me" 는 {playerId} 보다 먼저 맞춰짐 (글자 그대로인 경로가 우선)
+	@DeleteMapping("/{id}/members/me")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void leave(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
+		manage.leave(id, me);
 	}
 
 	@PostMapping("/{id}/transfer")
