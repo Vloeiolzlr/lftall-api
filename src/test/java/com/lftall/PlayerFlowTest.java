@@ -153,7 +153,7 @@ class PlayerFlowTest {
 	@Test
 	void 구단_가입은_구단_이름과_게임을_저장() throws Exception {
 		mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"org-signup@lftall.gg","password":"password123","role":"ORG","orgName":"Overclock Seoul",
+				{"email":"org-signup@lftall.gg","password":"Passw0rd!23","role":"ORG","orgName":"Overclock Seoul",
 				 "gameTitles":["오버워치 2","VAL"],"agreedToTerms":true}"""))
 				.andExpect(status().isCreated());
 		var row = jdbc.queryForMap("""
@@ -209,7 +209,7 @@ class PlayerFlowTest {
 
 	private static String signupJson(String email, String nickname, String game) {
 		return """
-				{"email":"%s","password":"password123","role":"PLAYER","nickname":"%s",%s"agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"PLAYER","nickname":"%s",%s"agreedToTerms":true}
 				""".formatted(email, nickname, game == null ? "" : "\"mainGameTitle\":\"" + game + "\",");
 	}
 

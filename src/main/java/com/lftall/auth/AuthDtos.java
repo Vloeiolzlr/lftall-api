@@ -23,13 +23,24 @@ public final class AuthDtos {
 	/** SignupBody — role 은 PLAYER | ORG 만 (ADMIN 은 초대로만) */
 	public record SignupBody(
 			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email,
-			@NotBlank(message = "비밀번호를 입력해 주세요") @Size(min = 8, max = 72, message = "비밀번호는 8~72자입니다") String password,
+			@NotBlank(message = "비밀번호를 입력해 주세요") @Password String password,
 			@NotNull(message = "회원 종류를 골라 주세요") User.Role role,
 			@Size(max = 30) String nickname,
 			String mainGameTitle,
 			@Size(max = 50) String orgName,
 			List<String> gameTitles,
 			boolean agreedToTerms) {
+	}
+
+	/** POST /api/auth/password/forgot — 가입 여부와 상관없이 204 (7-11) */
+	public record ForgotBody(
+			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email) {
+	}
+
+	/** POST /api/auth/password/reset — 메일 링크의 token + 새 비밀번호 (7-11) */
+	public record ResetBody(
+			@NotBlank(message = "링크가 올바르지 않습니다") @Size(max = 100) String token,
+			@NotBlank(message = "비밀번호를 입력해 주세요") @Password String password) {
 	}
 
 	/** refresh — 바디에 없으면 쿠키 · Bearer 의 토큰을 씀 */

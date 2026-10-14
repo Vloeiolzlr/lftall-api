@@ -141,7 +141,7 @@ class UploadFlowTest {
 
 	private Cookie signup(String email) throws Exception {
 		String json = """
-				{"email":"%s","password":"password123","role":"PLAYER","nickname":"%s","agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"PLAYER","nickname":"%s","agreedToTerms":true}
 				""".formatted(email, email.substring(0, email.indexOf('@')));
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(json))
 				.andExpect(status().isCreated())

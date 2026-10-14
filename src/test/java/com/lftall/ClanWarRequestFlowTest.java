@@ -306,7 +306,7 @@ class ClanWarRequestFlowTest {
 
 	private Cookie signupPlayer(String email, String nickname) throws Exception {
 		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
-				{"email":"%s","password":"password123","role":"PLAYER","nickname":"%s","agreedToTerms":true}
+				{"email":"%s","password":"Passw0rd!23","role":"PLAYER","nickname":"%s","agreedToTerms":true}
 				""".formatted(email, nickname)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");

@@ -27,7 +27,7 @@ class AuthFlowTest {
 	MockMvc mvc;
 
 	private static final String SIGNUP = """
-			{"email":"flow@lftall.gg","password":"password123","role":"PLAYER","nickname":"플로우","agreedToTerms":true}
+			{"email":"flow@lftall.gg","password":"Passw0rd!23","role":"PLAYER","nickname":"플로우","agreedToTerms":true}
 			""";
 
 	@Test
@@ -72,7 +72,7 @@ class AuthFlowTest {
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
 		mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"email\":\"flow@lftall.gg\",\"password\":\"password123\"}"))
+				.content("{\"email\":\"flow@lftall.gg\",\"password\":\"Passw0rd!23\"}"))
 				.andExpect(status().isOk())
 				.andExpect(cookie().exists("lftall_session"));
 	}
@@ -85,6 +85,20 @@ class AuthFlowTest {
 				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
 				.andExpect(jsonPath("$.fields.email").exists())
 				.andExpect(jsonPath("$.fields.password").exists());
+	}
+
+	@Test
+	void 비밀번호는_영문_숫자_특수문자_모두() throws Exception {
+		String body = "{\"email\":\"rule@lftall.gg\",\"password\":\"%s\",\"role\":\"PLAYER\",\"agreedToTerms\":true}";
+		// 숫자만 · 기호 없음 · 73자 → 400
+		for (String pw : new String[] { "12345678", "Abcd1234", "Aa1!" + "x".repeat(69) }) {
+			mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(body.formatted(pw)))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+					.andExpect(jsonPath("$.fields.password").exists());
+		}
+		mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(body.formatted("Abcd123!")))
+				.andExpect(status().isCreated());
 	}
 
 }
