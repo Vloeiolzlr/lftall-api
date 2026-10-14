@@ -12,9 +12,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.lftall.auth.AuthDtos.AuthTokens;
+import com.lftall.auth.AuthDtos.ForgotBody;
 import com.lftall.auth.AuthDtos.LoginBody;
 import com.lftall.auth.AuthDtos.Me;
 import com.lftall.auth.AuthDtos.RefreshBody;
+import com.lftall.auth.AuthDtos.ResetBody;
 import com.lftall.auth.AuthDtos.SignupBody;
 import com.lftall.auth.AuthService.LoggedIn;
 import com.lftall.auth.SessionService.AuthSession;
@@ -24,7 +26,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
-/** API.md "인증" + 로그아웃 · me (문서에 없던 주소, 2026-10-11 결정) */
+/** API.md "인증" + 로그아웃 · me (문서에 없던 주소, 2026-10-11 결정) + 비밀번호 찾기 (7-11) */
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -32,11 +34,14 @@ public class AuthController {
 	private final AuthService auth;
 	private final SessionService sessions;
 	private final AuthCookies cookies;
+	private final PasswordResetService resets;
 
-	public AuthController(AuthService auth, SessionService sessions, AuthCookies cookies) {
+	public AuthController(AuthService auth, SessionService sessions, AuthCookies cookies,
+			PasswordResetService resets) {
 		this.auth = auth;
 		this.sessions = sessions;
 		this.cookies = cookies;
+		this.resets = resets;
 	}
 
 	@PostMapping("/signup")
@@ -69,6 +74,21 @@ public class AuthController {
 	public void logout(HttpServletRequest req, HttpServletResponse res) {
 		AuthCookies.token(req).ifPresent(sessions::revoke);
 		cookies.clear(res);
+	}
+
+	/** 비밀번호 찾기 — 가입된 이메일이면 재설정 메일. 없는 이메일도 똑같이 204 (가입 여부 숨김) */
+	@PostMapping("/password/forgot")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void forgot(@Valid @RequestBody ForgotBody body) {
+		resets.forgot(body.email());
+	}
+
+	/** 메일 링크의 token 으로 새 비밀번호. 성공하면 모든 기기 로그아웃 → 화면은 로그인으로 보냄 */
+	@PostMapping("/password/reset")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void reset(@Valid @RequestBody ResetBody body, HttpServletResponse res) {
+		resets.reset(body.token(), body.password());
+		cookies.clear(res); // 이 브라우저 쿠키도 지움 (세션은 이미 끊김)
 	}
 
 	@GetMapping("/me")
