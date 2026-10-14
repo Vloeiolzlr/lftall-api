@@ -23,7 +23,8 @@ public final class PostingDtos {
 
 	/**
 	 * JobPosting (목록 카드). deadline 은 날짜만("2026-10-31"), 상시모집이면 빠짐.
-	 * views 는 내 공고(/api/orgs/me/postings)에서만 들어감 (구단 관리 화면이 씀).
+	 * views · applicantCount · hasNewApplicants 는 내 공고(/api/orgs/me/postings)에서만 들어감 (구단 관리 화면이 씀).
+	 * applicantCount = 취소 안 한 지원 수, hasNewApplicants = 그중 24시간 안에 들어온 지원이 있음.
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record JobPosting(
@@ -41,7 +42,9 @@ public final class PostingDtos {
 			String status,          // OPEN · CLOSED (마감일이 지났으면 CLOSED)
 			LocalDate deadline,
 			Instant createdAt,
-			Long views) {
+			Long views,
+			Integer applicantCount,
+			Boolean hasNewApplicants) {
 	}
 
 	/** JobPostingDetail.org — Organization. discord · email(공고 연락처)은 비로그인이면 빠짐 */
