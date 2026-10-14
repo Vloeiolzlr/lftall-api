@@ -13,7 +13,10 @@ public final class OrgDtos {
 	private OrgDtos() {
 	}
 
-	/** OrgSummary — GET /api/orgs/me. region · gameTitles 는 표시값("한국" · "오버워치 2") */
+	/**
+	 * OrgSummary — GET /api/orgs/me. region · gameTitles 는 표시값("한국" · "오버워치 2").
+	 * verification = 인증 상태 (7-12): NONE(낸 적 없음) · PENDING(심사 중) · VERIFIED · REJECTED
+	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record OrgSummary(
 			String orgId,
@@ -21,7 +24,28 @@ public final class OrgDtos {
 			String region,             // 아직 안 정했으면 ""
 			List<String> gameTitles,
 			boolean verified,
-			String logoUrl) {          // 없으면 빠짐
+			String logoUrl,            // 없으면 빠짐
+			String verification) {
+	}
+
+	/**
+	 * 구단 목록 한 줄 — GET /api/orgs (7-12). OrgSummary 와 같은 표시값 + level · openPostings.
+	 * level = PRO(TIER1 · TIER2) · AMATEUR, openPostings = 지금 모집 중인 공고 수
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OrgListItem(
+			String orgId,
+			String name,
+			String region,
+			List<String> gameTitles,
+			boolean verified,
+			String logoUrl,            // 없으면 빠짐
+			String level,
+			int openPostings) {
+	}
+
+	/** Page<T> — src/lib/api.ts (posting.PostingDtos.Page 와 같은 모양) */
+	public record Page<T>(List<T> content, int page, int size, long totalElements) {
 	}
 
 	/**

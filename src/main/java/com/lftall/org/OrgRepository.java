@@ -43,6 +43,14 @@ public class OrgRepository {
 		Instant hiddenAt;
 	}
 
+	/** 목록 거르기 (null = 안 거름). q 는 구단명 일부 */
+	record ListFilter(String game, String level, String q) {
+	}
+
+	/** 목록 한 줄 = 구단 + 지금 모집 중인 공고 수 */
+	record Listed(OrgData org, int openPostings) {
+	}
+
 	/** 가장 최근 인증 신청 (재제출 판단용) */
 	record LastVerification(UUID id, String status, Boolean allowResubmit) {
 	}
@@ -59,6 +67,47 @@ public class OrgRepository {
 
 	public Optional<OrgData> findByOwner(UUID userId) {
 		return jdbc.query("SELECT * FROM orgs WHERE owner_user_id = ?", this::map, userId).stream().findFirst();
+	}
+
+	/**
+	 * 구단 목록 (GET /api/orgs). 숨긴 구단 · 아직 등록 안 한 구단(region 없음)은 뺌.
+	 * 정렬 = 모집 중인 공고 많은 순 → 최근 가입순. 모집 중 = 숨기지 않은 OPEN 공고 중 마감 시각 전
+	 */
+	public List<Listed> search(ListFilter f, int page, int size) {
+		var args = new ArrayList<Object>();
+		String where = where(f, args);
+		args.add(size);
+		args.add((long) page * size);
+		return jdbc.query("""
+				SELECT o.*, (SELECT count(*) FROM postings p
+				             WHERE p.org_id = o.id AND p.hidden_at IS NULL AND p.status = 'OPEN'
+				               AND (p.closes_at IS NULL OR p.closes_at > now())) AS open_postings
+				FROM orgs o""" // 텍스트 블록은 줄 끝 공백을 지우므로 WHERE 앞뒤 공백은 따로
+				+ " WHERE " + where + " ORDER BY open_postings DESC, o.created_at DESC, o.id DESC LIMIT ? OFFSET ?",
+				(rs, i) -> new Listed(map(rs, i), rs.getInt("open_postings")), args.toArray());
+	}
+
+	public long count(ListFilter f) {
+		var args = new ArrayList<Object>();
+		return jdbc.queryForObject("SELECT count(*) FROM orgs o WHERE " + where(f, args), Long.class, args.toArray());
+	}
+
+	private static String where(ListFilter f, List<Object> args) {
+		var sql = new StringBuilder("o.hidden_at IS NULL AND o.region IS NOT NULL");
+		if (f.game() != null) {
+			sql.append(" AND ? = ANY (o.games)");
+			args.add(f.game());
+		}
+		if (f.level() != null) {
+			sql.append(" AND o.level = ?");
+			args.add(f.level());
+		}
+		if (f.q() != null) {
+			// % _ 는 글자 그대로
+			sql.append(" AND o.name ILIKE ?");
+			args.add("%" + f.q().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%");
+		}
+		return sql.toString();
 	}
 
 	/** 폼 저장. 헤더 이름(users.display_name)도 구단명으로 맞춤 */
