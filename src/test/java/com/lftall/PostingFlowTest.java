@@ -108,6 +108,24 @@ class PostingFlowTest {
 				.andExpect(jsonPath("$[0].status").value("OPEN"))
 				.andExpect(jsonPath("$[0].views").value(2));
 
+		// 구단 공개 프로필의 공고: 누구나 · 조회수 없음 · 숨긴 공고는 본인만 · 숨긴 구단은 본인 말고 404
+		String orgId = JsonPath.read(mvc.perform(get("/api/orgs/me/postings").cookie(org))
+				.andReturn().getResponse().getContentAsString(), "$[0].org.orgId");
+		mvc.perform(get("/api/orgs/" + orgId + "/postings"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].postingId").value(id))
+				.andExpect(jsonPath("$[0].views").doesNotExist());
+		jdbc.update("UPDATE postings SET hidden_at = now() WHERE id = ?::uuid", id);
+		mvc.perform(get("/api/orgs/" + orgId + "/postings").cookie(player)).andExpect(jsonPath("$.length()").value(0));
+		mvc.perform(get("/api/orgs/" + orgId + "/postings").cookie(org)).andExpect(jsonPath("$.length()").value(1));
+		jdbc.update("UPDATE orgs SET hidden_at = now() WHERE id = ?::uuid", orgId);
+		mvc.perform(get("/api/orgs/" + orgId + "/postings").cookie(player)).andExpect(status().isNotFound());
+		mvc.perform(get("/api/orgs/" + orgId + "/postings").cookie(org)).andExpect(status().isOk());
+		jdbc.update("UPDATE orgs SET hidden_at = NULL WHERE id = ?::uuid", orgId);
+		jdbc.update("UPDATE postings SET hidden_at = NULL WHERE id = ?::uuid", id);
+		mvc.perform(get("/api/orgs/" + UUID.randomUUID() + "/postings")).andExpect(status().isNotFound());
+
 		// 맞는 공고: 게임 · 포지션 · 지역 · 레벨이 같은 선수
 		mvc.perform(patch("/api/players/me").cookie(player).contentType(MediaType.APPLICATION_JSON).content("""
 				{"gameTitle":"오버워치 2","position":"탱커","currentTier":"마스터","level":"PRO","region":"KR"}"""))

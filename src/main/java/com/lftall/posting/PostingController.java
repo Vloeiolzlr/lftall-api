@@ -101,6 +101,12 @@ public class PostingController {
 		return postings.myPostings(me);
 	}
 
+	// 구단 공개 프로필 (/orgs/[id]) 의 공고 목록 — 누구나. /api/orgs/me/postings 가 먼저 잡힘
+	@GetMapping("/api/orgs/{id}/postings")
+	public List<JobPosting> orgPostings(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
+		return postings.orgPostings(id, me);
+	}
+
 	@GetMapping("/api/players/{id}/matches")
 	public List<JobPosting> matches(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
 		return postings.matches(id, me);
