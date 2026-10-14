@@ -141,6 +141,44 @@ class ApplicationFlowTest {
 	}
 
 	@Test
+	void 내_공고_목록의_지원자_수와_새_지원() throws Exception {
+		Cookie org = signupOrg("apply-org-c@lftall.gg", "Count Apply");
+		Cookie player = signupPlayer("apply-player-c@lftall.gg", "ApplyCount");
+		completeProfile(player);
+		String postingId = createPosting(org, "PLAYER");
+		String base = "/api/postings/" + postingId + "/applications";
+		String item = "$[?(@.postingId == '" + postingId + "')]";
+
+		// 지원 없음 → 0 · false (내 공고 목록에서만)
+		mvc.perform(get("/api/orgs/me/postings").cookie(org))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath(item + ".applicantCount").value(0))
+				.andExpect(jsonPath(item + ".hasNewApplicants").value(false));
+		mvc.perform(get("/api/postings/" + postingId)).andExpect(jsonPath("$.applicantCount").doesNotExist());
+
+		// 지원 → 1 · true
+		mvc.perform(post(base).cookie(player).contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"\"}"))
+				.andExpect(status().isCreated());
+		mvc.perform(get("/api/orgs/me/postings").cookie(org))
+				.andExpect(jsonPath(item + ".applicantCount").value(1))
+				.andExpect(jsonPath(item + ".hasNewApplicants").value(true));
+
+		// 24시간 지난 지원 → 수는 그대로 · 새 지원 아님
+		jdbc.update("UPDATE applications SET applied_at = now() - interval '25 hours' WHERE posting_id = ?::uuid",
+				postingId);
+		mvc.perform(get("/api/orgs/me/postings").cookie(org))
+				.andExpect(jsonPath(item + ".applicantCount").value(1))
+				.andExpect(jsonPath(item + ".hasNewApplicants").value(false));
+
+		// 취소 → 0 · 비로그인 → 401
+		mvc.perform(delete(base + "/me").cookie(player)).andExpect(status().isNoContent());
+		mvc.perform(get("/api/orgs/me/postings").cookie(org))
+				.andExpect(jsonPath(item + ".applicantCount").value(0))
+				.andExpect(jsonPath(item + ".hasNewApplicants").value(false));
+		mvc.perform(get("/api/orgs/me/postings")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
 	void 구단_계정_미완성_프로필_마감_공고_남의_공고는_거절() throws Exception {
 		Cookie org = signupOrg("apply-org-a@lftall.gg", "Alpha Apply");
 		Cookie other = signupOrg("apply-org-b@lftall.gg", "Bravo Apply");
