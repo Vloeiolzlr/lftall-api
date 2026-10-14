@@ -8,7 +8,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -164,6 +166,25 @@ public class PostingRepository {
 	/** 내 공고 전체 — 마감 · 숨김 포함, 최근 등록순 */
 	public List<PostingData> findByOrg(UUID orgId) {
 		return jdbc.query(SELECT + " WHERE p.org_id = ? ORDER BY p.created_at DESC", this::map, orgId);
+	}
+
+	/** 공고별 지원 집계 (취소 제외) — 내 공고 목록에 붙임 */
+	record ApplicantStats(int count, boolean hasNew) {
+	}
+
+	/** 구단의 공고마다 지원 수 · since 이후 지원 여부를 쿼리 한 번으로. 지원이 없는 공고는 빠짐 */
+	public Map<UUID, ApplicantStats> applicantStats(UUID orgId, Instant since) {
+		Map<UUID, ApplicantStats> out = new HashMap<>();
+		jdbc.query("""
+				SELECT a.posting_id, count(*) AS n, bool_or(a.applied_at >= ?) AS fresh
+				FROM applications a JOIN postings p ON p.id = a.posting_id
+				WHERE p.org_id = ? AND a.canceled_at IS NULL
+				GROUP BY a.posting_id""",
+				rs -> {
+					out.put(rs.getObject("posting_id", UUID.class),
+							new ApplicantStats(rs.getInt("n"), rs.getBoolean("fresh")));
+				}, Timestamp.from(since), orgId);
+		return out;
 	}
 
 	/** 같은 구단의 다른 공고 (상세 아래) — 모집 중 먼저, 최근 등록순 */

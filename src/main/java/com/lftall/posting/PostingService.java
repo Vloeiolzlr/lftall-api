@@ -1,5 +1,6 @@
 package com.lftall.posting;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -30,6 +31,7 @@ import com.lftall.posting.PostingDtos.Page;
 import com.lftall.posting.PostingDtos.PostingForm;
 import com.lftall.posting.PostingDtos.PostingSection;
 import com.lftall.posting.PostingDtos.Saved;
+import com.lftall.posting.PostingRepository.ApplicantStats;
 import com.lftall.posting.PostingRepository.ListFilter;
 import com.lftall.posting.PostingRepository.MatchTarget;
 import com.lftall.posting.PostingRepository.OrgData;
@@ -54,6 +56,9 @@ public class PostingService {
 	private static final int MAX_ITEMS = 30;
 	private static final int MAX_PAGE_SIZE = 50;
 	private static final int OTHER_POSTINGS = 5;
+	/** 내 공고 목록의 "새 지원" — 이 시간 안에 들어온 지원 */
+	private static final Duration NEW_APPLICANT_WINDOW = Duration.ofHours(24);
+	private static final ApplicantStats NO_APPLICANTS = new ApplicantStats(0, false);
 	private static final int MATCHES = 20;
 
 	private final PostingRepository postings;
@@ -163,10 +168,15 @@ public class PostingService {
 				p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others);
 	}
 
-	/** GET /api/orgs/me/postings — 마감 · 숨김 포함 전체, 조회수 포함 */
+	/** GET /api/orgs/me/postings — 마감 · 숨김 포함 전체, 조회수 · 지원 집계(취소 제외 수 · 24시간 안 새 지원) 포함 */
 	@Transactional(readOnly = true)
 	public List<JobPosting> myPostings(AuthSession viewer) {
-		return postings.findByOrg(myOrg(viewer).id()).stream().map(p -> toJobPosting(p, true)).toList();
+		UUID orgId = myOrg(viewer).id();
+		var stats = postings.applicantStats(orgId, Instant.now().minus(NEW_APPLICANT_WINDOW));
+		return postings.findByOrg(orgId).stream().map(p -> {
+			var s = stats.getOrDefault(p.id, NO_APPLICANTS);
+			return withApplicants(toJobPosting(p, true), s);
+		}).toList();
 	}
 
 	/**
@@ -358,7 +368,14 @@ public class PostingService {
 				new OrgBrief(p.orgId.toString(), p.orgName, p.orgLogoUrl, p.orgVerified),
 				p.title, Game.valueOf(p.game).label(), p.kind, p.position, p.requiredTier, p.employmentType,
 				p.level, Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt,
-				withViews ? p.views : null);
+				withViews ? p.views : null, null, null);
+	}
+
+	/** 내 공고 목록에만 붙는 지원 집계 */
+	private static JobPosting withApplicants(JobPosting j, ApplicantStats s) {
+		return new JobPosting(j.postingId(), j.org(), j.title(), j.gameTitle(), j.kind(), j.position(),
+				j.requiredTier(), j.employmentType(), j.level(), j.region(), j.description(), j.status(),
+				j.deadline(), j.createdAt(), j.views(), s.count(), s.hasNew());
 	}
 
 	private static UUID uuid(String id) {
