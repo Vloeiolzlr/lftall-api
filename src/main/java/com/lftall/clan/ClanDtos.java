@@ -101,12 +101,30 @@ public final class ClanDtos {
 			Recruiting recruiting,
 			List<ClanMember> members,
 			List<ClanDivision> divisions,
-			List<Object> matches,      // 클랜대전 단계에서 채움 — 지금은 []
+			List<ClanMatch> matches,   // 게임 팀마다 확정 경기 최근 20개 (7-13)
 			List<JoinRequest> requests, // 대기 중인 가입 신청 — 클랜장 · 운영진에게만
 			Boolean myRequestPending) {
 	}
 
 	public record Rank(int value, int of) {
+	}
+
+	/**
+	 * ClanMatch — 확정된 클랜대전 한 경기. 타입의 date("2026.10.03", 화면 문자열) 대신 경기 시각 ISO,
+	 * game(팀 게임 표시값)을 더해 프론트가 팀별로 거름 — BACKEND.md 10장 (7-13 결정). score · ratingDelta 는 이 클랜 기준
+	 */
+	public record ClanMatch(
+			String matchId,
+			String result,             // W · L
+			Opponent opponent,
+			String kind,               // 매치 · 시즌 리그
+			String game,
+			Instant date,
+			String score,
+			int ratingDelta) {
+	}
+
+	public record Opponent(String tag, String name) {
 	}
 
 	public record Record(int w, int l) {
@@ -193,7 +211,7 @@ public final class ClanDtos {
 	/**
 	 * PATCH /api/clans/{id} 요청 = Partial<ClanSettings> — 보낸 칸만 바꿈 (null = 그대로).
 	 * recruit 는 게임 팀별 모집 (키는 게임 표시값 · 코드 둘 다), open · want · minTier 는 대표 팀 모집.
-	 * name · tag · intro · schedule 은 클랜장만, 나머지는 운영진도
+	 * name · tag · intro · schedule 은 클랜장만, 나머지(discordInvite 포함)는 운영진도
 	 */
 	public record ClanSettings(
 			Map<String, DivisionRecruit> recruit,
@@ -205,11 +223,19 @@ public final class ClanDtos {
 			String name,
 			String tag,
 			String intro,
-			String schedule) {
+			String schedule,
+			String discordInvite) {    // discord.gg 초대 링크, "" = 지움 (클랜장 · 운영진, 7-13)
 	}
 
 	/** PATCH /api/clans/{id}/members/{playerId} 요청 { role } — STAFF · MEMBER */
 	public record RoleForm(String role) {
+	}
+
+	/**
+	 * GET /api/clans/{id}/discord — 관리 화면 디스코드 카드 (7-13). botPresent = 봇이 아직 서버에 있음,
+	 * 봇이 없으면 name · members 는 null (디스코드가 알려 주지 않음)
+	 */
+	public record DiscordStatus(String serverId, String name, Integer members, boolean botPresent) {
 	}
 
 	/** POST /api/clans/{id}/transfer 요청 { playerId } */

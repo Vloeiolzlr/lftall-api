@@ -24,6 +24,7 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.clan.ClanDtos.ClanDivision;
 import com.lftall.clan.ClanDtos.ClanForm;
+import com.lftall.clan.ClanDtos.ClanMatch;
 import com.lftall.clan.ClanDtos.ClanMember;
 import com.lftall.clan.ClanDtos.ClanProfile;
 import com.lftall.clan.ClanDtos.DiscordServerCheck;
@@ -31,10 +32,12 @@ import com.lftall.clan.ClanDtos.DivisionForm;
 import com.lftall.clan.ClanDtos.DivisionRecruit;
 import com.lftall.clan.ClanDtos.ListClan;
 import com.lftall.clan.ClanDtos.ListTeam;
+import com.lftall.clan.ClanDtos.Opponent;
 import com.lftall.clan.ClanDtos.Rank;
 import com.lftall.clan.ClanDtos.Record;
 import com.lftall.clan.ClanDtos.Recruiting;
 import com.lftall.clan.ClanRepository.ClanRow;
+import com.lftall.clan.ClanRepository.MatchRow;
 import com.lftall.clan.ClanRepository.MemberRow;
 import com.lftall.clan.ClanRepository.Player;
 import com.lftall.clan.ClanRepository.TeamMemberRow;
@@ -42,6 +45,7 @@ import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.discord.DiscordLinkRepository;
+import com.lftall.war.WarRules;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -63,6 +67,7 @@ public class ClanService {
 	private static final Set<String> SERVERS = Set.of("KR", "ASIA", "NA");
 	private static final String PLACING = "배치 중";
 	private static final int PLACEMENT_GAMES = 5;
+	private static final int MATCHES_PER_TEAM = 20;
 
 	private final ClanRepository clans;
 	private final DiscordServerChecker discord;
@@ -254,6 +259,7 @@ public class ClanService {
 					t.rating(), league(t), new DivisionRecruit(t.recruitOpen(), t.recruitWant(), orEmpty(t.recruitMinTier())),
 					new Record(t.wins(), t.losses()), null))
 			.toList();
+		var matches = clans.matches(clanId, MATCHES_PER_TEAM).stream().map(ClanService::match).toList();
 		var recruiting = new Recruiting(main.recruitOpen(), main.recruitWant(), orEmpty(main.recruitMinTier()),
 				orEmpty(c.recruitResponse()), clans.openRecruitId(clanId).map(UUID::toString).orElse(null));
 
@@ -266,7 +272,7 @@ public class ClanService {
 				main.server(), "APPROVED".equals(c.status()), foundedYear, c.intro(), orEmpty(c.about()),
 				main.rating(), 2, new Rank(0, 0), new Record(main.wins(), main.losses()), orEmpty(c.schedule()),
 				orEmpty(c.voice()), leaderName, myRole.isPresent() ? c.discordInvite() : null, recruiting, memberList,
-				divisions, List.of(), staff ? joins.pending(clanId) : null, myRequestPending);
+				divisions, matches, staff ? joins.pending(clanId) : null, myRequestPending);
 	}
 
 	// ─────────── 안쪽 ───────────
@@ -289,6 +295,14 @@ public class ClanService {
 		return new ClanMember(m.playerId().toString(), m.nickname(), m.role(),
 				inMain == null ? "" : inMain.position(), inMain == null ? "" : inMain.tier(),
 				inMain == null ? 0 : inMain.matches(), m.joinedAt(), games.isEmpty() ? null : games);
+	}
+
+	/** 확정 경기 → ClanMatch (score · ratingDelta 는 이 클랜 기준, 클랜대전 화면 기록과 같은 규칙) */
+	private static ClanMatch match(MatchRow m) {
+		String score = m.mineIsA() ? m.finalScore() : WarRules.flip(m.finalScore());
+		return new ClanMatch(m.id().toString(), m.won() ? "W" : "L", new Opponent(m.oppTag(), m.oppName()),
+				"SEASON".equals(m.kind()) ? "시즌 리그" : "매치", Game.valueOf(m.game()).label(), m.startsAt(), score,
+				m.delta() == null ? 0 : m.delta());
 	}
 
 	private static String league(TeamRow t) {
