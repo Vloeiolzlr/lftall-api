@@ -9,8 +9,11 @@ import java.util.Optional;
  */
 public interface DiscordClient {
 
-	/** 디스코드 승인 화면 주소. scope 예: "identify guilds.join" · "bot identify". fake 면 우리 콜백으로 바로 */
-	String authorizeUrl(String scope, String redirectUri, String state, String fakeServerId);
+	/**
+	 * 디스코드 승인 화면 주소. scope 예: "identify guilds.join" · "bot identify". fake 면 우리 콜백으로 바로.
+	 * serverId 를 주면 봇 초대 화면에서 그 서버를 미리 골라 둠 (가짜는 그 서버로 바로 초대, 7-13)
+	 */
+	String authorizeUrl(String scope, String redirectUri, String state, String serverId);
 
 	/** 승인 코드 → 회원 토큰 (봇 초대면 guildId 도 옴) */
 	Token exchange(String code, String redirectUri);

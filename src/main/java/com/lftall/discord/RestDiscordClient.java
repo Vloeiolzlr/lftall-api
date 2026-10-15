@@ -49,7 +49,7 @@ public class RestDiscordClient implements DiscordClient {
 	}
 
 	@Override
-	public String authorizeUrl(String scope, String redirectUri, String state, String fakeServerId) {
+	public String authorizeUrl(String scope, String redirectUri, String state, String serverId) {
 		var b = UriComponentsBuilder.fromUriString(AUTHORIZE)
 				.queryParam("client_id", clientId)
 				.queryParam("response_type", "code")
@@ -58,6 +58,9 @@ public class RestDiscordClient implements DiscordClient {
 				.queryParam("state", state);
 		if (scope.contains("bot")) {
 			b.queryParam("permissions", BOT_PERMISSIONS).queryParam("integration_type", 0);
+			if (serverId != null) { // 다시 초대 — 클랜 서버만 고를 수 있게
+				b.queryParam("guild_id", serverId).queryParam("disable_guild_select", true);
+			}
 		}
 		return b.encode().build().toUriString();
 	}
