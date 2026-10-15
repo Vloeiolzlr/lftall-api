@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.clan.ClanDtos.ClanSettings;
+import com.lftall.clan.ClanDtos.DiscordStatus;
 import com.lftall.clan.ClanDtos.DivisionRecruit;
 import com.lftall.clan.ClanDtos.ManageJoinRequest;
 import com.lftall.clan.ClanDtos.ManageView;
@@ -39,23 +42,32 @@ import com.lftall.notification.Notifier;
  *   내보내기와 같이 모든 팀 명단에서 빠지고 팀장이던 팀은 클랜장에게, 바로 다시 신청 가능. 클랜장 · 운영진에게 알림
  * - 해체: 클랜장만, 심사 중 · 인증 클랜. DISBANDED 로 남기고 클랜원 · 명단은 지움, 대기 신청 · 열린 모집 글 마감
  * - 해체로 마감된 가입 신청은 신청자에게 마감 알림 (#33). 디스코드 역할 회수는 로그만 (5-2 단계)
+ * - 디스코드 (7-13 결정): discordInvite 는 운영진도. discord.gg/코드 · discord.com/invite/코드 를 받아
+ *   https://discord.gg/코드 로 저장, "" 는 지움, 그 밖은 400 DISCORD_INVITE_INVALID.
+ *   봇 상태(GET /api/clans/{id}/discord)는 클랜장 · 운영진만, 봇이 없으면 botPresent=false
  */
 @Service
 public class ClanManageService {
 
 	private static final Logger log = LoggerFactory.getLogger(ClanManageService.class);
 
+	/** 디스코드 초대 링크 — 앞의 https:// · www. 는 있어도 없어도 됨 */
+	private static final Pattern DISCORD_INVITE = Pattern.compile(
+			"^(?:https?://)?(?:www\\.)?(?:discord\\.gg/|(?:discord|discordapp)\\.com/invite/)([A-Za-z0-9-]{2,32})/?$");
+
 	private final ClanRepository clans;
 	private final ClanManageRepository manage;
 	private final ClanService profiles;
 	private final Notifier notifier;
+	private final DiscordServerChecker discord;
 
 	public ClanManageService(ClanRepository clans, ClanManageRepository manage, ClanService profiles,
-			Notifier notifier) {
+			Notifier notifier, DiscordServerChecker discord) {
 		this.clans = clans;
 		this.manage = manage;
 		this.notifier = notifier;
 		this.profiles = profiles;
+		this.discord = discord;
 	}
 
 	/** GET /api/clans/me/manage */
@@ -122,6 +134,9 @@ public class ClanManageService {
 		if (s.autoDecline() != null) {
 			manage.updateAutoDecline(clan.id(), s.autoDecline());
 		}
+		if (s.discordInvite() != null) {
+			manage.updateInvite(clan.id(), invite(s.discordInvite()));
+		}
 		List<TeamRow> teams = clans.teams(clan.id());
 		TeamRow main = teams.getFirst();
 		var touched = new ArrayList<String>();
@@ -144,6 +159,19 @@ public class ClanManageService {
 					s.want() != null ? want(s.want()) : main.recruitWant(),
 					s.minTier() != null ? minTier(s.minTier()) : main.recruitMinTier());
 		}
+	}
+
+	/** GET /api/clans/{id}/discord — 봇이 클랜 디스코드 서버에 아직 있는지 (클랜장 · 운영진만) */
+	@Transactional(readOnly = true)
+	public DiscordStatus discordStatus(String id, AuthSession viewer) {
+		if (viewer == null) {
+			throw ApiException.unauthorized();
+		}
+		ClanRow clan = approvedClan(id);
+		staffRole(clan.id(), viewer);
+		return discord.check(clan.discordServerId(), viewer.userId())
+			.map(c -> new DiscordStatus(clan.discordServerId(), c.name(), c.members(), true))
+			.orElseGet(() -> new DiscordStatus(clan.discordServerId(), null, null, false));
 	}
 
 	/** PATCH /api/clans/{id}/members/{playerId} { role } — 클랜장만 */
@@ -230,6 +258,20 @@ public class ClanManageService {
 	}
 
 	// ─────────── 안쪽 ───────────
+
+	/** 초대 링크 → https://discord.gg/코드, "" 는 지움(null) */
+	private static String invite(String raw) {
+		String v = raw.strip();
+		if (v.isEmpty()) {
+			return null;
+		}
+		Matcher m = DISCORD_INVITE.matcher(v);
+		if (!m.matches()) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "DISCORD_INVITE_INVALID",
+					"디스코드 초대 링크(discord.gg/…)를 넣어 주세요");
+		}
+		return "https://discord.gg/" + m.group(1);
+	}
 
 	/** 인증 클랜만 (심사 중 · 반려 · 해체 · 없는 클랜은 404) */
 	private ClanRow approvedClan(String id) {

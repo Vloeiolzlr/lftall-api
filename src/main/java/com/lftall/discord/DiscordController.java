@@ -24,7 +24,9 @@ import jakarta.servlet.http.HttpServletResponse;
  * POST   /api/me/discord                              → { handle } | 400 DISCORD_NOT_LINKED
  * DELETE /api/me/discord                              → 204 | 409 DISCORD_LOGIN_ACCOUNT
  * GET    /api/clans/discord/invite?redirect=           → 디스코드 봇 초대 화면 (가짜 디스코드면 &serverId= 로 서버 고름)
- * GET    /api/clans/discord/callback                   → {WEB_URL}/me/clan/new?discord=invited | error&code=…
+ *        &clanId=                                      → 봇 다시 초대 (클랜 서버 미리 고름, 클랜장 · 운영진, 7-13)
+ * GET    /api/clans/discord/callback                   → {WEB_URL}{redirect}?discord=invited | error&code=…
+ *                                                         (기본 /me/clan/new, 다시 초대면 /me/clan)
  */
 @RestController
 public class DiscordController {
@@ -61,8 +63,9 @@ public class DiscordController {
 
 	@GetMapping("/api/clans/discord/invite")
 	public void invite(@AuthenticationPrincipal AuthSession me, @RequestParam(required = false) String redirect,
-			@RequestParam(required = false) String serverId, HttpServletResponse res) throws IOException {
-		res.sendRedirect(links.inviteStart(me, redirect, serverId, res));
+			@RequestParam(required = false) String serverId, @RequestParam(required = false) String clanId,
+			HttpServletResponse res) throws IOException {
+		res.sendRedirect(links.inviteStart(me, redirect, serverId, clanId, res));
 	}
 
 	@GetMapping("/api/clans/discord/callback")

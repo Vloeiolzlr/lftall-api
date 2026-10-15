@@ -39,6 +39,11 @@ public class ClanRepository {
 	record TeamMemberRow(UUID userId, String game, String position, String tier, int matches) {
 	}
 
+	/** 확정 경기 한 줄 — mineIsA = 이 클랜 팀이 a 쪽 (final_score 는 a 기준), delta 는 이 클랜 팀 쪽 */
+	record MatchRow(UUID id, String game, boolean mineIsA, boolean won, String oppTag, String oppName, String kind,
+			Instant startsAt, String finalScore, Integer delta) {
+	}
+
 	/** 등록할 때 쓰는 클랜장 선수 정보 (대표 게임 · 포지션 · 티어) */
 	record Player(UUID playerId, String nickname, String game, String position, String tier) {
 	}
@@ -123,6 +128,28 @@ public class ClanRepository {
 				(rs, i) -> new TeamMemberRow(rs.getObject("user_id", UUID.class), rs.getString("game"),
 						rs.getString("position"), rs.getString("tier"), rs.getInt("matches")),
 				clanId);
+	}
+
+	/** 확정된 클랜대전 — 게임 팀마다 최근 경기 perTeam 개씩, 전체는 최근 경기 순 (7-13) */
+	public List<MatchRow> matches(UUID clanId, int perTeam) {
+		return jdbc.query("""
+				SELECT * FROM (
+				    SELECT w.id, t.game, w.team_a_id = t.id AS mine_is_a, w.winner_team_id = t.id AS won,
+				           oc.tag::text AS opp_tag, oc.name AS opp_name, w.kind, w.starts_at, w.final_score,
+				           CASE WHEN w.team_a_id = t.id THEN w.a_delta ELSE w.b_delta END AS delta,
+				           row_number() OVER (PARTITION BY t.id ORDER BY w.starts_at DESC, w.id DESC) AS rn
+				    FROM clan_teams t
+				    JOIN clan_wars w ON (w.team_a_id = t.id OR w.team_b_id = t.id) AND w.state = 'DONE'
+				    JOIN clan_teams o ON o.id = CASE WHEN w.team_a_id = t.id THEN w.team_b_id ELSE w.team_a_id END
+				    JOIN clans oc ON oc.id = o.clan_id
+				    WHERE t.clan_id = ?) x
+				WHERE rn <= ?
+				ORDER BY starts_at DESC, id DESC""",
+				(rs, i) -> new MatchRow(rs.getObject("id", UUID.class), rs.getString("game"),
+						rs.getBoolean("mine_is_a"), rs.getBoolean("won"), rs.getString("opp_tag"),
+						rs.getString("opp_name"), rs.getString("kind"), instant(rs, "starts_at"),
+						rs.getString("final_score"), rs.getObject("delta", Integer.class)),
+				clanId, perTeam);
 	}
 
 	/** 이 클랜에서 내 역할 (LEADER · STAFF · MEMBER), 클랜원이 아니면 빈 값 */

@@ -41,6 +41,8 @@ import jakarta.servlet.http.HttpServletResponse;
  *   프로필의 디스코드(연결된 핸들)도 사라짐
  * - 봇 초대: GET /api/clans/discord/invite?redirect= → 디스코드 봇 초대(bot identify) → /api/clans/discord/callback
  *   → "이 회원이 이 서버에 봇을 초대함" 기록 → {WEB_URL}{redirect}?discord=invited (verify 가 30분 안의 기록을 씀)
+ * - 봇 다시 초대 (7-13 결정): ?clanId= 를 붙이면 그 클랜 서버를 미리 골라 둠 (클랜장 · 운영진만, 아니면
+ *   ?discord=error&code=NOT_CLAN_STAFF). 다른 서버에 초대하면 기록하지 않고 ?discord=error&code=DISCORD_WRONG_SERVER
  * - 중간 상태(state · 돌아갈 주소)는 10분짜리 쿠키 하나 — 콜백의 state 와 같아야 진행
  */
 @Service
@@ -87,7 +89,7 @@ public class DiscordLinkService {
 		if (viewer == null) {
 			return login(back);
 		}
-		String state = start(res, LINK, back);
+		String state = start(res, LINK, back, null);
 		return discord.authorizeUrl("identify guilds.join", callback("/api/me/discord/callback"), state, null);
 	}
 
@@ -168,14 +170,26 @@ public class DiscordLinkService {
 
 	// ─────────── 봇 초대 (클랜 등록) ───────────
 
-	/** GET /api/clans/discord/invite — 봇 초대 화면 주소. fakeServerId 는 가짜 디스코드일 때만 씀 */
-	public String inviteStart(AuthSession viewer, String redirect, String fakeServerId, HttpServletResponse res) {
-		String back = back(redirect, "/me/clan/new");
+	/**
+	 * GET /api/clans/discord/invite — 봇 초대 화면 주소. fakeServerId 는 가짜 디스코드일 때만 씀.
+	 * clanId 가 있으면 다시 초대 — 그 클랜 서버를 미리 고르고 콜백에서 같은 서버인지 확인
+	 */
+	public String inviteStart(AuthSession viewer, String redirect, String fakeServerId, String clanId,
+			HttpServletResponse res) {
+		String back = back(redirect, clanId == null ? "/me/clan/new" : "/me/clan");
 		if (viewer == null) {
 			return login(back);
 		}
-		String state = start(res, BOT, back);
-		return discord.authorizeUrl("bot identify", callback("/api/clans/discord/callback"), state, fakeServerId);
+		String expect = null;
+		if (clanId != null) {
+			expect = clanServer(clanId, viewer.userId());
+			if (expect == null) {
+				return web(back, "error", "NOT_CLAN_STAFF");
+			}
+		}
+		String state = start(res, BOT, back, expect);
+		return discord.authorizeUrl("bot identify", callback("/api/clans/discord/callback"), state,
+				expect != null ? expect : fakeServerId);
 	}
 
 	/** GET /api/clans/discord/callback?code&state&guild_id */
@@ -198,6 +212,9 @@ public class DiscordLinkService {
 			if (server == null) {
 				return web(back, "error", "DISCORD_FAILED");
 			}
+			if (saved[2] != null && !saved[2].equals(server)) { // 다시 초대인데 클랜 서버가 아님
+				return web(back, "error", "DISCORD_WRONG_SERVER");
+			}
 			DiscordUser inviter = discord.me(token.accessToken());
 			links.saveInvite(viewer.userId(), server, inviter.id());
 			return web(back, "invited", null);
@@ -210,18 +227,29 @@ public class DiscordLinkService {
 
 	// ─────────── 안쪽 ───────────
 
-	/** state 를 만들어 쿠키에 (목적 · state · 돌아갈 주소) */
-	private String start(HttpServletResponse res, String purpose, String back) {
+	/** 다시 초대할 클랜의 디스코드 서버 — 인증 클랜의 클랜장 · 운영진이 아니면 null */
+	private String clanServer(String clanId, UUID userId) {
+		try {
+			return links.staffClanServer(UUID.fromString(clanId.strip()), userId).orElse(null);
+		}
+		catch (IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	/** state 를 만들어 쿠키에 (목적 · state · 돌아갈 주소 · 다시 초대면 클랜 서버) */
+	private String start(HttpServletResponse res, String purpose, String back, String expectServer) {
 		byte[] b = new byte[24];
 		RANDOM.nextBytes(b);
 		String state = Base64.getUrlEncoder().withoutPadding().encodeToString(b);
 		String value = Base64.getUrlEncoder().withoutPadding()
-				.encodeToString((purpose + "\n" + state + "\n" + back).getBytes(StandardCharsets.UTF_8));
+				.encodeToString((purpose + "\n" + state + "\n" + back + (expectServer == null ? "" : "\n" + expectServer))
+					.getBytes(StandardCharsets.UTF_8));
 		cookie(res, value, STATE_TTL);
 		return state;
 	}
 
-	/** 쿠키를 지우면서 { state, 돌아갈 주소 } — 없거나 목적이 다르면 null */
+	/** 쿠키를 지우면서 { state, 돌아갈 주소, 클랜 서버(없으면 null) } — 없거나 목적이 다르면 null */
 	private String[] finish(HttpServletRequest req, HttpServletResponse res, String purpose) {
 		String value = null;
 		if (req.getCookies() != null) {
@@ -236,12 +264,12 @@ public class DiscordLinkService {
 			return null;
 		}
 		try {
-			String[] p = new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8).split("\n", 3);
-			if (p.length != 3 || !purpose.equals(p[0])) {
+			String[] p = new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8).split("\n", 4);
+			if (p.length < 3 || !purpose.equals(p[0])) {
 				return null;
 			}
 			String back = OAuthCookieRepository.safeNext(p[2]);
-			return new String[] { p[1], back == null ? "/" : back };
+			return new String[] { p[1], back == null ? "/" : back, p.length == 4 ? p[3] : null };
 		}
 		catch (IllegalArgumentException e) {
 			return null;

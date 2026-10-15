@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -15,6 +17,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 /**
  * 가짜 디스코드 — 봇 토큰 없이 개발 · 테스트용. DM 은 보낸 척 기록만 (로그 + sent()).
  * - 승인 화면 없이 우리 콜백으로 바로 돌아감 (code = fake-…). 봇 초대는 ?serverId= 로 고른 서버
+ * - 봇 내보내기 흉내: kick(서버) 뒤엔 그 서버를 못 찾음, 그 서버로 봇을 다시 초대하면 돌아옴 (7-13)
  * - 서버 확인 (프론트 목업 MOCK_DISCORD 와 같은 세 가지): id 끝 …000 → 멤버 3명, …999 → 초대한 사람이 관리자 아님, 그 밖 → 통과
  * - DM: 디스코드 id 끝이 …403 이면 "DM 막힘" (permanent), …500 이면 일시 실패
  */
@@ -28,14 +31,18 @@ public class FakeDiscordClient implements DiscordClient {
 	private final Deque<SentDm> sent = new ConcurrentLinkedDeque<>();
 	private final Deque<DiscordUser> nextUsers = new ConcurrentLinkedDeque<>();
 	private final Deque<String> joined = new ConcurrentLinkedDeque<>();
+	private final Set<String> kicked = ConcurrentHashMap.newKeySet();
 
 	@Override
-	public String authorizeUrl(String scope, String redirectUri, String state, String fakeServerId) {
+	public String authorizeUrl(String scope, String redirectUri, String state, String serverId) {
 		var b = UriComponentsBuilder.fromUriString(redirectUri)
 				.queryParam("code", "fake-" + ThreadLocalRandom.current().nextInt(1_000_000))
 				.queryParam("state", state);
-		if (fakeServerId != null) {
-			b.queryParam("guild_id", fakeServerId);
+		if (serverId != null) {
+			b.queryParam("guild_id", serverId);
+			if (scope.contains("bot")) {
+				kicked.remove(serverId); // 봇을 다시 넣음
+			}
 		}
 		return b.encode().build().toUriString();
 	}
@@ -77,7 +84,7 @@ public class FakeDiscordClient implements DiscordClient {
 
 	@Override
 	public Optional<GuildSnapshot> guild(String guildId, String inviterUserId) {
-		if (guildId == null || !guildId.matches("^\\d{17,20}$")) {
+		if (guildId == null || !guildId.matches("^\\d{17,20}$") || kicked.contains(guildId)) {
 			return Optional.empty();
 		}
 		try {
@@ -111,6 +118,11 @@ public class FakeDiscordClient implements DiscordClient {
 	/** 다음 me() 가 돌려줄 계정 */
 	public void nextUser(DiscordUser user) {
 		nextUsers.add(user);
+	}
+
+	/** 봇을 그 서버에서 내보낸 것처럼 */
+	public void kick(String guildId) {
+		kicked.add(guildId);
 	}
 
 	/** addToGuild 기록 ("서버id/회원id") */
