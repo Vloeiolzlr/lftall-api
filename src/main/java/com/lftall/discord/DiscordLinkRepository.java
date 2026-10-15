@@ -86,6 +86,14 @@ public class DiscordLinkRepository {
 				userId, serverId, inviterDiscordId);
 	}
 
+	/** 봇 다시 초대 (7-13) — 인증 클랜의 클랜장 · 운영진이면 그 클랜의 디스코드 서버 */
+	public Optional<String> staffClanServer(UUID clanId, UUID userId) {
+		return jdbc.queryForList("""
+				SELECT c.discord_server_id FROM clans c JOIN clan_members m ON m.clan_id = c.id
+				WHERE c.id = ? AND c.status = 'APPROVED' AND m.user_id = ? AND m.role IN ('LEADER', 'STAFF')""",
+				String.class, clanId, userId).stream().findFirst();
+	}
+
 	/** 30분 안에 봇을 초대한 서버 */
 	public Optional<String> recentInvite(UUID userId) {
 		return jdbc.queryForList("""
