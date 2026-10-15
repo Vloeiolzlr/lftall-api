@@ -125,6 +125,11 @@ public class ClanManageRepository {
 		jdbc.update("UPDATE clans SET recruit_response = ? WHERE id = ?", response, clanId);
 	}
 
+	/** 클랜원에게 보이는 디스코드 초대 링크 — null = 지움 */
+	public void updateInvite(UUID clanId, String invite) {
+		jdbc.update("UPDATE clans SET discord_invite = ? WHERE id = ?", invite, clanId);
+	}
+
 	/** 저장만 — 가입 신청 차단은 티어 순서표를 만들 때 (2026-10-12 결정) */
 	public void updateAutoDecline(UUID clanId, boolean autoDecline) {
 		jdbc.update("UPDATE clans SET auto_decline = ? WHERE id = ?", autoDecline, clanId);

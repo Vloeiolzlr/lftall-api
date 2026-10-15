@@ -21,6 +21,7 @@ import com.lftall.clan.ClanDtos.ClanProfile;
 import com.lftall.clan.ClanDtos.ClanSettings;
 import com.lftall.clan.ClanDtos.Created;
 import com.lftall.clan.ClanDtos.DiscordServerCheck;
+import com.lftall.clan.ClanDtos.DiscordStatus;
 import com.lftall.clan.ClanDtos.DivisionForm;
 import com.lftall.clan.ClanDtos.JoinForm;
 import com.lftall.clan.ClanDtos.ListClan;
@@ -37,7 +38,8 @@ import com.lftall.clan.ClanDtos.TransferForm;
  * DELETE /api/clans/{id}/join-requests/me   → 204 (내 대기 신청 취소)
  * POST   /api/clans/{id}/join-requests/{requestId}/approve | decline → 204 (클랜장 · 운영진)
  * GET    /api/clans/me/manage               → ManageView (클랜장 · 운영진, 아니면 404 → 프론트가 null)
- * PATCH  /api/clans/{id}                    → 204 (모집은 운영진도, 이름 · 태그 · 소개 · 정기 활동은 클랜장만)
+ * PATCH  /api/clans/{id}                    → 204 (모집 · 초대 링크는 운영진도, 이름 · 태그 · 소개 · 정기 활동은 클랜장만)
+ * GET    /api/clans/{id}/discord            → DiscordStatus (클랜장 · 운영진, 봇이 서버에 있는지)
  * PATCH  /api/clans/{id}/members/{playerId} → 204 { role } (클랜장만)
  * DELETE /api/clans/{id}/members/{playerId} → 204 (클랜장 · 운영진)
  * DELETE /api/clans/{id}/members/me        → 204 (클랜원 · 운영진 본인 탈퇴, 클랜장은 409 LEADER_CANNOT_LEAVE)
@@ -127,6 +129,12 @@ public class ClanController {
 	public void update(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
 			@RequestBody ClanSettings settings) {
 		manage.update(id, me, settings);
+	}
+
+	// GET 은 열려 있음 → 비로그인이면 서비스에서 401
+	@GetMapping("/{id}/discord")
+	public DiscordStatus discordStatus(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
+		return manage.discordStatus(id, me);
 	}
 
 	@PatchMapping("/{id}/members/{playerId}")
