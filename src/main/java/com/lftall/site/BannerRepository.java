@@ -19,18 +19,18 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class BannerRepository {
 
-	/** 한 줄. enabled = 노출 켜짐 (프론트 on) */
-	public record Row(UUID id, String slot, int sortOrder, String name, String imageUrl, String alt, String href,
-			boolean newTab, LocalDate startOn, LocalDate endOn, boolean enabled, Instant updatedAt) {
+	/** 한 줄. enabled = 노출 켜짐 (프론트 on). mobileImageUrl '' = 없음 (V20) */
+	public record Row(UUID id, String slot, int sortOrder, String name, String imageUrl, String mobileImageUrl,
+			String alt, String href, boolean newTab, LocalDate startOn, LocalDate endOn, boolean enabled, Instant updatedAt) {
 	}
 
 	/** 저장할 값 (아이디 · 순서 빼고) */
-	public record Fields(String name, String imageUrl, String alt, String href, boolean newTab, LocalDate startOn,
+	public record Fields(String name, String imageUrl, String mobileImageUrl, String alt, String href, boolean newTab, LocalDate startOn,
 			LocalDate endOn, boolean enabled) {
 	}
 
 	private static final String COLUMNS = """
-			id, slot, sort_order, name, image_url, alt, href, new_tab, start_on, end_on, enabled, updated_at""";
+			id, slot, sort_order, name, image_url, mobile_image_url, alt, href, new_tab, start_on, end_on, enabled, updated_at""";
 
 	private final JdbcTemplate jdbc;
 
@@ -62,24 +62,25 @@ public class BannerRepository {
 
 	public UUID insert(String slot, int sortOrder, Fields f) {
 		return jdbc.queryForObject("""
-				INSERT INTO banners (slot, sort_order, name, image_url, alt, href, new_tab, start_on, end_on, enabled)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-				RETURNING id""", UUID.class, slot, sortOrder, f.name(), f.imageUrl(), f.alt(), f.href(), f.newTab(),
+				INSERT INTO banners (slot, sort_order, name, image_url, mobile_image_url, alt, href, new_tab, start_on,
+				                     end_on, enabled)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				RETURNING id""", UUID.class, slot, sortOrder, f.name(), f.imageUrl(), f.mobileImageUrl(), f.alt(), f.href(), f.newTab(),
 				date(f.startOn()), date(f.endOn()), f.enabled());
 	}
 
 	/** 바뀐 게 있을 때만 고침 (그래야 updated_at 이 그대로 남음). 고쳤으면 true */
 	public boolean update(UUID id, int sortOrder, Fields f) {
 		return jdbc.update("""
-				UPDATE banners SET sort_order = ?, name = ?, image_url = ?, alt = ?, href = ?, new_tab = ?,
-				                   start_on = ?, end_on = ?, enabled = ?
+				UPDATE banners SET sort_order = ?, name = ?, image_url = ?, mobile_image_url = ?, alt = ?, href = ?,
+				                   new_tab = ?, start_on = ?, end_on = ?, enabled = ?
 				WHERE id = ?
-				  AND (sort_order, name, image_url, alt, href, new_tab, start_on, end_on, enabled)
-				      IS DISTINCT FROM (?, ?, ?, ?, ?, ?, ?::date, ?::date, ?)""",
-				sortOrder, f.name(), f.imageUrl(), f.alt(), f.href(), f.newTab(), date(f.startOn()), date(f.endOn()),
-				f.enabled(), id,
-				sortOrder, f.name(), f.imageUrl(), f.alt(), f.href(), f.newTab(), date(f.startOn()), date(f.endOn()),
-				f.enabled()) > 0;
+				  AND (sort_order, name, image_url, mobile_image_url, alt, href, new_tab, start_on, end_on, enabled)
+				      IS DISTINCT FROM (?, ?, ?, ?, ?, ?, ?, ?::date, ?::date, ?)""",
+				sortOrder, f.name(), f.imageUrl(), f.mobileImageUrl(), f.alt(), f.href(), f.newTab(),
+				date(f.startOn()), date(f.endOn()), f.enabled(), id,
+				sortOrder, f.name(), f.imageUrl(), f.mobileImageUrl(), f.alt(), f.href(), f.newTab(),
+				date(f.startOn()), date(f.endOn()), f.enabled()) > 0;
 	}
 
 	public void delete(Collection<UUID> ids) {
@@ -107,7 +108,7 @@ public class BannerRepository {
 		Date start = rs.getDate("start_on");
 		Date end = rs.getDate("end_on");
 		return new Row(rs.getObject("id", UUID.class), rs.getString("slot"), rs.getInt("sort_order"),
-				rs.getString("name"), rs.getString("image_url"), rs.getString("alt"), rs.getString("href"),
+				rs.getString("name"), rs.getString("image_url"), rs.getString("mobile_image_url"), rs.getString("alt"), rs.getString("href"),
 				rs.getBoolean("new_tab"), start == null ? null : start.toLocalDate(),
 				end == null ? null : end.toLocalDate(), rs.getBoolean("enabled"),
 				rs.getTimestamp("updated_at").toInstant());

@@ -34,6 +34,7 @@ import com.lftall.site.SiteDtos.PublicBanner;
  * - 슬롯 저장: 보낸 목록이 슬롯의 전부 (없는 배너는 지움, "new-…" 처럼 없는 아이디는 새로, 배열 순서 = 노출 순서)
  *   개수 제한 hero 6 · band 5 · list 3 (꺼짐 · 종료 포함) → 400 BANNER_LIMIT. 이미지 필수, 링크는 빈칸 · https:// · / 만,
  *   시작일 ≤ 종료일, 다른 슬롯의 배너 아이디 → 400 VALIDATION_FAILED
+ * - 모바일 이미지 (7-15-6, #78): 띠 · 목록만, 선택 ("" = 없음). 히어로에 넣으면 400 VALIDATION_FAILED
  * - 노출 판정 "오늘" = 한국 날짜, 종료일 당일까지 노출
  * - 처리 기록 SITE (배너 등록 · 수정 · 삭제 한 건씩, 순서만 바뀌면 "배너 순서 변경" 한 줄), 바로가기 banners
  */
@@ -79,7 +80,7 @@ public class BannerService {
 			throw invalid("slot 은 hero · band · list 중 하나입니다");
 		}
 		return repo.live(slot, LocalDate.now(ZONE)).stream()
-				.map(r -> new PublicBanner(r.id().toString(), r.imageUrl(), r.alt(), r.href(), r.newTab()))
+				.map(r -> new PublicBanner(r.id().toString(), r.imageUrl(), r.mobileImageUrl(), r.alt(), r.href(), r.newTab()))
 				.toList();
 	}
 
@@ -94,7 +95,7 @@ public class BannerService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "BANNER_LIMIT",
 					s.label() + " 슬롯은 최대 " + s.limit() + "개까지 등록할 수 있어요");
 		}
-		var fields = items.stream().map(BannerService::fields).toList();
+		var fields = items.stream().map(i -> fields(slot, i)).toList();
 
 		repo.lockSlot(slot);
 		Map<UUID, Row> existing = repo.inSlot(slot).stream()
@@ -147,15 +148,19 @@ public class BannerService {
 	}
 
 	private static AdminBanner admin(Row r) {
-		return new AdminBanner(r.id().toString(), r.name(), r.imageUrl(), r.alt(), r.href(), r.newTab(),
+		return new AdminBanner(r.id().toString(), r.name(), r.imageUrl(), r.mobileImageUrl(), r.alt(), r.href(), r.newTab(),
 				r.startOn() == null ? "" : r.startOn().toString(), r.endOn() == null ? "" : r.endOn().toString(),
 				r.enabled(), r.updatedAt());
 	}
 
-	private static Fields fields(BannerInput i) {
+	private static Fields fields(String slot, BannerInput i) {
 		String imageUrl = trim(i.imageUrl());
 		if (imageUrl.isEmpty()) {
 			throw invalid("배너 이미지를 올려 주세요");
+		}
+		String mobileImageUrl = trim(i.mobileImageUrl());
+		if (slot.equals("hero") && !mobileImageUrl.isEmpty()) {
+			throw invalid("히어로 배너는 모바일 이미지를 쓰지 않아요");
 		}
 		String href = trim(i.href());
 		if (!href.isEmpty() && !href.startsWith("https://") && !href.startsWith("/")) {
@@ -166,11 +171,12 @@ public class BannerService {
 		if (start != null && end != null && start.isAfter(end)) {
 			throw invalid("종료일은 시작일과 같거나 뒤여야 합니다");
 		}
-		return new Fields(name(i), imageUrl, trim(i.alt()), href, i.newTab(), start, end, i.on());
+		return new Fields(name(i), imageUrl, mobileImageUrl, trim(i.alt()), href, i.newTab(), start, end, i.on());
 	}
 
 	private static boolean same(Row r, Fields f) {
-		return r.name().equals(f.name()) && r.imageUrl().equals(f.imageUrl()) && r.alt().equals(f.alt())
+		return r.name().equals(f.name()) && r.imageUrl().equals(f.imageUrl())
+				&& r.mobileImageUrl().equals(f.mobileImageUrl()) && r.alt().equals(f.alt())
 				&& r.href().equals(f.href()) && r.newTab() == f.newTab() && Objects.equals(r.startOn(), f.startOn())
 				&& Objects.equals(r.endOn(), f.endOn()) && r.enabled() == f.enabled();
 	}
@@ -180,9 +186,10 @@ public class BannerService {
 				"banners");
 	}
 
-	/** "2026.10.10 → 2026.10.31" (+ " · 노출 끔") */
+	/** "2026.10.10 → 2026.10.31" (+ " · 모바일 이미지" + " · 노출 끔") */
 	private static String note(Fields f) {
-		return period(f.startOn(), f.endOn()) + (f.enabled() ? "" : " · 노출 끔");
+		return period(f.startOn(), f.endOn()) + (f.mobileImageUrl().isEmpty() ? "" : " · 모바일 이미지")
+				+ (f.enabled() ? "" : " · 노출 끔");
 	}
 
 	private static String period(LocalDate start, LocalDate end) {
