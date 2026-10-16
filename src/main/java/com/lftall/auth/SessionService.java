@@ -130,7 +130,7 @@ public class SessionService {
 		return jdbc.update("DELETE FROM sessions WHERE user_id = ?", userId);
 	}
 
-	/** 만료된 세션 정리 — 나중에 @Scheduled + ShedLock 에서 부름 */
+	/** 만료된 세션 정리 — SessionPurgeJob 이 매일 부름 */
 	@Transactional
 	public int purgeExpired() {
 		return jdbc.update("DELETE FROM sessions WHERE expires_at <= now()");
