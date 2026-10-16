@@ -136,15 +136,15 @@ class SiteFlowTest {
 				.containsExactly("배너 등록", "배너 등록", "배너 수정", "배너 수정", "배너 삭제");
 
 		// 모바일 이미지 (7-15-6, #78): 띠 · 목록만, 없으면 "" · 히어로에 넣으면 400
-		save(op, "band", List.of(banner("new-1", "띠", url, "/postings", "", "", true).replace("\"alt\"",
-				"\"mobileImageUrl\":\"" + url + "\",\"alt\""))).andExpect(status().isNoContent());
+		save(op, "band", List.of(banner("new-1", "띠", url, "/postings", "", "", true).replace("\"alt\":",
+				"\"mobileImageUrl\":\"" + url + "\",\"alt\":"))).andExpect(status().isNoContent());
 		save(op, "list", List.of(banner("new-1", "목록", url, "", "", "", true))).andExpect(status().isNoContent());
 		mvc.perform(get("/api/banners").param("slot", "band")).andExpect(jsonPath("$[0].mobileImageUrl").value(url));
 		mvc.perform(get("/api/banners").param("slot", "list")).andExpect(jsonPath("$[0].mobileImageUrl").value(""));
 		mvc.perform(get("/api/admin/banners").cookie(op)).andExpect(jsonPath("$.band[0].mobileImageUrl").value(url))
 				.andExpect(jsonPath("$.hero[0].mobileImageUrl").value(""));
-		save(op, "hero", List.of(banner(b2, "트라이아웃", url, "/postings", "", "", true).replace("\"alt\"",
-				"\"mobileImageUrl\":\"" + url + "\",\"alt\""))).andExpect(status().isBadRequest())
+		save(op, "hero", List.of(banner(b2, "트라이아웃", url, "/postings", "", "", true).replace("\"alt\":",
+				"\"mobileImageUrl\":\"" + url + "\",\"alt\":"))).andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 		String bandId = JsonPath.read(mvc.perform(get("/api/admin/banners").cookie(op)).andReturn().getResponse()
 				.getContentAsString(), "$.band[0].bannerId");
