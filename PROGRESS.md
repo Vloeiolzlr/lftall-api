@@ -274,6 +274,9 @@
 - 초대 링크: `PATCH /api/clans/{id}` 에 `discordInvite` (클랜장 · 운영진) · `discord.gg/코드` · `discord.com/invite/코드` (앞 `https://` · `www.` 있어도 됨) → `https://discord.gg/코드` 로 저장 · `""` = 지움 · 그 밖 400 `DISCORD_INVITE_INVALID` · 프로필에서는 그대로 클랜원에게만
 - 봇 상태: `GET /api/clans/{id}/discord` → `{ serverId, name, members, botPresent }` (인증 클랜의 클랜장 · 운영진, 아니면 403 `NOT_CLAN_STAFF` · 비로그인 401) · 봇이 없으면 `botPresent: false` · `name` · `members` 는 null · 부를 때마다 디스코드에 물어봄
 - 봇 다시 초대: `GET /api/clans/discord/invite?clanId=&redirect=/me/clan` (기본 돌아갈 곳 `/me/clan`) · 디스코드 화면에서 클랜 서버를 미리 고름(`guild_id` + `disable_guild_select`) · 인증 클랜의 클랜장 · 운영진이 아니면 `?discord=error&code=NOT_CLAN_STAFF` · 다른 서버에 초대하면 기록 없이 `?discord=error&code=DISCORD_WRONG_SERVER` · 성공하면 `?discord=invited` (그 뒤 팀 추가 신청이 다시 됨) · 가짜 디스코드는 `kick(서버)` 로 봇 내보내기 흉내 (테스트용)
+- 정리 작업 (7-14, #76, 2026-10-16 결정): DB 변경 없음
+- 만료 세션: 매일 03:30 UTC `SessionPurgeJob` 이 `expires_at` 지난 `sessions` 줄 삭제 (`lftall.jobs.session-purge-cron`)
+- 구단 인증 서류 (처리방침 "심사 완료 후 30일"): 매일 04:30 UTC `VerifyDocPurgeJob` (`lftall.jobs.verify-doc-purge-cron`) · 그 파일을 쓴 신청이 모두 심사 끝난 지 30일 지나면 저장소 파일 → `org_verification_docs` · `uploads` 줄 삭제 · 재제출에 같은 파일을 다시 쓴 신청이 대기 중이거나 30일 안이면 남김 · 신청에 안 붙은 서류도 올린 지 30일 지나면 삭제 · 신청(`org_verifications`) 기록 · 인증 상태는 남김 · 파일 삭제 실패면 줄을 남기고 다음 날 다시 · 한 번에 500개
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -318,20 +321,19 @@
 - [x] 7-11 비밀번호 규칙 · 비밀번호 찾기 · 소셜 가입 약관 동의 (#69)
 - [x] 7-12 구단 목록 API · 인증 상태 (#72)
 - [x] 7-13 클랜 대전 기록 · 초대 링크 · 봇 상태 (#74)
+- [x] 7-14 인증 서류 30일 삭제 · 만료 세션 정리 (#76)
 
 ## 진행 중
 - (없음)
 
 ## 다음
-- lftall-web 7-11: 가입 비밀번호 규칙 안내 · `/forgot` · `/reset?token=` 화면 · 소셜 버튼 아래 약관 문구
-- lftall-web 7-12: `/orgs` 구단 목록 화면 · 구단 수정 화면 인증 칸 (`verification` 이 PENDING · VERIFIED 면 막기)
-- lftall-web 7-13: 클랜 프로필 대전 기록 탭 서버 값 + `game` 으로 팀별 거르기 (`date` ISO → 화면 날짜) · 관리 정보 탭 초대 링크 입력 (`PATCH { discordInvite }`, 클랜원 화면은 비었으면 "클랜장이 아직 초대 링크를 등록하지 않았어요") · 디스코드 카드 `GET /api/clans/{id}/discord` + 다시 초대 버튼 (`/api/clans/discord/invite?clanId=…&redirect=/me/clan`, 팀 추가 `DISCORD_SERVER_NOT_FOUND` 에도 같은 버튼, `?discord=invited` · `error&code=DISCORD_WRONG_SERVER` 안내)
-- 7-14 인증 서류 30일 삭제 · 만료 세션 정리
+- lftall-web 7-15 모바일 화면 (7-15-1 ~ 5)
+- 8단계 배포 (8-1 운영 설정 정리 · 배포 방식 정하기)
 
 ## 막힌 것 · 물어볼 것
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-15
-- 한 일: 7-13 (#74) 클랜 프로필 대전 기록 `matches` (팀마다 확정 경기 20개, `game` 으로 팀별) · `PATCH` 초대 링크 `discordInvite` · 봇 상태 `GET /api/clans/{id}/discord` · 봇 다시 초대 `?clanId=` (클랜 서버만)
+- 날짜: 2026-10-16
+- 한 일: 7-14 (#76) 만료 세션 매일 정리 `SessionPurgeJob` · 심사 끝나고 30일 지난 구단 인증 서류 매일 삭제 `VerifyDocPurgeJob` (신청에 안 붙은 서류도 30일 뒤)
 - 남은 것: 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)
