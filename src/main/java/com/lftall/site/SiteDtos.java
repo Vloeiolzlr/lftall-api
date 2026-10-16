@@ -26,9 +26,12 @@ public final class SiteDtos {
 
 	// ─────────── 배너 ───────────
 
-	/** GET /api/admin/banners 한 건 (BannerMap = { hero, band, list } 각각 노출 순서대로). on = 노출 켜짐 */
-	public record AdminBanner(String bannerId, String name, String imageUrl, String alt, String href, boolean newTab,
-			String start, String end, boolean on, Instant updated) {
+	/**
+	 * GET /api/admin/banners 한 건 (BannerMap = { hero, band, list } 각각 노출 순서대로). on = 노출 켜짐.
+	 * mobileImageUrl = 640px 미만용 3:1 이미지, "" = 없음 (7-15-6, #78 — 띠 · 목록만, 히어로는 늘 "")
+	 */
+	public record AdminBanner(String bannerId, String name, String imageUrl, String mobileImageUrl, String alt,
+			String href, boolean newTab, String start, String end, boolean on, Instant updated) {
 	}
 
 	/** PUT /api/admin/banners/{slot} 의 한 건. bannerId 가 "new-…" 처럼 없는 아이디면 새로 만듦. updated · isNew 는 무시 */
@@ -36,6 +39,7 @@ public final class SiteDtos {
 			@Size(max = 100, message = "배너 아이디가 너무 깁니다") String bannerId,
 			@Size(max = 50, message = "배너 이름은 50자까지입니다") String name,
 			@Size(max = 1000, message = "이미지 주소가 너무 깁니다") String imageUrl,
+			@Size(max = 1000, message = "모바일 이미지 주소가 너무 깁니다") String mobileImageUrl,
 			@Size(max = 200, message = "대체 문구는 200자까지입니다") String alt,
 			@Size(max = 500, message = "링크는 500자까지입니다") String href,
 			Boolean newTab,
@@ -55,8 +59,9 @@ public final class SiteDtos {
 	public record SlotBody(@NotNull(message = "items 가 필요합니다") List<@Valid @NotNull BannerInput> items) {
 	}
 
-	/** GET /api/banners?slot= 한 건 — 지금 노출 중인 것만, 노출 순서대로 */
-	public record PublicBanner(String bannerId, String imageUrl, String alt, String href, boolean newTab) {
+	/** GET /api/banners?slot= 한 건 — 지금 노출 중인 것만, 노출 순서대로. mobileImageUrl "" = 없음 */
+	public record PublicBanner(String bannerId, String imageUrl, String mobileImageUrl, String alt, String href,
+			boolean newTab) {
 	}
 
 	// ─────────── 공지 (관리자) ───────────
