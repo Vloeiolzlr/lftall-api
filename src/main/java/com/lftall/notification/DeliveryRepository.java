@@ -28,7 +28,7 @@ public class DeliveryRepository {
 	}
 
 	/** 알림 내용 (DM · 이메일 문구 = 사이트 알림과 같게) */
-	public record Content(String title, String body, String href, String cta) {
+	public record Content(String kind, String title, String body, String href, String cta) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -88,8 +88,8 @@ public class DeliveryRepository {
 	}
 
 	public Optional<Content> content(UUID notificationId, Instant at) {
-		return jdbc.query("SELECT title, body, href, cta FROM notifications WHERE id = ? AND created_at = ?",
-				(rs, i) -> new Content(rs.getString("title"), rs.getString("body"), rs.getString("href"),
+		return jdbc.query("SELECT kind, title, body, href, cta FROM notifications WHERE id = ? AND created_at = ?",
+				(rs, i) -> new Content(rs.getString("kind"), rs.getString("title"), rs.getString("body"), rs.getString("href"),
 						rs.getString("cta")),
 				notificationId, OffsetDateTime.ofInstant(at, java.time.ZoneOffset.UTC)).stream().findFirst();
 	}

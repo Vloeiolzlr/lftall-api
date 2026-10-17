@@ -1,6 +1,7 @@
 package com.lftall.notification;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -14,6 +15,8 @@ import org.springframework.web.util.HtmlUtils;
 import com.lftall.common.mail.Mailer;
 import com.lftall.common.mail.Mailer.Mail;
 import com.lftall.discord.DiscordClient;
+import com.lftall.discord.DiscordClient.Button;
+import com.lftall.discord.DiscordClient.Dm;
 import com.lftall.discord.DiscordClient.DiscordException;
 import com.lftall.notification.DeliveryRepository.Content;
 import com.lftall.notification.DeliveryRepository.Due;
@@ -26,6 +29,7 @@ import com.lftall.notification.NotificationDtos.AlertPref;
  *   Extras.ALWAYS 면 스위치를 안 보고 DM + 이메일 (클랜 심사 결과, #39)
  * - 보내기: 예약 작업이 10초마다. 실패하면 1분 · 5분 · 30분 뒤 다시 (총 4번). DM 이 막혔거나(디스코드 4xx) 끝내 실패하면 이메일로 대신
  * - 하나라도 실제로 보내면 그 알림 dm = true. 문구는 사이트 알림과 같음 + "확인하기" 링크
+ * - DM 모양 (7-16, #81): 제목 한 줄 + 알림 종류별 색 띠 박스 + 링크 버튼 (확인하기 · 클랜 디스코드 참가)
  * - 활동 중(ACTIVE)이 아닌 회원 · 관리자에게는 안 보냄. 단 Extras.ALWAYS(관리자 안내)는 정지 · 탈퇴 대기 회원에게도 보냄 —
  *   보낼 때 이메일은 활동 중인 회원만 찾으므로 쌓을 때 로그인 이메일을 적어 둠 (#45)
  */
@@ -33,6 +37,17 @@ import com.lftall.notification.NotificationDtos.AlertPref;
 public class DeliveryService {
 
 	private static final Logger log = LoggerFactory.getLogger(DeliveryService.class);
+
+	/** DM 박스 왼쪽 색 띠 — 알림 종류별 (7-16) */
+	static final Map<String, Integer> COLORS = Map.of(
+			NotificationDtos.APPLY, 0x22D3EE, // 청록 (사이트 강조색)
+			NotificationDtos.RESULT, 0x22C55E, // 초록
+			NotificationDtos.WAR, 0xF97316, // 주황
+			NotificationDtos.POSTING, 0x3B82F6, // 파랑
+			NotificationDtos.NOTICE, 0x9CA3AF, // 회색
+			NotificationDtos.REPORT, 0xEF4444); // 빨강
+
+	static final String DM_FOOTER = "LFTALL · 알림 설정에서 끌 수 있어요";
 
 	static final int MAX_ATTEMPTS = 4;
 	static final int BATCH = 50;
@@ -158,7 +173,7 @@ public class DeliveryService {
 			return;
 		}
 		try {
-			discord.sendDm(discordId, dmText(c, d.note(), invite(d)));
+			discord.sendDm(discordId, dm(c, d.note(), invite(d), d.notificationAt()));
 			deliveries.sent(d.id());
 			deliveries.markDm(d.notificationId(), d.notificationAt());
 		}
@@ -220,15 +235,20 @@ public class DeliveryService {
 
 	// ─────────── 문구 ───────────
 
-	String dmText(Content c, String note, String invite) {
-		var s = new StringBuilder("**").append(c.title()).append("**");
-		line(s, c.body());
-		line(s, note);
+	/** 박스 위 한 줄 = 제목 (휴대폰 알림에 보임), 박스 = 제목(누르면 사이트) · 본문 · 덧붙임 줄, 아래 = 안내 + 알림 시각 */
+	Dm dm(Content c, String note, String invite, Instant at) {
+		String link = webUrl + c.href();
+		var body = new StringBuilder(c.body() == null ? "" : c.body());
+		line(body, note);
+		var buttons = new ArrayList<Button>();
+		buttons.add(new Button(c.cta(), link));
 		if (invite != null) {
-			line(s, "클랜 디스코드 초대 링크: " + invite);
+			buttons.add(new Button("클랜 디스코드 참가", invite));
 		}
-		line(s, c.cta() + " → " + webUrl + c.href());
-		return s.toString();
+		// 디스코드는 인터넷에서 열리는 https 그림만 보여 줌 → 배포 뒤에만 로고
+		String icon = webUrl.startsWith("https://") ? webUrl + "/brand/lftall-mark-512.png" : null;
+		return new Dm(c.title(), c.title(), body.toString().strip(), COLORS.getOrDefault(c.kind(), 0x22D3EE), link,
+				DM_FOOTER, icon, at, List.copyOf(buttons));
 	}
 
 	Mail mail(String to, Content c, String note, String invite) {

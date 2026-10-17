@@ -121,6 +121,20 @@ class DeliveryFlowTest {
 				.contains("**[DLB] Dlv Bravo가 「Looking for match」에 대전 신청을 보냈어요**")
 				.contains("신청자 디스코드: @dlv_b")
 				.contains("신청함에서 보기 → http://localhost:3000/inbox?id="));
+		// 박스: 제목 한 줄 + 지원 색 띠 + 확인 버튼 + 알림 시각, 로컬(http)이라 로고 없음 (7-16)
+		assertThat(fake().sentTo("300000000000000101").getFirst().dm()).satisfies(dm -> {
+			assertThat(dm.text()).isEqualTo(dm.title()).contains("대전 신청을 보냈어요");
+			assertThat(dm.color()).isEqualTo(0x22D3EE);
+			assertThat(dm.body()).contains("신청자 디스코드: @dlv_b");
+			assertThat(dm.url()).startsWith("http://localhost:3000/inbox?id=");
+			assertThat(dm.footer()).isEqualTo("LFTALL · 알림 설정에서 끌 수 있어요");
+			assertThat(dm.iconUrl()).isNull();
+			assertThat(dm.at()).isNotNull();
+			assertThat(dm.buttons()).singleElement().satisfies(button -> {
+				assertThat(button.label()).isEqualTo("신청함에서 보기");
+				assertThat(button.url()).isEqualTo(dm.url());
+			});
+		});
 		assertThat(mailer.sentTo("dlv-a@lftall.gg")).hasSize(1).first().satisfies(m -> {
 			assertThat(m.subject()).isEqualTo("[LFTALL] [DLB] Dlv Bravo가 「Looking for match」에 대전 신청을 보냈어요");
 			assertThat(m.html()).contains("http://localhost:3000/inbox?id=");
@@ -188,7 +202,9 @@ class DeliveryFlowTest {
 		deliveries.sendDue();
 		assertThat(fake().sentTo("300000000000000201")).hasSize(1).first().satisfies(dm -> assertThat(dm.content())
 				.contains("가입이 승인됐어요")
-				.contains("클랜 디스코드 초대 링크: https://discord.gg/fake8201"));
+				.contains("클랜 디스코드 참가 → https://discord.gg/fake8201"));
+		assertThat(fake().sentTo("300000000000000201").getFirst().dm().buttons()).hasSize(2).last()
+				.satisfies(button -> assertThat(button.url()).isEqualTo("https://discord.gg/fake8201"));
 		assertThat(mailer.sentTo("dlv-joiner@lftall.gg")).hasSize(1).first()
 				.satisfies(m -> assertThat(m.text()).contains("https://discord.gg/dlvjoin"));
 
