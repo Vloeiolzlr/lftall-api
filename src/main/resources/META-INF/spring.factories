@@ -1,0 +1,2 @@
+# 운영(prod)으로 켤 때 환경 변수 먼저 확인 (8-1)
+org.springframework.context.ApplicationListener=com.lftall.common.config.ProdSettingsCheck

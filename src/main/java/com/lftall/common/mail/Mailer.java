@@ -44,7 +44,7 @@ public class Mailer {
 	private final Deque<Mail> sent = new ConcurrentLinkedDeque<>();
 
 	public Mailer(ObjectProvider<JavaMailSender> sender, @Value("${lftall.mail.enabled:true}") boolean enabled,
-			@Value("${lftall.mail.from:LFTALL <no-reply@lftall.gg>}") String from) {
+			@Value("${lftall.mail.from:LFTALL <no-reply@lftall.com>}") String from) {
 		this.sender = sender;
 		this.enabled = enabled;
 		this.from = from;
