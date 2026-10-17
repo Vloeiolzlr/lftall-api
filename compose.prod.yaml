@@ -1,0 +1,82 @@
+# 운영 서버용 (8-2). 앱 + PostgreSQL 18 + PgBouncer + Caddy(HTTPS) 를 한 서버에 띄움
+# 켜기:  docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+# 끄기:  docker compose --env-file .env.prod -f compose.prod.yaml down   (DB 데이터는 볼륨에 남음)
+# .env.prod 는 deploy/prod-env.example 을 복사해서 채움 (깃에 안 올림)
+# 밖으로 여는 포트는 Caddy 의 80 · 443 뿐. DB · 앱은 서버 안에서만 보임
+# 메모리 (서버 4GB 기준): DB 1GB · 앱 1.5GB · PgBouncer · Caddy 조금 · 나머지는 OS 여유
+
+# 이름을 따로 둬서 PC 의 개발용 compose.yaml (DB 볼륨 · 컨테이너)과 안 섞임
+name: lftall-prod
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lftall
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: UTC
+    command: ["postgres", "-c", "max_connections=100", "-c", "timezone=UTC", "-c", "shared_buffers=256MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d lftall"]
+      interval: 5s
+      retries: 10
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.0-p0
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: lftall
+      DB_USER: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      LISTEN_PORT: 6432
+      MAX_CLIENT_CONN: 500
+      DEFAULT_POOL_SIZE: 20
+    mem_limit: 64m
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    build: .
+    image: lftall-api
+    restart: unless-stopped
+    env_file: .env.prod            # 앱 설정 전부 (SPRING_PROFILES_ACTIVE=prod 포함)
+    environment:
+      TZ: UTC
+    mem_limit: 1536m               # Dockerfile 의 MaxRAMPercentage=75 → 힙 약 1.1GB
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_started
+
+  caddy:
+    image: caddy:2.11
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-api.lftall.com}   # PC 에서 시험할 땐 .env.prod 에 API_DOMAIN=localhost
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"              # HTTP/3
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data           # 받은 인증서 (지우면 다시 받음)
+      - caddy_config:/config
+    mem_limit: 128m
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

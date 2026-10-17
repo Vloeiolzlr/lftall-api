@@ -1,0 +1,7 @@
+# HTTPS 앞단 (8-2). api.lftall.com 인증서는 Caddy 가 Let's Encrypt 에서 자동으로 받고 갱신
+# 조건: DNS 의 api.lftall.com 이 이 서버 IP 를 가리키고 80 · 443 이 열려 있어야 함 (8-3)
+# X-Forwarded-For · X-Forwarded-Proto 는 Caddy 가 자동으로 붙임 → 앱이 실제 사용자 IP · https 를 앎
+{$API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8080
+}
