@@ -6,6 +6,7 @@ SPRING_PROFILES_ACTIVE=prod
 DB_URL=jdbc:postgresql://pgbouncer:6432/lftall?prepareThreshold=0
 FLYWAY_URL=jdbc:postgresql://postgres:5432/lftall
 DB_USERNAME=lftall
+# DB_PASSWORD 는 `openssl rand -hex 32` (특수문자 없이). 첫 up 뒤에는 바꾸지 않기
 DB_PASSWORD=
 
 # 주소 (비우면 lftall.com 기본값)
@@ -14,24 +15,24 @@ WEB_URL=https://lftall.com
 API_URL=https://api.lftall.com
 COOKIE_DOMAIN=.lftall.com
 
-# 비밀 키 — 각각 Git Bash 에서 `openssl rand -base64 48` 로 만든 값
+# 비밀 키 — 각각 `openssl rand -base64 48` 로 만든 값 (32글자 이상)
 OAUTH_COOKIE_SECRET=
 ADMIN_TOTP_KEY=
 
-# 구글 로그인 (Google Cloud 콘솔)
+# 구글 로그인 (Google Cloud 콘솔) — 콜백 https://api.lftall.com/login/oauth2/code/google
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 
-# 디스코드 로그인 · 봇 (디스코드 개발자 포털)
+# 디스코드 로그인 · 봇 (디스코드 개발자 포털) — 콜백 3개는 deploy/SERVER.md 5-2
 DISCORD_CLIENT_ID=
 DISCORD_CLIENT_SECRET=
 DISCORD_BOT_TOKEN=
 DISCORD_HOME_GUILD_ID=
 
-# 메일 발송 서비스 SMTP
-MAIL_HOST=
+# 메일 발송 (Resend SMTP) — MAIL_PASSWORD 는 Resend API 키
+MAIL_HOST=smtp.resend.com
 MAIL_PORT=587
-MAIL_USERNAME=
+MAIL_USERNAME=resend
 MAIL_PASSWORD=
 MAIL_FROM=LFTALL <no-reply@lftall.com>
 

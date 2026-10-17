@@ -61,6 +61,8 @@ cd lftall-api
 |---|---|---|---|
 | A | `api` | Lightsail 고정 IP | **DNS only** (회색 구름 — Caddy 가 직접 인증서를 받음) |
 | MX · TXT | `@` | Email Routing 이 자동으로 넣음 (잠김) | — |
+| MX · TXT | `resend._domainkey` · 보내기용 하위 이름 | Resend Auto configure 가 넣음 (8-4, 5-2) | — |
+| TXT | `_dmarc` | `v=DMARC1; p=none; adkim=r; aspf=r` (8-4) | — |
 
 확인 (서버에서): `dig +short api.lftall.com` → 고정 IP
 
@@ -73,7 +75,7 @@ cd lftall-api
 
 **메일 받기** (Email Routing)
 - `contact@lftall.com` → `lftallcontact@gmail.com` (Destination 인증 필요) · catch-all 은 그대로(버림)
-- 보내기(`no-reply@`)는 8-4 메일 발송 서비스. SPF 는 그때 TXT 한 줄에 합침 (SPF 줄이 2개면 안 됨)
+- 보내기(`no-reply@`)는 8-4 Resend (5-2). Resend 의 SPF 는 보내기용 하위 이름에 따로 있어서 (메일 Return-Path `…@rsend.lftall.com`) 루트 SPF(`@`) 는 받기용 그대로 둠
 
 **서버 `.env.prod` 에 R2 값** (6 의 `cp` · `chmod` 를 먼저)
 ```
@@ -91,13 +93,60 @@ r2 'aws s3 ls s3://lftall-private --endpoint-url $STORAGE_ENDPOINT && echo PRIVA
 r2 'aws s3 rm s3://lftall-public/test.txt --endpoint-url $STORAGE_ENDPOINT'
 ```
 
+## 5-2. 운영 키 · 메일 보내기 (8-4)
+값은 `.env.prod` 에만 넣고 채팅 · 깃에 붙이지 않기. 넣은 뒤 확인은 값 없이 이름만:
+```bash
+awk -F= '!/^#/ && NF && $2=="" {print $1, "비어 있음"}' .env.prod   # ADMIN_BOOTSTRAP_* 만 나오면 됨
+```
+
+**디스코드** (Developer Portal, 5-2 때 만든 앱 그대로 — 봇이 이미 공식 서버에 있음)
+- OAuth2 → Redirects 에 추가 (localhost 는 그대로):
+  `https://api.lftall.com/login/oauth2/code/discord` · `https://api.lftall.com/api/me/discord/callback` · `https://api.lftall.com/api/clans/discord/callback`
+- `DISCORD_CLIENT_ID` · `DISCORD_CLIENT_SECRET` · `DISCORD_BOT_TOKEN` · `DISCORD_HOME_GUILD_ID` 는 PC `.env` 와 같은 값
+
+**구글** (Google Cloud 콘솔, 기존 OAuth 클라이언트)
+- 사용자 인증 정보 → 클라이언트 → 승인된 리디렉션 URI 에 `https://api.lftall.com/login/oauth2/code/google` 추가
+- Google 인증 플랫폼 → 브랜딩: 앱 이름 `LFTALL` · 홈 `https://lftall.com` · `/privacy` · `/terms` · 승인된 도메인 `lftall.com` · **로고 없음** (넣으면 심사) → 대상: **앱 게시** (프로덕션 단계)
+- `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` 은 PC `.env` 와 같은 값
+
+**메일 보내기** (Resend, 무료 월 3,000통 · 하루 100통)
+- Domains → `lftall.com` · Region Tokyo → Auto configure (Cloudflare) → Verified
+- API Keys → `lftall-api-server` · Sending access · `lftall.com` 만
+- Cloudflare DNS 에 `_dmarc` TXT `v=DMARC1; p=none; adkim=r; aspf=r` (없으면 Gmail 에서 DMARC FAIL). 안정되면 `p=quarantine`
+```
+MAIL_HOST=smtp.resend.com
+MAIL_PORT=587
+MAIL_USERNAME=resend
+MAIL_PASSWORD=<Resend API 키>
+MAIL_FROM=LFTALL <no-reply@lftall.com>
+```
+- Lightsail 은 25번 포트가 막혀 있음 → 587 사용
+
+**비밀 키 3개** (서버에서 만들고 바로 넣음, 화면에 안 나옴 · 빈 줄만 채움)
+```bash
+sed -i "s|^OAUTH_COOKIE_SECRET=$|OAUTH_COOKIE_SECRET=$(openssl rand -base64 48)|" .env.prod
+sed -i "s|^ADMIN_TOTP_KEY=$|ADMIN_TOTP_KEY=$(openssl rand -base64 48)|" .env.prod
+sed -i "s|^DB_PASSWORD=$|DB_PASSWORD=$(openssl rand -hex 32)|" .env.prod
+```
+- `DB_PASSWORD` 는 hex (PgBouncer 연결에 특수문자 문제 없게). DB 볼륨이 처음 만들어질 때 값으로 굳으니, 7 의 `up` 뒤에는 바꾸지 않기
+- `ADMIN_TOTP_KEY` 를 바꾸면 관리자 OTP 를 모두 다시 등록해야 함
+
+**시험 메일** (앱 없이, `~/lftall-api` 에서)
+```bash
+P=$(grep '^MAIL_PASSWORD=' .env.prod | cut -d= -f2-)
+printf 'From: LFTALL <no-reply@lftall.com>\r\nTo: contact@lftall.com\r\nSubject: LFTALL test mail\r\n\r\nResend SMTP test.\r\n' > /tmp/test-mail.txt
+curl --ssl-reqd --url smtp://smtp.resend.com:587 --user "resend:$P" --mail-from no-reply@lftall.com --mail-rcpt contact@lftall.com --upload-file /tmp/test-mail.txt && echo 보냄
+unset P; rm /tmp/test-mail.txt
+```
+Gmail 받은편지함(스팸 아님) · 원본 표시에서 SPF · DKIM PASS (`dkim=pass header.i=@lftall.com`). `_dmarc` 를 막 넣었으면 Gmail 이 30분쯤 "없음" 을 기억해서 DMARC 가 FAIL 로 보일 수 있음 → 나중에 다시 보면 PASS
+
 ## 6. `.env.prod` 채우기 (8-3 · 8-4 값이 모이면)
 ```bash
 cp deploy/prod-env.example .env.prod   # 8-3 에서 이미 했으면 건너뜀 (덮어씀!)
 chmod 600 .env.prod
 nano .env.prod          # 저장 Ctrl+O → Enter, 나가기 Ctrl+X
 ```
-- `DB_PASSWORD` · `OAUTH_COOKIE_SECRET` · `ADMIN_TOTP_KEY` 는 각각 `openssl rand -base64 48` 값
+- `DB_PASSWORD` · `OAUTH_COOKIE_SECRET` · `ADMIN_TOTP_KEY` 는 5-2 의 명령으로 만듦 (DB 는 hex)
 - 깃에 안 올라감 (`.gitignore`). 서버에만 있음 → 잃어버리지 않게 비밀번호 관리자에도 보관
 
 ## 7. 켜기 · 확인
