@@ -23,7 +23,7 @@ public class ProdSettingsCheck implements ApplicationListener<ApplicationEnviron
 			"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET",
 			"DISCORD_BOT_TOKEN", "DISCORD_HOME_GUILD_ID",
 			"MAIL_HOST", "MAIL_USERNAME", "MAIL_PASSWORD",
-			"OAUTH_COOKIE_SECRET", "ADMIN_TOTP_KEY",
+			"OAUTH_COOKIE_SECRET", "ADMIN_TOTP_KEY", "WEB_PROXY_KEY",
 			"STORAGE_ENDPOINT", "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY", "STORAGE_PUBLIC_BASE_URL");
 
 	/** 비밀 키 최소 길이 (openssl rand -base64 48 → 64글자) */
@@ -48,7 +48,7 @@ public class ProdSettingsCheck implements ApplicationListener<ApplicationEnviron
 		if (!missing.isEmpty()) {
 			problems.add("빈 환경 변수: " + String.join(", ", missing));
 		}
-		for (String name : List.of("OAUTH_COOKIE_SECRET", "ADMIN_TOTP_KEY")) {
+		for (String name : List.of("OAUTH_COOKIE_SECRET", "ADMIN_TOTP_KEY", "WEB_PROXY_KEY")) {
 			String v = env.getProperty(name);
 			if (!blank(v) && (v.trim().length() < MIN_SECRET_LENGTH || v.trim().equals("lftall-local-totp-key"))) {
 				problems.add(name + " 는 " + MIN_SECRET_LENGTH + "글자 이상 임의 값 (openssl rand -base64 48)");
