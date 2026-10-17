@@ -55,8 +55,9 @@ public final class AuthDtos {
 	public record AuthTokens(String accessToken, String refreshToken, User.Role role, AuthUser user) {
 	}
 
+	/** avatarUrl: 선수 프로필 사진 · 구단 로고 (헤더 표시, 8-6). 없으면 빠짐 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record AuthUser(String displayName, String email, String provider, String discord) {
+	public record AuthUser(String displayName, String email, String provider, String discord, String avatarUrl) {
 	}
 
 	/** GET /api/auth/me — API.md 에 없던 주소. AuthTokens 에서 토큰만 뺀 모양 */

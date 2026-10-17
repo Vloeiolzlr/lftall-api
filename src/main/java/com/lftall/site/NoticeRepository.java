@@ -156,22 +156,22 @@ public class NoticeRepository {
 	}
 
 	/**
-	 * 받는 사람 수 — DeliveryService 와 같은 규칙: NOTICE 스위치 (기본 이메일 켬 · DM 끔),
-	 * DM 은 디스코드 연결한 사람만, DM 을 골랐는데 디스코드가 없으면 이메일로. ad = 이메일 받는 사람 중 이벤트 수신 동의
+	 * 받는 사람 수 — DeliveryService 와 같은 규칙: NOTICE 스위치 (기본 이메일 · DM 모두 끔, 8-6),
+	 * DM 은 디스코드 연결한 사람만, 이메일은 이메일 스위치를 켠 사람만. ad = 이메일 받는 사람 중 이벤트 수신 동의
 	 */
 	public long[] reach(String audience) {
 		return jdbc.queryForObject("""
 				WITH t AS (
-				    SELECT COALESCE(a.email, true) AS email, COALESCE(a.dm, false) AS dm,
+				    SELECT COALESCE(a.email, false) AS email, COALESCE(a.dm, false) AS dm,
 				           d.user_id IS NOT NULL AS discord, u.marketing_opt_in AS ad
 				    FROM users u
 				    LEFT JOIN alert_prefs a ON a.user_id = u.id AND a.kind = 'NOTICE'
 				    LEFT JOIN user_identities d ON d.user_id = u.id AND d.provider = 'DISCORD'
 				    WHERE u.role = ANY (?::text[]) AND u.status = 'ACTIVE'
 				)
-				SELECT count(*) FILTER (WHERE email OR (dm AND NOT discord)) AS mail,
+				SELECT count(*) FILTER (WHERE email) AS mail,
 				       count(*) FILTER (WHERE dm AND discord) AS dm,
-				       count(*) FILTER (WHERE (email OR (dm AND NOT discord)) AND ad) AS ad
+				       count(*) FILTER (WHERE email AND ad) AS ad
 				FROM t""", (rs, i) -> new long[] { rs.getLong("mail"), rs.getLong("dm"), rs.getLong("ad") },
 				(Object) roles(audience));
 	}

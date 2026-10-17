@@ -42,19 +42,19 @@ public class NotificationService {
 	public record Msg(String title, String body) {
 	}
 
-	/** 역할별 스위치 기본값 (settings.ts mockSettings 와 같음) */
+	/** 역할별 스위치 기본값 — 이메일은 전부 꺼짐 (8-6), 회원이 켜야 감 */
 	static final Map<String, Map<String, AlertPref>> DEFAULTS = Map.of(
 			"PLAYER", ordered(
-					NotificationDtos.APPLY, new AlertPref(true, true),
-					NotificationDtos.RESULT, new AlertPref(true, true),
+					NotificationDtos.APPLY, new AlertPref(false, true),
+					NotificationDtos.RESULT, new AlertPref(false, true),
 					NotificationDtos.WAR, new AlertPref(false, true),
-					NotificationDtos.POSTING, new AlertPref(true, true),
-					NotificationDtos.NOTICE, new AlertPref(true, false),
-					NotificationDtos.REPORT, new AlertPref(true, false)),
+					NotificationDtos.POSTING, new AlertPref(false, true),
+					NotificationDtos.NOTICE, new AlertPref(false, false),
+					NotificationDtos.REPORT, new AlertPref(false, false)),
 			"ORG", ordered(
-					NotificationDtos.POSTING, new AlertPref(true, true),
-					NotificationDtos.NOTICE, new AlertPref(true, false),
-					NotificationDtos.REPORT, new AlertPref(true, false)));
+					NotificationDtos.POSTING, new AlertPref(false, true),
+					NotificationDtos.NOTICE, new AlertPref(false, false),
+					NotificationDtos.REPORT, new AlertPref(false, false)));
 
 	private final NotificationRepository notifications;
 	private final DeliveryService deliveries;

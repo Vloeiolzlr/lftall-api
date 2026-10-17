@@ -26,7 +26,7 @@ class ProdProfileTest {
 			"GOOGLE_CLIENT_ID=g", "GOOGLE_CLIENT_SECRET=g", "DISCORD_CLIENT_ID=d", "DISCORD_CLIENT_SECRET=d",
 			"DISCORD_BOT_TOKEN=bot", "DISCORD_HOME_GUILD_ID=100000000000000777",
 			"MAIL_HOST=smtp.example.com", "MAIL_USERNAME=m", "MAIL_PASSWORD=m",
-			"OAUTH_COOKIE_SECRET=" + SECRET, "ADMIN_TOTP_KEY=" + SECRET,
+			"OAUTH_COOKIE_SECRET=" + SECRET, "ADMIN_TOTP_KEY=" + SECRET, "WEB_PROXY_KEY=" + SECRET,
 			"STORAGE_ENDPOINT=https://example.r2.cloudflarestorage.com", "STORAGE_REGION=us-east-1",
 			"STORAGE_ACCESS_KEY=lftall", "STORAGE_SECRET_KEY=lftall-local-secret", // 테스트 RustFS 키
 			"STORAGE_PUBLIC_BASE_URL=https://files.lftall.com" })
@@ -44,6 +44,7 @@ class ProdProfileTest {
 			assertThat(env.getProperty("lftall.web-url")).isEqualTo("https://lftall.com");
 			assertThat(env.getProperty("lftall.api-url")).isEqualTo("https://api.lftall.com");
 			assertThat(env.getProperty("server.forward-headers-strategy")).isEqualTo("native");
+			assertThat(env.getProperty("lftall.web-proxy-key")).isEqualTo(SECRET);
 		}
 
 	}

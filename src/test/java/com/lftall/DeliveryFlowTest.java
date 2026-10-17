@@ -38,7 +38,7 @@ import jakarta.servlet.http.Cookie;
 
 // 5-2 통합 테스트 (가짜 디스코드 · 가짜 메일):
 // 상대 구함 신청 → DM 켠 클랜장에게 DM 1건 · 알림 dm true, DM · 이메일 끈 사람은 사이트 알림만,
-// 디스코드 미연결 · DM 막힘은 이메일로 대신. 가입 승인 DM 의 초대 링크, 공고 지원 이메일은 공고 연락 이메일로.
+// 이메일은 이메일 스위치를 켠 사람만 (기본 꺼짐, 디스코드 미연결 · DM 막힘이어도 대신 안 보냄, 8-6). 가입 승인 DM 의 초대 링크, 공고 지원 이메일은 공고 연락 이메일로.
 // 디스코드 연결 · 해제 · 봇 초대 → 서버 확인
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -79,26 +79,27 @@ class DeliveryFlowTest {
 	}
 
 	@Test
-	void 받은_신청은_스위치대로_DM_이메일_못_보내면_이메일로_대신() throws Exception {
+	void 받은_신청은_스위치대로_DM_이메일() throws Exception {
 		Cookie b = signupPlayer("dlv-b@lftall.gg", "DlvB");
 		approvedClan(b, "Dlv Bravo", "DLB", "1129384756102938102");
 		link("dlv-b@lftall.gg", "300000000000000102", "@dlv_b");
 
-		// A: DM · 이메일 켬 (기본값), 디스코드 연결
+		// A: DM 켬 (기본값) + 이메일 켬, 디스코드 연결
 		Cookie a = signupPlayer("dlv-a@lftall.gg", "DlvA");
 		approvedClan(a, "Dlv Alpha", "DLA", "1129384756102938101");
 		link("dlv-a@lftall.gg", "300000000000000101", "@dlv_a");
+		alert(a, "APPLY", "email", true);
 		// C: 디스코드는 있지만 받은 신청 DM · 이메일 끔 → 사이트 알림만
 		Cookie c = signupPlayer("dlv-c@lftall.gg", "DlvC");
 		approvedClan(c, "Dlv Charlie", "DLC", "1129384756102938103");
 		link("dlv-c@lftall.gg", "300000000000000103", "@dlv_c");
 		alert(c, "APPLY", "dm", false);
 		alert(c, "APPLY", "email", false);
-		// D: DM 켰는데 디스코드 미연결, 이메일은 끔 → 이메일로 대신
+		// D: DM 켰는데 디스코드 미연결, 이메일은 끔 → 사이트 알림만
 		Cookie d = signupPlayer("dlv-d@lftall.gg", "DlvD");
 		approvedClan(d, "Dlv Delta", "DLD", "1129384756102938104");
 		alert(d, "APPLY", "email", false);
-		// E: DM 을 막아 둔 디스코드 (가짜: id 끝 403), 이메일은 끔 → DM 실패 후 이메일로 대신
+		// E: DM 을 막아 둔 디스코드 (가짜: id 끝 403), 이메일은 끔 → DM 실패, 이메일 안 감
 		Cookie e = signupPlayer("dlv-e@lftall.gg", "DlvE");
 		approvedClan(e, "Dlv Echo", "DLE", "1129384756102938105");
 		link("dlv-e@lftall.gg", "300000000000000403", "@dlv_e");
@@ -148,17 +149,19 @@ class DeliveryFlowTest {
 				.andExpect(jsonPath("$[0].kind").value("APPLY"))
 				.andExpect(jsonPath("$[0].dm").value(false));
 
-		// D: 디스코드 미연결 → 이메일로 대신, dm true
-		assertThat(mailer.sentTo("dlv-d@lftall.gg")).hasSize(1);
-		mvc.perform(get("/api/notifications").cookie(d)).andExpect(jsonPath("$[0].dm").value(true));
+		// D: 디스코드 미연결 · 이메일 끔 → 사이트 알림만
+		assertThat(mailer.sentTo("dlv-d@lftall.gg")).isEmpty();
+		mvc.perform(get("/api/notifications").cookie(d)).andExpect(jsonPath("$[0].dm").value(false));
 
-		// E: DM 막힘 → FAILED, 이메일 줄이 새로 생김 → 다음 차례에 보냄
+		// E: DM 막힘 → FAILED, 이메일로 대신 보내지 않음
 		assertThat(fake().sentTo("300000000000000403")).isEmpty();
 		assertThat(deliveryStatus("dlv-e@lftall.gg", "DM")).isEqualTo("FAILED");
 		deliveries.sendDue();
-		assertThat(mailer.sentTo("dlv-e@lftall.gg")).hasSize(1);
-		assertThat(deliveryStatus("dlv-e@lftall.gg", "EMAIL")).isEqualTo("SENT");
-		mvc.perform(get("/api/notifications").cookie(e)).andExpect(jsonPath("$[0].dm").value(true));
+		assertThat(mailer.sentTo("dlv-e@lftall.gg")).isEmpty();
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM notification_deliveries d JOIN users u ON u.id = d.user_id
+				WHERE u.email = 'dlv-e@lftall.gg' AND d.channel = 'EMAIL'""", Integer.class)).isZero();
+		mvc.perform(get("/api/notifications").cookie(e)).andExpect(jsonPath("$[0].dm").value(false));
 
 		// 다시 돌려도 더 안 보냄
 		deliveries.sendDue();
@@ -171,8 +174,10 @@ class DeliveryFlowTest {
 		String clanId = approvedClan(leader, "Dlv Join", "DLJ", "1129384756102938201");
 		jdbc.update("UPDATE clans SET discord_invite = 'https://discord.gg/dlvjoin' WHERE id = ?::uuid", clanId);
 		jdbc.update("UPDATE clan_teams SET recruit_open = true, recruit_want = '{힐러}' WHERE clan_id = ?::uuid", clanId);
+		alert(leader, "APPLY", "email", true);
 		Cookie player = signupPlayer("dlv-joiner@lftall.gg", "DlvJoiner");
 		link("dlv-joiner@lftall.gg", "300000000000000201", "@dlv_joiner");
+		alert(player, "RESULT", "email", true);
 		// 클랜장 디스코드는 일시 실패 (가짜: id 끝 500)
 		link("dlv-leader@lftall.gg", "300000000000000500", "@dlv_leader");
 
@@ -186,7 +191,7 @@ class DeliveryFlowTest {
 		assertThat(jdbc.queryForObject("""
 				SELECT attempts FROM notification_deliveries d JOIN users u ON u.id = d.user_id
 				WHERE u.email = 'dlv-leader@lftall.gg' AND channel = 'DM'""", Integer.class)).isEqualTo(1);
-		// 4번까지 해 보고 FAILED → 이메일로 대신 (클랜장은 이메일 스위치도 켜져 있어서 이미 1통 받음 → 더 안 늘어남)
+		// 4번까지 해 보고 FAILED, 이메일로 대신 안 보냄 (클랜장은 이메일 스위치를 켜 둬서 처음부터 1통 받음 → 더 안 늘어남)
 		for (int i = 0; i < 3; i++) {
 			jdbc.update("UPDATE notification_deliveries SET next_at = now() WHERE status = 'PENDING'");
 			deliveries.sendDue();
@@ -210,6 +215,7 @@ class DeliveryFlowTest {
 
 		// 공고 지원 → 구단 이메일은 공고의 연락 이메일로
 		Cookie org = signupOrg("dlv-org@lftall.gg", "Dlv Esports");
+		alert(org, "POSTING", "email", true);
 		String postingId = JsonPath.read(mvc.perform(post("/api/postings").cookie(org)
 				.contentType(MediaType.APPLICATION_JSON).content("""
 						{"title":"Dlv 영입","level":"PRO","game":"오버워치 2","kind":"PLAYER","position":"탱커","tier":"all",
@@ -263,7 +269,7 @@ class DeliveryFlowTest {
 				.andExpect(jsonPath("$.discord.connected").value(false))
 				.andExpect(jsonPath("$.alerts.APPLY.dm").value(false))
 				.andExpect(jsonPath("$.alerts.WAR.dm").value(false))
-				.andExpect(jsonPath("$.alerts.APPLY.email").value(true));
+				.andExpect(jsonPath("$.alerts.APPLY.email").value(false));
 
 		// 디스코드로 가입한 계정(비밀번호 · 구글 없음)은 해제 못 함
 		UUID dcUser = jdbc.queryForObject("""

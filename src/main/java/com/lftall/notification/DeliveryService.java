@@ -25,9 +25,9 @@ import com.lftall.notification.NotificationDtos.AlertPref;
 
 /**
  * 사이트 알림을 디스코드 DM · 이메일로도 보내기 (2026-10-12 결정, #35)
- * - 쌓기: 알림과 같은 트랜잭션에서 종류별 스위치를 보고 발송 대기표에 넣음. DM 스위치가 켜졌는데 디스코드 미연결이면 이메일로 대신.
+ * - 쌓기: 알림과 같은 트랜잭션에서 종류별 스위치를 보고 발송 대기표에 넣음. 이메일은 이메일 스위치가 켜졌을 때만 (8-6: 디스코드 미연결 · DM 실패 때 이메일로 대신 보내기 없앰).
  *   Extras.ALWAYS 면 스위치를 안 보고 DM + 이메일 (클랜 심사 결과, #39)
- * - 보내기: 예약 작업이 10초마다. 실패하면 1분 · 5분 · 30분 뒤 다시 (총 4번). DM 이 막혔거나(디스코드 4xx) 끝내 실패하면 이메일로 대신
+ * - 보내기: 예약 작업이 10초마다. 실패하면 1분 · 5분 · 30분 뒤 다시 (총 4번). DM 이 막혔으면(디스코드 4xx) 바로 FAILED
  * - 하나라도 실제로 보내면 그 알림 dm = true. 문구는 사이트 알림과 같음 + "확인하기" 링크
  * - DM 모양 (7-16, #81): 제목 한 줄 + 알림 종류별 색 띠 박스 + 링크 버튼 (확인하기 · 클랜 디스코드 참가)
  * - 활동 중(ACTIVE)이 아닌 회원 · 관리자에게는 안 보냄. 단 Extras.ALWAYS(관리자 안내)는 정지 · 탈퇴 대기 회원에게도 보냄 —
@@ -112,7 +112,7 @@ public class DeliveryService {
 				continue;
 			}
 			boolean dm = extras.dm() && pref.dm() && r.discordId() != null;
-			boolean email = extras.email() && (pref.email() || (pref.dm() && r.discordId() == null)); // DM 을 못 보내면 이메일로 대신
+			boolean email = extras.email() && pref.email();
 			if (dm) {
 				deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "DM", null, extras.note(),
 						extras.inviteServerId(), extras.inviteFallback());
@@ -169,7 +169,6 @@ public class DeliveryService {
 		String discordId = deliveries.discordId(d.userId()).orElse(null);
 		if (discordId == null) { // 그사이 연결 해제
 			deliveries.close(d.id(), "SKIPPED", "디스코드 미연결");
-			fallbackToEmail(d);
 			return;
 		}
 		try {
@@ -178,10 +177,10 @@ public class DeliveryService {
 			deliveries.markDm(d.notificationId(), d.notificationAt());
 		}
 		catch (DiscordException e) {
-			fail(d, e.getMessage(), e.permanent(), true);
+			fail(d, e.getMessage(), e.permanent());
 		}
 		catch (RuntimeException e) {
-			fail(d, e.toString(), false, true);
+			fail(d, e.toString(), false);
 		}
 	}
 
@@ -197,27 +196,19 @@ public class DeliveryService {
 			deliveries.markDm(d.notificationId(), d.notificationAt());
 		}
 		catch (RuntimeException e) {
-			fail(d, e.getMessage(), false, false);
+			fail(d, e.getMessage(), false);
 		}
 	}
 
-	/** permanent 거나 횟수를 다 쓰면 FAILED (DM 이면 이메일로 대신), 아니면 다음 시도 */
-	private void fail(Due d, String error, boolean permanent, boolean dm) {
+	/** permanent 거나 횟수를 다 쓰면 FAILED, 아니면 다음 시도 */
+	private void fail(Due d, String error, boolean permanent) {
 		if (permanent || d.attempts() >= MAX_ATTEMPTS) {
 			log.warn("{} 발송 포기 ({}회): {}", d.channel(), d.attempts(), error);
 			deliveries.close(d.id(), "FAILED", error);
-			if (dm) {
-				fallbackToEmail(d);
-			}
 		}
 		else {
 			deliveries.retryLater(d.id(), error);
 		}
-	}
-
-	private void fallbackToEmail(Due d) {
-		deliveries.insert(d.notificationId(), d.notificationAt(), d.userId(), "EMAIL", d.emailTo(), d.note(), null,
-				d.inviteFallback());
 	}
 
 	/** 클랜 가입 승인 DM: 봇이 1회용 초대 링크를 만들고, 안 되면 클랜에 저장된 링크 */

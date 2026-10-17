@@ -147,6 +147,9 @@ chmod 600 .env.prod
 nano .env.prod          # 저장 Ctrl+O → Enter, 나가기 Ctrl+X
 ```
 - `DB_PASSWORD` · `OAUTH_COOKIE_SECRET` · `ADMIN_TOTP_KEY` 는 5-2 의 명령으로 만듦 (DB 는 hex)
+- `WEB_PROXY_KEY` (8-6): `openssl rand -hex 32` → 같은 값을 Vercel 프로젝트 → Settings → Environment Variables 에도 `WEB_PROXY_KEY` 로 (NEXT_PUBLIC_ 붙이지 않음). 화면 서버가 /api 요청에 사용자 IP 와 이 키를 붙이고, 서버는 키가 맞을 때만 그 IP 를 로그인 · 관리자 처리 기록에 씀
+- `ADMIN_BOOTSTRAP_*` (8-6): 첫 SUPER 관리자. 선수 · 구단 가입에 안 쓸 이메일 (운영은 `contact@lftall.com`). 첫 로그인 `https://lftall.com/admin/login` 에서 인증 앱으로 2단계 인증 등록
+- 구글 키는 통째로 복사: `GOOGLE_CLIENT_ID` 는 `숫자-….apps.googleusercontent.com`, `GOOGLE_CLIENT_SECRET` 은 `GOCSPX-…` (8-6 에서 잘린 값 때문에 `invalid_client`). 값을 바꾼 뒤엔 `up -d --force-recreate app`
 - 깃에 안 올라감 (`.gitignore`). 서버에만 있음 → 잃어버리지 않게 비밀번호 관리자에도 보관
 
 ## 7. 켜기 · 확인
@@ -162,6 +165,11 @@ curl https://api.lftall.com/actuator/health       # {"status":"UP"...}
 cd ~/lftall-api && git pull
 docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
 ```
+앱이 다시 켜지는 20초쯤 동안 lftall.com 은 "잠시 연결이 불안정해요" 화면이 나올 수 있음 (새로고침하면 돌아옴)
+
+`.env.prod` 값만 바꿨으면: `docker compose --env-file .env.prod -f compose.prod.yaml up -d --force-recreate app`
+
+첫 배포 확인 (8-6, 2026-10-17 통과): 관리자 로그인 · 2단계 인증 → 시크릿 창에서 이메일 가입 · 구글 · 디스코드 로그인 → 디스코드 DM · 메일 도착 → 프로필 사진 업로드 (`https://files.lftall.com/…`) → 관리자 화면 **관리자** 의 접속 IP 가 https://ifconfig.me 와 같은지
 
 ## 8. DB 매일 백업
 `deploy/backup.sh` → `~/lftall-backups/lftall-YYYYMMDD-HHMM.dump`, 14일 보관.
@@ -180,11 +188,26 @@ PC 로 내려받아 보관 (PC Git Bash):
 scp -i ~/Downloads/LightsailDefaultKey-ap-northeast-2.pem "ubuntu@<고정IP>:lftall-backups/*.dump" .
 ```
 
-## 9. 백업에서 되돌리기 (사고 때만)
+## 9. 백업에서 되돌리기
+### 시험 (운영 DB 는 그대로, 8-6 에서 통과)
 ```bash
 cd ~/lftall-api
-docker compose --env-file .env.prod -f compose.prod.yaml stop app
-docker compose --env-file .env.prod -f compose.prod.yaml exec -T postgres \
-  sh -c 'pg_restore -U "$POSTGRES_USER" -d lftall --clean --if-exists' < ~/lftall-backups/<파일이름>.dump
-docker compose --env-file .env.prod -f compose.prod.yaml start app
+C="docker compose --env-file .env.prod -f compose.prod.yaml"
+$C exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" lftall_restore_test'
+$C exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d lftall_restore_test --no-owner' < ~/lftall-backups/<파일이름>.dump
+$C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d lftall -tAc "select count(*) from users"'
+$C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d lftall_restore_test -tAc "select count(*) from users"'
+$C exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" lftall_restore_test'
+```
+두 숫자가 같으면 백업이 살아 있음
+
+### 실제로 되돌리기 (사고 때만 — 백업 뒤에 생긴 데이터는 사라짐)
+`pg_restore --clean` 은 나눠 담는 표(알림 · 처리 기록) 때문에 실패하므로, DB 를 지우고 새로 만든 뒤 넣음
+```bash
+cd ~/lftall-api
+C="docker compose --env-file .env.prod -f compose.prod.yaml"
+$C stop app pgbouncer
+$C exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" --force lftall && createdb -U "$POSTGRES_USER" lftall'
+$C exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d lftall --no-owner' < ~/lftall-backups/<파일이름>.dump
+$C start pgbouncer app
 ```
