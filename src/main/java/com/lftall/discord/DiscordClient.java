@@ -1,6 +1,7 @@
 package com.lftall.discord;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -24,14 +25,52 @@ public interface DiscordClient {
 	/** 회원을 서버에 넣기 (guilds.join 권한 토큰). 이미 있으면 그대로 */
 	void addToGuild(String guildId, String userId, String accessToken);
 
-	/** 봇 DM. 상대가 DM 을 막았거나 같은 서버가 없으면 permanent 예외 */
-	void sendDm(String userId, String content);
+	/** 봇 DM (박스 + 링크 버튼, 7-16). 상대가 DM 을 막았거나 같은 서버가 없으면 permanent 예외 */
+	void sendDm(String userId, Dm dm);
+
+	/** 글자만 보내는 DM */
+	default void sendDm(String userId, String content) {
+		sendDm(userId, Dm.plain(content));
+	}
 
 	/** 봇이 들어가 있는 서버 정보. 봇이 없는 서버면 빈 값 */
 	Optional<GuildSnapshot> guild(String guildId, String inviterUserId);
 
 	/** 7일 · 1회용 초대 링크 (https://discord.gg/…) */
 	String createInvite(String guildId);
+
+	/**
+	 * DM 한 통 (7-16). text = 박스 위 한 줄 (휴대폰 알림에 보임). 박스 = title · body · color(0xRRGGBB) · footer · at,
+	 * url = 제목을 누르면 갈 곳, iconUrl = footer 앞 로고 (https 주소만), buttons = 링크 버튼 (최대 5개).
+	 * title 이 null 이면 박스 없이 text 만
+	 */
+	record Dm(String text, String title, String body, int color, String url, String footer, String iconUrl,
+			Instant at, List<Button> buttons) {
+
+		public static Dm plain(String text) {
+			return new Dm(text, null, null, 0, null, null, null, null, List.of());
+		}
+
+		/** 박스 · 버튼을 못 쓸 때 보낼 글자 (7-15 까지의 DM 모양) */
+		public String plainText() {
+			if (title == null) {
+				return text;
+			}
+			var s = new StringBuilder("**").append(title).append("**");
+			if (body != null && !body.isBlank()) {
+				s.append('\n').append(body);
+			}
+			for (Button b : buttons) {
+				s.append('\n').append(b.label()).append(" → ").append(b.url());
+			}
+			return s.toString();
+		}
+
+	}
+
+	/** 링크 버튼 — 누르면 그 주소로 (봇이 상시 접속하지 않아도 됨) */
+	record Button(String label, String url) {
+	}
 
 	record Token(String accessToken, String guildId) {
 	}
@@ -49,13 +88,25 @@ public interface DiscordClient {
 
 		private final boolean permanent;
 
+		/** 디스코드가 돌려준 HTTP 상태 (응답이 없었으면 0) */
+		private final int status;
+
 		public DiscordException(String message, boolean permanent, Throwable cause) {
+			this(message, permanent, cause, 0);
+		}
+
+		public DiscordException(String message, boolean permanent, Throwable cause, int status) {
 			super(message, cause);
 			this.permanent = permanent;
+			this.status = status;
 		}
 
 		public boolean permanent() {
 			return permanent;
+		}
+
+		public int status() {
+			return status;
 		}
 
 	}
