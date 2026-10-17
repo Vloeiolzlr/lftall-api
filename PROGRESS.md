@@ -287,6 +287,7 @@
 - 로고(`/brand/lftall-mark-512.png`)는 `WEB_URL` 이 `https://` 일 때만 (디스코드는 인터넷 주소 그림만 읽음 → 배포 뒤)
 - 디스코드가 박스 · 버튼을 400 으로 거절하면 같은 내용을 글자 DM 으로 한 번 더 (로그 `DM 박스 거절 → 글자로`)
 - 배포 방식 (8-1, #80, 2026-10-16 결정): 서울 VPS 1대에 compose 로 앱 · PostgreSQL 18 · PgBouncer (앞단 Caddy · Nginx 가 HTTPS) · 파일은 Cloudflare R2 · 프론트는 Vercel 무료(Hobby, 돈 벌기 시작하면 Pro) · 처음엔 한 달 3만 원 안팎 예상
+- 서버 준비 (8-2, #84, 2026-10-17 결정): VPS 는 AWS Lightsail 서울 (2 vCPU · 4GB · Ubuntu 24.04 · 자동 스냅샷) · `compose.prod.yaml` (이름 `lftall-prod`: 앱 + PostgreSQL 18 + PgBouncer + Caddy, 밖으로는 80 · 443 만) · 서버 설정 파일은 `.env.prod` (깃에 안 올림) · DB 백업은 `deploy/backup.sh` 를 cron 으로 매일 04:00 KST, 14일 보관 + Lightsail 스냅샷 · 서버 만드는 순서: Lightsail 인스턴스 → 고정 IP · 방화벽 22/80/443 → Docker 설치 → 배포 키로 clone → `.env.prod` → `up -d --build` → 백업 cron (자세히 `deploy/SERVER.md`)
 - 도메인 `lftall.com` (가비아 · Cloudflare 중 구매, 가비아면 네임서버를 Cloudflare 무료로 — R2 공개 주소에 필요) · 프론트 `https://lftall.com` · API `https://api.lftall.com` · 쿠키 도메인 `.lftall.com` · 파일 `https://files.lftall.com` · 메일 `no-reply@lftall.com`
 - 운영 프로필: `SPRING_PROFILES_ACTIVE=prod` → `application-prod.yaml` · 넣을 환경 변수 목록 `deploy/prod-env.example` (서버에서 `.env` 로 복사) · 로컬 기본값은 그대로 (`DB_URL` · `FLYWAY_URL` 기본 localhost)
 - prod 로 켤 때 `ProdSettingsCheck` 가 DB 연결 전에 확인 → 빈 환경 변수 · 32글자보다 짧은 `OAUTH_COOKIE_SECRET` · `ADMIN_TOTP_KEY` (로컬 기본값도 안 됨) · `https://` 가 아닌 `WEB_URL` · `API_URL` · `STORAGE_PUBLIC_BASE_URL` 이면 이름을 모두 적고 시작 실패 (값은 안 찍음)
@@ -340,21 +341,22 @@
 - [x] 7-15-6 띠 · 목록 배너 모바일 이미지 `mobileImageUrl` (#78)
 - [x] 7-16 디스코드 DM 꾸미기 — 종류별 색 박스 · 링크 버튼 (#81)
 - [x] 8-1 운영 설정 정리 · 배포 방식 정하기 (#80)
+- [x] 8-2 서버 준비 — Docker 이미지 · 운영 compose · Caddy HTTPS · DB 매일 백업 · 서버 만드는 순서 (#84)
 
 ## 진행 중
 - (없음)
 
 ## 다음
-- 8-2 서버 준비: 서울 VPS 고르기 · 만들기 · Docker 설치 · `Dockerfile` · `compose.prod.yaml` (앱 + PostgreSQL 18 + PgBouncer + Caddy HTTPS) · 방화벽 (80 · 443 만)
+- 서버 실제로 만들기: `deploy/SERVER.md` 1~5 (8-3 DNS 에 고정 IP 가 필요해서 8-3 전에)
 - 8-3 도메인 · Cloudflare: `lftall.com` 구매 · DNS (`api` → 서버, `lftall.com` → Vercel) · R2 버킷 `lftall-public` · `lftall-private` · 공개 주소 `files.lftall.com` · R2 키
 - 8-4 키 · 메일: 진짜 디스코드 봇 토큰 · 봇 초대 · 디스코드 로그인 운영 콜백 · 구글 로그인 운영 키 · 콜백 · 메일 발송 서비스 SMTP · SPF/DKIM · 비밀 키 2개 만들기
 - 8-5 프론트 배포 (lftall-web): Vercel · 운영 API 주소 · 약관 시행일 · 개인정보 처리 위탁(호스팅 · Cloudflare · Vercel · 메일 업체) 문구
 - 8-6 첫 배포 · 확인: 첫 SUPER 관리자 · 로그인 3종 · DM · 메일 · 업로드 · DB 매일 백업 · 디스코드 서버 환영 글에 사이트 주소
 
 ## 막힌 것 · 물어볼 것
-- 메일 발송 서비스 고르기 (8-4) · VPS 업체 고르기 (8-2)
+- 메일 발송 서비스 고르기 (8-4)
 
 ## 마지막 작업
 - 날짜: 2026-10-17
-- 한 일: 8-1 (#80) 운영 설정 정리 — 배포 방식 결정 · `application-prod.yaml` · `deploy/prod-env.example` · 빠진 환경 변수면 시작 실패 (`ProdSettingsCheck`) · 프록시 뒤 실제 IP
-- 남은 것: 8-2 ~ 8-6 (위 "다음") · 봇 이름 · 프로필 사진은 Discord Developer Portal 에서 (코드 아님) · DM 로고는 배포 뒤 확인 · 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 띠 · 목록 배너 `mobileImageUrl` 업로드 칸 · 640px 미만에서 사용 (lftall-web #37), 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)
+- 한 일: 8-2 (#84) 서버 준비 — `Dockerfile` · `compose.prod.yaml` · `deploy/Caddyfile` · `deploy/backup.sh` · `deploy/SERVER.md` (Lightsail)
+- 남은 것: 서버 실제로 만들기 · 8-3 ~ 8-6 (위 "다음") · 봇 이름 · 프로필 사진은 Discord Developer Portal 에서 (코드 아님) · DM 로고는 배포 뒤 확인 · 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 띠 · 목록 배너 `mobileImageUrl` 업로드 칸 · 640px 미만에서 사용 (lftall-web #37), 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)
