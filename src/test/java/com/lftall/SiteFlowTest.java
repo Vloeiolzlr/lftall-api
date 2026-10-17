@@ -168,6 +168,10 @@ class SiteFlowTest {
 		jdbc.update("INSERT INTO user_identities (user_id, provider, provider_user_id, handle) VALUES (?, 'DISCORD', ?, '@mint')",
 				p2, "300000000000000901");
 		jdbc.update("INSERT INTO alert_prefs (user_id, kind, email, dm) VALUES (?, 'NOTICE', false, true)", p2);
+		// p1 · 구단: NOTICE 이메일 켬 (기본은 꺼짐, 8-6)
+		jdbc.update("""
+				INSERT INTO alert_prefs (user_id, kind, email, dm)
+				SELECT id, 'NOTICE', true, false FROM users WHERE email IN ('site-p1@lftall.gg', 'site-org@lftall.gg')""");
 		jdbc.update("UPDATE users SET marketing_opt_in = true WHERE email IN ('site-p2@lftall.gg', 'site-org@lftall.gg')");
 
 		// 받는 사람 수: 이메일 = p1 · 구단, DM = p2, ad = 이메일 받는 사람 중 동의 = 구단

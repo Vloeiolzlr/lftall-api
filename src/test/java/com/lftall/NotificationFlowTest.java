@@ -150,7 +150,7 @@ class NotificationFlowTest {
 	void 알림_스위치_목록_커서_지원_알림_파티션() throws Exception {
 		Cookie p = signupPlayer("noti-player@lftall.gg", "NotiPlayer");
 
-		// 선수 기본값 (프론트 목업과 같음), 이메일 가입은 EMAIL, 디스코드 미연결
+		// 선수 기본값 (이메일은 전부 꺼짐, 8-6), 이메일 가입은 EMAIL, 디스코드 미연결
 		mvc.perform(get("/api/me/settings")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/me/settings").cookie(p))
 				.andExpect(jsonPath("$.role").value("PLAYER"))
@@ -159,7 +159,7 @@ class NotificationFlowTest {
 				.andExpect(jsonPath("$.roleLabel").value("선수"))
 				.andExpect(jsonPath("$.discord.connected").value(false))
 				.andExpect(jsonPath("$.discord.handle").doesNotExist())
-				.andExpect(jsonPath("$.alerts.APPLY.email").value(true))
+				.andExpect(jsonPath("$.alerts.APPLY.email").value(false))
 				.andExpect(jsonPath("$.alerts.WAR.email").value(false))
 				.andExpect(jsonPath("$.alerts.WAR.dm").value(true))
 				.andExpect(jsonPath("$.alerts.NOTICE.dm").value(false));
