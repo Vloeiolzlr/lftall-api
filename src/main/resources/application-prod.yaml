@@ -1,0 +1,65 @@
+# 운영 설정 (8-1). 켜는 법: 환경 변수 SPRING_PROFILES_ACTIVE=prod
+# application.yaml 위에 덮어씀. 여기서 기본값 없는 ${…} 는 운영에서 꼭 넣어야 하는 값 (목록: deploy/prod-env.example)
+# 운영 주소: 프론트 https://lftall.com · API https://api.lftall.com
+
+spring:
+  datasource:
+    url: ${DB_URL}                  # 예: jdbc:postgresql://pgbouncer:6432/lftall?prepareThreshold=0
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  flyway:
+    url: ${FLYWAY_URL}              # PgBouncer 말고 PostgreSQL 직접. 예: jdbc:postgresql://postgres:5432/lftall
+    user: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+  # 운영 콜백 주소 (각 개발자 콘솔에 등록): https://api.lftall.com/login/oauth2/code/google · …/discord
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID}
+            client-secret: ${GOOGLE_CLIENT_SECRET}
+          discord:
+            client-id: ${DISCORD_CLIENT_ID}
+            client-secret: ${DISCORD_CLIENT_SECRET}
+
+  # 메일 발송 서비스 SMTP (587 + STARTTLS)
+  mail:
+    host: ${MAIL_HOST}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+
+# 앞단 프록시(Caddy · Nginx)가 붙인 X-Forwarded-For · X-Forwarded-Proto 를 믿음
+# → 관리자 처리 기록의 IP 가 실제 사용자 IP, {baseUrl} 이 https://api.lftall.com
+# 내부 주소(127.x · 10.x · 172.16~31.x · 192.168.x)에서 온 헤더만 믿어서 밖에서 꾸민 헤더는 무시됨
+server:
+  forward-headers-strategy: native
+
+lftall:
+  web-origins: ${WEB_ORIGINS:https://lftall.com}
+  web-url: ${WEB_URL:https://lftall.com}
+  api-url: ${API_URL:https://api.lftall.com}
+  auth:
+    cookie-secure: true
+    cookie-domain: ${COOKIE_DOMAIN:.lftall.com}
+    oauth-cookie-secret: ${OAUTH_COOKIE_SECRET}
+  admin:
+    totp-key: ${ADMIN_TOTP_KEY}
+  discord:
+    bot-token: ${DISCORD_BOT_TOKEN}
+    home-guild-id: ${DISCORD_HOME_GUILD_ID}
+  mail:
+    enabled: true
+  # Cloudflare R2
+  storage:
+    endpoint: ${STORAGE_ENDPOINT}                 # https://<계정ID>.r2.cloudflarestorage.com
+    region: ${STORAGE_REGION:auto}
+    access-key: ${STORAGE_ACCESS_KEY}
+    secret-key: ${STORAGE_SECRET_KEY}
+    public-base-url: ${STORAGE_PUBLIC_BASE_URL}   # 공개 버킷에 붙인 주소. 예: https://files.lftall.com
+    create-buckets: false                         # 버킷은 Cloudflare 화면에서 미리 만듦

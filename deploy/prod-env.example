@@ -1,0 +1,50 @@
+# 운영 서버용 환경 변수 목록 (8-1). 서버에서 이 파일을 .env 로 복사해 빈 칸을 채움 — 비밀 값은 깃에 올리지 않음
+# 운영으로 켜기
+SPRING_PROFILES_ACTIVE=prod
+
+# DB (같은 서버의 compose 안 이름으로 연결)
+DB_URL=jdbc:postgresql://pgbouncer:6432/lftall?prepareThreshold=0
+FLYWAY_URL=jdbc:postgresql://postgres:5432/lftall
+DB_USERNAME=lftall
+DB_PASSWORD=
+
+# 주소 (비우면 lftall.com 기본값)
+WEB_ORIGINS=https://lftall.com
+WEB_URL=https://lftall.com
+API_URL=https://api.lftall.com
+COOKIE_DOMAIN=.lftall.com
+
+# 비밀 키 — 각각 Git Bash 에서 `openssl rand -base64 48` 로 만든 값
+OAUTH_COOKIE_SECRET=
+ADMIN_TOTP_KEY=
+
+# 구글 로그인 (Google Cloud 콘솔)
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# 디스코드 로그인 · 봇 (디스코드 개발자 포털)
+DISCORD_CLIENT_ID=
+DISCORD_CLIENT_SECRET=
+DISCORD_BOT_TOKEN=
+DISCORD_HOME_GUILD_ID=
+
+# 메일 발송 서비스 SMTP
+MAIL_HOST=
+MAIL_PORT=587
+MAIL_USERNAME=
+MAIL_PASSWORD=
+MAIL_FROM=LFTALL <no-reply@lftall.com>
+
+# 파일 저장소 (Cloudflare R2)
+STORAGE_ENDPOINT=
+STORAGE_REGION=auto
+STORAGE_ACCESS_KEY=
+STORAGE_SECRET_KEY=
+STORAGE_PUBLIC_BUCKET=lftall-public
+STORAGE_PRIVATE_BUCKET=lftall-private
+STORAGE_PUBLIC_BASE_URL=
+
+# 첫 SUPER 관리자 (처음 한 번만. 만든 뒤엔 지워도 됨)
+ADMIN_BOOTSTRAP_EMAIL=
+ADMIN_BOOTSTRAP_PASSWORD=
+ADMIN_BOOTSTRAP_NAME=Admin
