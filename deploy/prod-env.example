@@ -18,6 +18,9 @@ COOKIE_DOMAIN=.lftall.com
 # 비밀 키 — 각각 `openssl rand -base64 48` 로 만든 값 (32글자 이상)
 OAUTH_COOKIE_SECRET=
 ADMIN_TOTP_KEY=
+# 프론트(Vercel) 프록시 비밀 키 (8-6) — Vercel 환경 변수 WEB_PROXY_KEY 에도 같은 값. 맞을 때만 실제 사용자 IP 를 믿음
+# 만들기: openssl rand -hex 32 (특수문자 없이)
+WEB_PROXY_KEY=
 
 # 구글 로그인 (Google Cloud 콘솔) — 콜백 https://api.lftall.com/login/oauth2/code/google
 GOOGLE_CLIENT_ID=
