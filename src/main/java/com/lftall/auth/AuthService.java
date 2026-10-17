@@ -107,14 +107,19 @@ public class AuthService {
 		}
 	}
 
-	/** 헤더 표시 정보 (+ 가입 방식 · 디스코드 아이디) */
+	/** 헤더 표시 정보 (+ 가입 방식 · 디스코드 아이디 · 사진: 선수 프로필 사진 · 구단 로고) */
 	@Transactional(readOnly = true)
 	public AuthUser authUser(User user, String provider) {
 		List<String> discord = jdbc.queryForList(
 				"SELECT handle FROM user_identities WHERE user_id = ? AND provider = 'DISCORD'", String.class,
 				user.getId());
+		List<String> avatar = jdbc.queryForList("""
+				SELECT avatar_url FROM player_profiles WHERE user_id = ? AND avatar_url <> ''
+				UNION ALL
+				SELECT logo_url FROM orgs WHERE owner_user_id = ? AND logo_url <> ''""", String.class,
+				user.getId(), user.getId());
 		return new AuthUser(user.getDisplayName(), user.getEmail(), provider,
-				discord.isEmpty() ? null : discord.getFirst());
+				discord.isEmpty() ? null : discord.getFirst(), avatar.isEmpty() ? null : avatar.getFirst());
 	}
 
 	@Transactional(readOnly = true)

@@ -48,7 +48,7 @@ public class AdminAuthController {
 				req.getRemoteAddr());
 		User u = in.user();
 		cookies.set(res, in.token(), u.getRole());
-		return new AuthTokens(in.token(), in.token(), u.getRole(), new AuthUser(u.getDisplayName(), u.getEmail(), "email", null));
+		return new AuthTokens(in.token(), in.token(), u.getRole(), new AuthUser(u.getDisplayName(), u.getEmail(), "email", null, null));
 	}
 
 }
