@@ -1,0 +1,11 @@
+# docker build 때 이미지로 안 보낼 것 (빌드가 빨라지고 비밀 값이 안 섞임)
+.git
+.gradle
+.idea
+.vscode
+build
+*.iml
+.env
+.env.*
+compose*.yaml
+deploy
