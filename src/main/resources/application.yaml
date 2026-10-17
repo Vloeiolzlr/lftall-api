@@ -6,9 +6,9 @@ spring:
   config:
     import: optional:file:.env[.properties]
 
-  # 앱 → PgBouncer(6432, transaction 모드)
+  # 앱 → PgBouncer(6432, transaction 모드). prepareThreshold=0 은 transaction 모드라 꼭 붙임
   datasource:
-    url: jdbc:postgresql://localhost:6432/lftall?prepareThreshold=0
+    url: ${DB_URL:jdbc:postgresql://localhost:6432/lftall?prepareThreshold=0}
     username: ${DB_USERNAME:lftall}
     password: ${DB_PASSWORD:lftall}
     hikari:
@@ -63,7 +63,7 @@ spring:
 
   # Flyway → PostgreSQL(5432) 직접 (잠금 때문에 PgBouncer 안 거침)
   flyway:
-    url: jdbc:postgresql://localhost:5432/lftall
+    url: ${FLYWAY_URL:jdbc:postgresql://localhost:5432/lftall}
     user: ${DB_USERNAME:lftall}
     password: ${DB_PASSWORD:lftall}
 
@@ -91,7 +91,7 @@ lftall:
   web-url: ${WEB_URL:http://localhost:3000}           # OAuth 로그인 끝나고 돌려보낼 프론트 주소
   auth:
     cookie-secure: ${COOKIE_SECURE:true}   # 운영은 true. localhost 는 브라우저가 http 여도 받아 줌
-    cookie-domain: ${COOKIE_DOMAIN:}       # 프론트 · API 도메인이 다르면 상위 도메인 (예: .lftall.gg)
+    cookie-domain: ${COOKIE_DOMAIN:}       # 프론트 · API 도메인이 다르면 상위 도메인 (예: .lftall.com)
     oauth-cookie-secret: ${OAUTH_COOKIE_SECRET:}   # OAuth 중간 상태 쿠키 서명 키. 비면 켤 때마다 임의 생성 (서버 1대일 때만 OK)
   # 관리자 (6-1). 첫 SUPER 계정: 관리자가 한 명도 없을 때 켜지면 이 값으로 만듦 (이미 있으면 무시)
   admin:
@@ -108,7 +108,7 @@ lftall:
     home-guild-id: ${DISCORD_HOME_GUILD_ID:}   # LFTALL 공식 서버 — 디스코드를 연결한 회원을 여기 넣어서 봇 DM 이 닿게
   mail:
     enabled: ${MAIL_ENABLED:true}
-    from: ${MAIL_FROM:LFTALL <no-reply@lftall.gg>}
+    from: ${MAIL_FROM:LFTALL <no-reply@lftall.com>}
   jobs:
     delivery-delay: ${DELIVERY_DELAY:10s}     # DM · 이메일 발송 작업 간격
     notice-interval: ${NOTICE_INTERVAL:1m}    # 공지 예약 게시 · 자동 종료 작업 간격
