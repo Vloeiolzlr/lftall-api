@@ -25,7 +25,8 @@ public class FakeDiscordClient implements DiscordClient {
 
 	private static final Logger log = LoggerFactory.getLogger(FakeDiscordClient.class);
 
-	public record SentDm(String userId, String content) {
+	/** content = 글자로 바꾼 모양 (Dm.plainText), dm = 박스 · 버튼까지 (7-16) */
+	public record SentDm(String userId, String content, Dm dm) {
 	}
 
 	private final Deque<SentDm> sent = new ConcurrentLinkedDeque<>();
@@ -71,15 +72,16 @@ public class FakeDiscordClient implements DiscordClient {
 	}
 
 	@Override
-	public void sendDm(String userId, String content) {
+	public void sendDm(String userId, Dm dm) {
 		if (userId.endsWith("403")) {
 			throw new DiscordException("가짜 디스코드: DM 막힘", true, null);
 		}
 		if (userId.endsWith("500")) {
 			throw new DiscordException("가짜 디스코드: 일시 실패", false, null);
 		}
+		String content = dm.plainText();
 		log.info("[가짜 DM → {}]\n{}", userId, content);
-		sent.add(new SentDm(userId, content));
+		sent.add(new SentDm(userId, content, dm));
 	}
 
 	@Override

@@ -2,10 +2,14 @@ package com.lftall.discord;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -23,6 +27,8 @@ import tools.jackson.databind.JsonNode;
  * 실패: 400 · 403 · 404 (DM 막힘 · 없는 서버 등) = permanent, 429 · 5xx · 연결 실패 = 다시 해 볼 만함
  */
 public class RestDiscordClient implements DiscordClient {
+
+	private static final Logger log = LoggerFactory.getLogger(RestDiscordClient.class);
 
 	static final String API = "https://discord.com/api/v10";
 	static final String AUTHORIZE = "https://discord.com/oauth2/authorize";
@@ -99,18 +105,80 @@ public class RestDiscordClient implements DiscordClient {
 				.body(Map.of("access_token", accessToken)).retrieve().toBodilessEntity());
 	}
 
+	/** 박스 · 버튼을 디스코드가 거절하면(400, 예: localhost 주소) 글자로 한 번 더 */
 	@Override
-	public void sendDm(String userId, String content) {
+	public void sendDm(String userId, Dm dm) {
 		JsonNode channel = call(() -> http.post().uri("/users/@me/channels")
 				.header(HttpHeaders.AUTHORIZATION, bot())
 				.contentType(MediaType.APPLICATION_JSON)
 				.body(Map.of("recipient_id", userId)).retrieve().body(JsonNode.class));
-		String text = content.length() > 2000 ? content.substring(0, 1999) + "…" : content; // 디스코드 한도 2000자
-		call(() -> http.post().uri("/channels/{c}/messages", str(channel, "id"))
+		String channelId = str(channel, "id");
+		if (dm.title() == null) {
+			post(channelId, message(dm.text()));
+			return;
+		}
+		try {
+			post(channelId, rich(dm));
+		}
+		catch (DiscordException e) {
+			if (e.status() != 400) {
+				throw e;
+			}
+			log.info("DM 박스 거절 → 글자로: {}", e.getMessage());
+			post(channelId, message(dm.plainText()));
+		}
+	}
+
+	private void post(String channelId, Map<String, Object> body) {
+		call(() -> http.post().uri("/channels/{c}/messages", channelId)
 				.header(HttpHeaders.AUTHORIZATION, bot())
 				.contentType(MediaType.APPLICATION_JSON)
-				.body(Map.of("content", text, "allowed_mentions", Map.of("parse", java.util.List.of())))
-				.retrieve().toBodilessEntity());
+				.body(body).retrieve().toBodilessEntity());
+	}
+
+	/** 글자 메시지. 멘션(@everyone 등)은 울리지 않게 */
+	private static Map<String, Object> message(String text) {
+		var body = new LinkedHashMap<String, Object>();
+		body.put("content", cut(text, 2000)); // 디스코드 한도 2000자
+		body.put("allowed_mentions", Map.of("parse", List.of()));
+		return body;
+	}
+
+	/** 글자 한 줄 + 박스(embed) + 링크 버튼 줄 (한도: 제목 256 · 본문 4096 · footer 2048 · 버튼 글자 80) */
+	private static Map<String, Object> rich(Dm dm) {
+		var embed = new LinkedHashMap<String, Object>();
+		embed.put("title", cut(dm.title(), 256));
+		if (dm.url() != null) {
+			embed.put("url", dm.url());
+		}
+		if (dm.body() != null && !dm.body().isBlank()) {
+			embed.put("description", cut(dm.body(), 4096));
+		}
+		embed.put("color", dm.color());
+		if (dm.footer() != null) {
+			var footer = new LinkedHashMap<String, Object>();
+			footer.put("text", cut(dm.footer(), 2048));
+			if (dm.iconUrl() != null) {
+				footer.put("icon_url", dm.iconUrl());
+			}
+			embed.put("footer", footer);
+		}
+		if (dm.at() != null) {
+			embed.put("timestamp", dm.at().toString()); // 디스코드가 받는 사람 시간대로 보여 줌
+		}
+		Map<String, Object> body = message(dm.text());
+		body.put("embeds", List.of(embed));
+		if (!dm.buttons().isEmpty()) {
+			List<Map<String, Object>> buttons = dm.buttons().stream().limit(5)
+					.map(b -> Map.<String, Object>of("type", 2, "style", 5, "label", cut(b.label(), 80), "url", b.url()))
+					.toList();
+			body.put("components", List.of(Map.of("type", 1, "components", buttons))); // 1 = 버튼 줄, 2 = 버튼, 5 = 링크
+		}
+		return body;
+	}
+
+	private static String cut(String text, int max) {
+		return text.length() > max ? text.substring(0, max - 1) + "…" : text;
 	}
 
 	@Override
@@ -228,11 +296,11 @@ public class RestDiscordClient implements DiscordClient {
 			return request.get();
 		}
 		catch (HttpClientErrorException.TooManyRequests e) {
-			throw new DiscordException("디스코드 요청 한도 (429)", false, e);
+			throw new DiscordException("디스코드 요청 한도 (429)", false, e, 429);
 		}
 		catch (RestClientResponseException e) {
 			int s = e.getStatusCode().value();
-			throw new DiscordException("디스코드 " + s + ": " + e.getResponseBodyAsString(), s >= 400 && s < 500, e);
+			throw new DiscordException("디스코드 " + s + ": " + e.getResponseBodyAsString(), s >= 400 && s < 500, e, s);
 		}
 		catch (RestClientException e) {
 			throw new DiscordException("디스코드 연결 실패: " + e.getMessage(), false, e);

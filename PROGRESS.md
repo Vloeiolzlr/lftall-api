@@ -280,6 +280,12 @@
 - 배너 모바일 이미지 (7-15-6, #78, 2026-10-16 결정): V20 `banners.mobile_image_url` (text, 기본 `''`)
 - `AdminBanner` · `BannerInput` · `PublicBanner` 에 `mobileImageUrl` (`imageUrl` 다음) · `""` = 없음 (보내지 않아도 `""`) · 1000자까지 · 띠(band) · 목록(list)만 — 히어로에 넣으면 400 `VALIDATION_FAILED` · 3:1 (900×300 권장) · 화면은 640px 미만에서 사용, 없으면 PC 이미지를 잘리지 않게 줄여서
 - 모바일 이미지만 바뀌어도 `배너 수정` · 처리 기록 메모에 ` · 모바일 이미지` (있을 때)
+- 디스코드 DM 꾸미기 (7-16, #81, 2026-10-17 결정): DB · API 변경 없음 · 이메일은 그대로
+- DM = 제목 한 줄(휴대폰 알림용) + 박스(embed): 제목(누르면 사이트) · 본문 · 덧붙임 줄 · 아래 `LFTALL · 알림 설정에서 끌 수 있어요` + 알림 시각(디스코드가 받는 사람 시간대로 보여 줌)
+- 박스 왼쪽 색 = 알림 종류: 지원 `#22D3EE` · 결과 `#22C55E` · 클랜전 `#F97316` · 공고 `#3B82F6` · 공지 `#9CA3AF` · 신고 `#EF4444` (`DeliveryService.COLORS`)
+- 링크 버튼: 알림의 `cta` (예: 신청함에서 보기) · 클랜 가입 승인 때 `클랜 디스코드 참가` (봇이 만든 1회용 링크, 안 되면 저장된 링크)
+- 로고(`/brand/lftall-mark-512.png`)는 `WEB_URL` 이 `https://` 일 때만 (디스코드는 인터넷 주소 그림만 읽음 → 배포 뒤)
+- 디스코드가 박스 · 버튼을 400 으로 거절하면 같은 내용을 글자 DM 으로 한 번 더 (로그 `DM 박스 거절 → 글자로`)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -326,18 +332,18 @@
 - [x] 7-13 클랜 대전 기록 · 초대 링크 · 봇 상태 (#74)
 - [x] 7-14 인증 서류 30일 삭제 · 만료 세션 정리 (#76)
 - [x] 7-15-6 띠 · 목록 배너 모바일 이미지 `mobileImageUrl` (#78)
+- [x] 7-16 디스코드 DM 꾸미기 — 종류별 색 박스 · 링크 버튼 (#81)
 
 ## 진행 중
 - (없음)
 
 ## 다음
-- lftall-web #37 7-15-6 배너 모바일 이미지 올리기 · 보여 주기
 - 8단계 배포 (8-1 운영 설정 정리 · 배포 방식 정하기)
 
 ## 막힌 것 · 물어볼 것
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-16
-- 한 일: 7-15-6 (#78) 띠 · 목록 배너 모바일 이미지 — V20 `banners.mobile_image_url` · `mobileImageUrl` 저장 · 공개 배너에 포함 · 히어로 400
-- 남은 것: 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 띠 · 목록 배너 `mobileImageUrl` 업로드 칸 · 640px 미만에서 사용 (lftall-web #37), 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)
+- 날짜: 2026-10-17
+- 한 일: 7-16 (#81) 디스코드 DM 꾸미기 — 종류별 색 박스(embed) · 링크 버튼 · 알림 시각 · 거절되면 글자로
+- 남은 것: 봇 이름 · 프로필 사진은 Discord Developer Portal 에서 (코드 아님) · DM 로고는 배포 뒤 확인 · 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 공고 이미지 · 모집 글 이미지 파일 정리 · 운영 이메일 발송 서비스 고르기 (배포 때) · 운영 `ADMIN_TOTP_KEY` 정하기 (배포 때) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 띠 · 목록 배너 `mobileImageUrl` 업로드 칸 · 640px 미만에서 사용 (lftall-web #37), 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)
