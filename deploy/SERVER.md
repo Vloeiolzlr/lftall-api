@@ -53,9 +53,47 @@ git clone git@github.com:Vloeiolzlr/lftall-api.git
 cd lftall-api
 ```
 
+## 5-1. 도메인 · Cloudflare (8-3)
+도메인 `lftall.com` 은 Cloudflare Registrar 에서 삼 (자동 갱신 켬, 등록 연락처 메일 `lftallcontact@gmail.com`).
+
+**DNS** (`lftall.com` → DNS → Records)
+| Type | Name | 값 | Proxy |
+|---|---|---|---|
+| A | `api` | Lightsail 고정 IP | **DNS only** (회색 구름 — Caddy 가 직접 인증서를 받음) |
+| MX · TXT | `@` | Email Routing 이 자동으로 넣음 (잠김) | — |
+
+확인 (서버에서): `dig +short api.lftall.com` → 고정 IP
+
+**R2** (R2 Object Storage)
+- 버킷 `lftall-public` · `lftall-private` (Location hint APAC)
+- `lftall-public` → Settings → Custom Domains → `files.lftall.com` (Active). `lftall-private` 는 공개 주소 없음
+- 키: API Tokens → **Create Account API token** `lftall-api-server` · Object Read & Write · 두 버킷만 · Forever
+  - Access Key ID → `STORAGE_ACCESS_KEY` · Secret Access Key → `STORAGE_SECRET_KEY` · Default 주소 → `STORAGE_ENDPOINT`
+  - 한 번만 보여 줌 → 비밀번호 관리자에 보관, 채팅 · 깃에 붙이지 않기
+
+**메일 받기** (Email Routing)
+- `contact@lftall.com` → `lftallcontact@gmail.com` (Destination 인증 필요) · catch-all 은 그대로(버림)
+- 보내기(`no-reply@`)는 8-4 메일 발송 서비스. SPF 는 그때 TXT 한 줄에 합침 (SPF 줄이 2개면 안 됨)
+
+**서버 `.env.prod` 에 R2 값** (6 의 `cp` · `chmod` 를 먼저)
+```
+STORAGE_ENDPOINT=https://<계정ID>.r2.cloudflarestorage.com
+STORAGE_ACCESS_KEY=...
+STORAGE_SECRET_KEY=...
+STORAGE_PUBLIC_BASE_URL=https://files.lftall.com
+```
+키가 되는지 시험 (앱 없이, `~/lftall-api` 에서):
+```bash
+r2() { docker run --rm --env-file .env.prod --entrypoint sh amazon/aws-cli -c "export AWS_ACCESS_KEY_ID=\$STORAGE_ACCESS_KEY AWS_SECRET_ACCESS_KEY=\$STORAGE_SECRET_KEY AWS_DEFAULT_REGION=auto; $1"; }
+r2 'echo hello-lftall > /tmp/t.txt && aws s3 cp /tmp/t.txt s3://lftall-public/test.txt --endpoint-url $STORAGE_ENDPOINT'
+curl -s https://files.lftall.com/test.txt          # hello-lftall
+r2 'aws s3 ls s3://lftall-private --endpoint-url $STORAGE_ENDPOINT && echo PRIVATE-OK'
+r2 'aws s3 rm s3://lftall-public/test.txt --endpoint-url $STORAGE_ENDPOINT'
+```
+
 ## 6. `.env.prod` 채우기 (8-3 · 8-4 값이 모이면)
 ```bash
-cp deploy/prod-env.example .env.prod
+cp deploy/prod-env.example .env.prod   # 8-3 에서 이미 했으면 건너뜀 (덮어씀!)
 chmod 600 .env.prod
 nano .env.prod          # 저장 Ctrl+O → Enter, 나가기 Ctrl+X
 ```
