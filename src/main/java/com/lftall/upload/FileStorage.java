@@ -2,6 +2,8 @@ package com.lftall.upload;
 
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,6 +74,15 @@ public class FileStorage {
 	/** 저장 실패 정리용 (DB 기록이 실패했을 때) */
 	public void delete(boolean isPrivate, String key) {
 		s3.deleteObject(r -> r.bucket(bucket(isPrivate)).key(key));
+	}
+
+	/** 버킷 안 prefix 로 시작하는 파일 중 before 보다 먼저 올라간 것의 이름 (최대 limit 개) — 기록 없는 파일 정리용 (8-6) */
+	public List<String> keysOlderThan(boolean isPrivate, String prefix, Instant before, int limit) {
+		return s3.listObjectsV2Paginator(r -> r.bucket(bucket(isPrivate)).prefix(prefix)).contents().stream()
+				.filter(o -> o.lastModified().isBefore(before))
+				.map(o -> o.key())
+				.limit(limit)
+				.toList();
 	}
 
 	/** 공개 파일 주소 */
