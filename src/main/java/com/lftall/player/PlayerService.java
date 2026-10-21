@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -35,6 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 신고로 숨긴 프로필은 본인 말고는 404 · 본인 아닌 사람이 열면 조회수 +1
  * - discord(연결한 디스코드 아이디): 비로그인 → 뺌 · 로그인 → 영입 제안 받기가 켜졌을 때만 · 본인 → 항상
  * - 수정은 본인(PLAYER)만, 보낸 필드만 바꿈. 사진 url 은 내가 그 용도로 올린 파일이어야 함
+ * - 관리자 수정 (#100): 회원 관리에서 같은 칸 전부. 사진 · 하이라이트 썸네일은 지우기만 (새 파일로 바꾸면 400)
  */
 @Service
 public class PlayerService {
@@ -119,6 +121,26 @@ public class PlayerService {
 	@Transactional
 	public PlayerProfile update(String id, AuthSession viewer, Map<String, Object> body) {
 		PlayerData p = findOwned(id, viewer);
+		save(p, body, false);
+		return toProfile(players.findById(p.id).orElseThrow(), viewer, true);
+	}
+
+	/** 관리자 회원 관리 — 그 회원의 프로필 (본인이 보는 모양, 조회수 안 올림). 선수가 아니면 빈 값 (#100) */
+	@Transactional(readOnly = true)
+	public Optional<PlayerProfile> adminGet(UUID userId) {
+		return players.findByUserId(userId).map(p -> toProfile(p, null, true));
+	}
+
+	/** 관리자 회원 관리 — 회원 PATCH 와 같은 칸 · 같은 검사, 사진은 지우기만 (#100) */
+	@Transactional
+	public PlayerProfile adminUpdate(UUID userId, Map<String, Object> body) {
+		PlayerData p = players.findByUserId(userId).orElseThrow(ApiException::notFound);
+		save(p, body, true);
+		return toProfile(players.findById(p.id).orElseThrow(), null, true);
+	}
+
+	/** 보낸 키만 바꾸고 저장. byAdmin = 관리자 수정 (사진은 지우기만) */
+	private void save(PlayerData p, Map<String, Object> body, boolean byAdmin) {
 		if (body.containsKey("nickname")) {
 			String nick = text(body, "nickname", 30);
 			if (nick == null) {
@@ -162,9 +184,12 @@ public class PlayerService {
 		if (body.containsKey("teamHistory")) p.teamHistory = items(body, "teamHistory", TeamHistoryEntry[].class);
 		if (body.containsKey("awards")) p.awards = items(body, "awards", PlayerAward[].class);
 		if (body.containsKey("links")) p.links = items(body, "links", PlayerLink[].class);
-		if (body.containsKey("avatarUrl")) p.avatarUrl = uploadUrl(body, "avatarUrl", "AVATAR", p.avatarUrl, p.userId);
+		if (body.containsKey("avatarUrl")) {
+			p.avatarUrl = uploadUrl(body, "avatarUrl", "AVATAR", p.avatarUrl, p.userId, byAdmin);
+		}
 		if (body.containsKey("highlightThumbUrl")) {
-			p.highlightThumbUrl = uploadUrl(body, "highlightThumbUrl", "HIGHLIGHT", p.highlightThumbUrl, p.userId);
+			p.highlightThumbUrl = uploadUrl(body, "highlightThumbUrl", "HIGHLIGHT", p.highlightThumbUrl, p.userId,
+					byAdmin);
 		}
 		if (body.containsKey("openToOffers")) {
 			if (!(body.get("openToOffers") instanceof Boolean on)) {
@@ -182,7 +207,6 @@ public class PlayerService {
 		catch (DuplicateKeyException e) {
 			throw nicknameTaken();
 		}
-		return toProfile(players.findById(p.id).orElseThrow(), viewer, true);
 	}
 
 	/** PATCH /api/players/{id}/offers */
@@ -273,11 +297,15 @@ public class PlayerService {
 		}
 	}
 
-	/** 사진 url: 그대로면 통과, 바뀌었으면 내가 이 용도로 올린 공개 파일인지 확인 */
-	private String uploadUrl(Map<String, Object> body, String key, String purpose, String current, UUID userId) {
+	/** 사진 url: 그대로면 통과, 바뀌었으면 내가 이 용도로 올린 공개 파일인지 확인. 관리자는 지우기만 */
+	private String uploadUrl(Map<String, Object> body, String key, String purpose, String current, UUID userId,
+			boolean byAdmin) {
 		String url = text(body, key, 500);
 		if (url == null || url.equals(current)) {
 			return url;
+		}
+		if (byAdmin) {
+			throw adminImageDeleteOnly();
 		}
 		String prefix = storage.publicUrl("");
 		boolean ok = url.startsWith(prefix) && players.ownsUpload(userId, purpose, url.substring(prefix.length()));
@@ -358,6 +386,10 @@ public class PlayerService {
 
 	private static ApiException invalid(String message) {
 		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
+	}
+
+	static ApiException adminImageDeleteOnly() {
+		return new ApiException(HttpStatus.BAD_REQUEST, "ADMIN_IMAGE_DELETE_ONLY", "관리자는 사진을 지우기만 할 수 있습니다");
 	}
 
 	private static ApiException nicknameTaken() {
