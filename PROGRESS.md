@@ -300,6 +300,7 @@
 - 무중단 배포 (#94, 2026-10-21 결정): 평소 앱 1개, 배포할 때만 `app-next` 를 하나 더 띄워 바꿔 끼움 (`deploy/deploy.sh`, Caddy `lb_policy first` + `/actuator/health`). Flyway 는 "추가만" (칸 이름 바꾸기 · 지우기는 두 번의 배포로 나눔)
 - 새 공고 디스코드 채널 (#96, 2026-10-21 결정): 구단 공고 전부를 공식 서버 #새-공고 채널(`DISCORD_NEW_POSTING_CHANNEL_ID`)에 1분 안에 카드로 — 숨김 · 마감 · 등록 하루 지난 공고는 안 올림, 수정은 다시 안 올림, 연락처는 안 넣음. `postings.discord_posted_at` (V21 이전 공고는 올린 것으로 처리)
 - 방문자 수 (#98, 2026-10-21 결정: 외부 도구 없이 직접 셈): 웹이 화면마다 `POST /api/visits` → 하루(한국 날짜) 같은 사람은 1명. IP 는 저장 안 함 — `sha256(그날 무작위 값 + IP + 브라우저 정보)` 만, 무작위 값은 다음 날 지움. 봇 · `/admin` 은 안 셈. 대시보드 `series.visit`, 기록은 400일 보관
+- 관리자 회원 프로필 수정 (#100, 2026-10-21 결정: 회원이 고치는 칸 전부): `GET · PATCH /api/admin/members/{memberId}/profile` → `{ kind, player? , org? }` (본인이 보는 모양). PATCH `{ reason, player? (선수 PATCH 와 같은 칸), org? (OrgForm) }` — 같은 검사 · 저장, 사진 · 로고는 지우기만 (400 `ADMIN_IMAGE_DELETE_ONLY`), 구단 인증 신청 칸은 무시. 바뀐 칸이 있으면 처리 기록 "프로필 수정" (사유 · 바뀐 칸) + 회원 알림 (NOTICE, 사유). SUPER · OPERATOR 둘 다, 탈퇴 대기 409
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -358,6 +359,7 @@
 - [x] 무중단 배포 — `deploy/deploy.sh` · `app-next` · Caddy 건강 확인 (#94)
 - [x] 새 공고 → 디스코드 #새-공고 채널 — `PostingAnnounceJob` · `DiscordClient.sendToChannel` · V21 (#96)
 - [x] 관리자 방문자 수 — `POST /api/visits` · V22 `site_visits` · 대시보드 `series.visit` · `VisitPurgeJob` (#98, 프론트 lftall-web 따로)
+- [x] 관리자 회원 프로필 수정 — `MemberProfileService` · `GET · PATCH /api/admin/members/{id}/profile` (#100, 프론트 lftall-web 따로)
 
 ## 진행 중
 - (없음)
@@ -371,5 +373,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-21
-- 한 일: #98 방문자 수 — V22 `site_visits` · `site_visit_salts`, `VisitService` · `POST /api/visits` (로그인 없이 204), `VisitPurgeJob` (매일 한국 00:10), 대시보드 `series.visit`, 테스트 `VisitFlowTest`
-- 남은 것: lftall-web 방문 알림 · 대시보드 "방문자" 탭 · 관리자 회원 프로필 수정 (모든 칸) · 지원서 (구글 독스 대신)
+- 한 일: #100 관리자 회원 프로필 수정 — `PlayerService` · `OrgService` 관리자 수정 (`adminGet` · `adminUpdate`), `MemberProfileService` (바뀐 칸 · 처리 기록 · 알림), `Notifier.memberProfileEdited`, `AdminController` 2개, 테스트 `MemberProfileFlowTest`
+- 남은 것: lftall-web 관리자 프로필 수정 화면 · 지원서 (구글 독스 대신)
