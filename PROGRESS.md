@@ -296,6 +296,7 @@
 - 프록시 뒤 IP: `server.forward-headers-strategy: native` — 내부 주소(127 · 10 · 172.16~31 · 192.168)에서 온 `X-Forwarded-For` · `-Proto` 만 믿음 → 처리 기록 IP 가 실제 사용자 IP, OAuth `{baseUrl}` 이 `https://api.lftall.com`
 - 운영 OAuth 콜백 (각 콘솔에 등록): `https://api.lftall.com/login/oauth2/code/google` · `…/discord` · 디스코드 연결 `https://api.lftall.com/api/me/discord/callback` · `…/api/clans/discord/callback`
 - 첫 배포 (8-6, #90, 2026-10-17 결정): 첫 SUPER 관리자 `contact@lftall.com` · 프론트(Vercel) 프록시 뒤 실제 사용자 IP 는 **비밀 키 헤더** — lftall-web 미들웨어가 `/api` 요청에 `X-Lftall-Client-Ip` · `X-Lftall-Proxy-Key` 를 붙이고, 서버(`WebProxyClientIpFilter`)는 키가 `WEB_PROXY_KEY` 와 같을 때만 그 IP 를 `getRemoteAddr()` 로 씀 (운영은 `WEB_PROXY_KEY` 없으면 시작 안 함) · 이메일 알림 기본값 **전부 꺼짐** + 디스코드 미연결 · DM 실패 때 이메일로 대신 보내기 **없앰** (이메일은 스위치를 켠 사람만, 클랜 심사 결과 같은 `Extras.ALWAYS` 는 그대로) · 헤더 사진: `AuthUser.avatarUrl` (선수 프로필 사진 · 구단 로고, 없으면 빠짐) · 안 쓰는 공개 파일은 매일 05:00 UTC 에 하루 지난 것부터 저장소 · `uploads` 에서 지움 + 두 버킷에서 `uploads` 기록 없이 하루 지난 파일도 지움 (`UnusedUploadPurgeJob`, 업로드 주소를 새 칸에 저장하게 되면 `USED_IN` 에 추가) · 약관 시행일 2026-10-17 (lftall-web)
+- 배포 후 고칠 점 (#92, 2026-10-21 결정): 응답에 선택 칸만 추가 — `GET /api/players` 한 줄 `avatarUrl`(없으면 빠짐, 화면은 게임 로고), `GET /api/admin/members` 한 명 `profileId`(선수 = `player_profiles.id`, 구단 = `orgs.id` → `/players/{id}` · `/orgs/{id}`; `memberId` 는 그대로 회원 id)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -350,6 +351,7 @@
 - [x] 8-4 운영 키 · 메일 보내기 — 디스코드 · 구글 운영 콜백 · Resend · DMARC · 서버 `.env.prod` 채움 (#88)
 - [x] 8-5 프론트 배포 — Vercel · `lftall.com` (lftall-web #50)
 - [x] 8-6 첫 배포 · 확인 — 운영 서버 켜기 · 첫 관리자 · 로그인 3종 · DM · 메일 · 업로드 · 매일 백업 · 되돌리기 시험 · DMARC PASS · 실제 사용자 IP · 이메일 기본 꺼짐 · 헤더 사진 · 안 쓰는 파일 정리 (#90)
+- [x] 배포 후 고칠 점 — 선수 찾기 목록 `avatarUrl` · 관리자 회원 `profileId` (#92, 프론트 lftall-web 회원 관리 링크 · 선수 찾기 카드 사진)
 
 ## 진행 중
 - (없음)
@@ -362,6 +364,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-17
-- 한 일: 8-6 (#90) 첫 배포 · 확인 — `https://api.lftall.com` 운영 시작, 확인 순서 · 되돌리기 방법 정리 (`deploy/SERVER.md` 6 · 7 · 9), 실제 사용자 IP 필터 · 이메일 기본 꺼짐 · `avatarUrl` · 안 쓰는 공개 파일 정리
-- 남은 것: DMARC 를 운영 안정 뒤 `p=quarantine` 으로 · 봇 이름 · 프로필 사진은 Discord Developer Portal 에서 (코드 아님) · DM 로고는 배포 뒤 확인 · 관리자가 탈퇴 처리한 클랜장의 클랜은 그대로 (클랜장 줄이 `탈퇴한 회원` 으로 남음 — 필요하면 관리자 클랜 해체를 나중에) · 프론트(7단계): `/admin/login` 화면(비밀번호 → QR · 코드), 인증 서류 `ext: "WEBP"`, 클랜 등록 "봇 초대하기" 버튼 → `/api/clans/discord/invite?redirect=/me/clan/new` 새 창, `?discord=invited` 로 돌아오면 verify · 설정 화면 `?discord=error&code=` 안내 · `uploadFile` 에 purpose, 구단 폼 여러 종목 선택, 클랜대전 화면의 시각 · 리그 표시 · 소명 버튼(`no-show/explain`), 게시판 요청의 `game` · 응답 모양(`startsAt` · `format` · `rank`), 신청함 응답 모양(`at` ISO · `detail`), 관리자 클랜 심사 `ClanApplication` (시각 ISO · `discord.createdAt` · `discord.recentActivity`), 관리자 신고 `ReportCase` (시각 ISO · `ownerStats` 의 `가입` ISO), 관리자 분쟁 `ClanWarDispute` (`when` · `opened` · `at` · `decidedAt` ISO, 판정자는 `decision` 앞에), 관리자 회원 `Member` (시각 ISO, `suspend.until` 영구면 없음, 날짜 표시 · `addDays` 는 화면에서), 관리자 공고 `AdminPosting` (`createdAt` · `hidden.at` · `history.at` ISO, `deadline` `YYYY-MM-DD`), 배너 · 공지 (`updated` · `sent` ISO — 화면 표시용으로 바꾸기, 슬롯 저장 · 새 공지 게시 뒤 목록 다시 읽기(서버 아이디), 홈 · 공고 목록을 `GET /api/banners?slot=` 로, 띠 · 목록 배너 `mobileImageUrl` 업로드 칸 · 640px 미만에서 사용 (lftall-web #37), 발송 인원을 `GET /api/admin/notices/reach` 로), 관리자 계정 · 처리 기록 · 대시보드 (6-8 프론트 할 일 목록 참고: 초대 수락 화면 `/admin/invite`, 이름 수정, 시간 ISO, 처리 기록 서버 거르기, `reportQueue.firstAt`, 사이드바 `/api/admin/counts`), 설정 `loginMethod: "EMAIL"` · 용병을 클랜대전 출전 명단에 넣기는 나중 · 클랜 관리 화면 팀 추가를 `POST /api/clans/{id}/divisions` 로 바꾸고 문구를 "팀 추가를 신청했어요 · 승인되면 시작" 으로 (응답 204, 바로 목록에 넣지 않기) · 설정 화면 탈퇴 실패 안내 (`CLAN_LEADER` 409 → 클랜장을 넘기거나 해체한 뒤 탈퇴)
+- 날짜: 2026-10-21
+- 한 일: #92 배포 후 고칠 점 — 선수 찾기 목록에 프로필 사진 `avatarUrl` (`PlayerDtos` · `PlayerService`), 관리자 회원 목록에 공개 화면 id `profileId` (`MemberDtos` · `MemberRepository` · `MemberService`), 테스트 `PlayerFlowTest` · `MemberFlowTest`
+- 남은 것: lftall-web 회원 관리 "공개 프로필" 링크를 `profileId` 로 · 선수 찾기 카드에 `avatarUrl` · 무중단 배포 · 새 공고 디스코드 채널 · 관리자 방문자 수 · 지원서 (구글 독스 대신)
