@@ -86,7 +86,8 @@ public class MemberService {
 		var out = new ArrayList<Member>();
 		for (Row m : rows) {
 			List<Sanction> h = history.getOrDefault(m.id(), List.of());
-			out.add(new Member(m.id().toString(), m.name(), m.role(), m.email(), m.status(), m.joinedAt(),
+			String profileId = m.profileId() == null ? null : m.profileId().toString();
+			out.add(new Member(m.id().toString(), profileId, m.name(), m.role(), m.email(), m.status(), m.joinedAt(),
 					m.lastSeenAt(), m.loginMethod(), m.discord(), m.verified(), m.postings(), m.applies(),
 					m.reportsReceived(), m.warns(), suspend(m, h, dayEnd), m.withdrawRequestedAt(),
 					h.stream().map(MemberService::history).toList()));
