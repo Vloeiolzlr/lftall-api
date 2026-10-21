@@ -1,0 +1,17 @@
+# HTTPS 앞단 (8-2). api.lftall.com 인증서는 Caddy 가 Let's Encrypt 에서 자동으로 받고 갱신
+# 조건: DNS 의 api.lftall.com 이 이 서버 IP 를 가리키고 80 · 443 이 열려 있어야 함 (8-3)
+# X-Forwarded-For · X-Forwarded-Proto 는 Caddy 가 자동으로 붙임 → 앱이 실제 사용자 IP · https 를 앎
+{$API_DOMAIN} {
+	encode zstd gzip
+	# 무중단 배포: 평소엔 app 하나. 배포 중엔 app-next 도 켜져서 app 이 다시 켜지는 동안 그쪽이 받음
+	# first = 살아 있는 첫 번째 (app 우선). 연결이 안 되면 30초 동안 다른 쪽으로 다시 시도
+	reverse_proxy app:8080 app-next:8080 {
+		lb_policy first
+		lb_try_duration 30s
+		lb_try_interval 250ms
+		fail_duration 10s
+		health_uri /actuator/health
+		health_interval 2s
+		health_timeout 2s
+	}
+}
