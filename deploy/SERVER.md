@@ -160,12 +160,17 @@ curl https://api.lftall.com/actuator/health       # {"status":"UP"...}
 ```
 로그: `docker compose --env-file .env.prod -f compose.prod.yaml logs -f app`
 
-새 코드 반영 (main 에 머지된 뒤):
+새 코드 반영 (main 에 머지된 뒤) — **끊김 없이** (#94):
 ```bash
-cd ~/lftall-api && git pull
-docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+cd ~/lftall-api && git pull && bash deploy/deploy.sh
 ```
-앱이 다시 켜지는 20초쯤 동안 lftall.com 은 "잠시 연결이 불안정해요" 화면이 나올 수 있음 (새로고침하면 돌아옴)
+- 하는 일: 새 이미지 빌드 → 두 번째 앱(`app-next`)을 새 버전으로 켜고 `/actuator/health` UP 확인 → `app` 을 새 버전으로 다시 만들고 UP 확인 → `app-next` 끄기. Caddy(`deploy/caddy/Caddyfile`)는 살아 있는 쪽으로만 보냄
+- 새 버전이 3분 안에 안 켜지면 `app-next` 만 끄고 멈춤 → 이전 버전이 계속 서비스. 로그 보고 고친 뒤 다시 실행 (이때 `up -d` 로 app 을 새로 만들지 말 것 — 안 켜지는 새 이미지로 바뀜)
+- 배포하는 1~2분은 앱이 2개라 메모리를 1.5GB 더 씀 (스왑 2GB 로 버팀)
+- 예약 작업은 ShedLock · `SKIP LOCKED` 라 두 앱이 같이 돌아도 알림 · DM 이 두 번 가지 않음
+- **DB 를 바꾸는 Flyway 파일은 "추가만"**: 새 버전이 마이그레이션을 하는 동안 이전 버전 앱이 계속 같은 DB 를 씀. 칸 · 표 추가는 OK, 칸 이름 바꾸기 · 지우기 · NOT NULL 추가는 두 번에 나눠서 (먼저 새 칸 추가하고 배포 → 다음 배포에서 옛 칸 정리)
+- 끊김 확인 (다른 SSH 창): `while true; do curl -s -o /dev/null -w "%{http_code}\n" https://api.lftall.com/actuator/health; sleep 1; done` → 배포 내내 200
+- 처음 한 번은 Caddy 설정 폴더가 바뀌어서(`deploy/Caddyfile` → `deploy/caddy/`) Caddy 가 1초쯤 다시 켜짐
 
 `.env.prod` 값만 바꿨으면: `docker compose --env-file .env.prod -f compose.prod.yaml up -d --force-recreate app`
 
