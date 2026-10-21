@@ -30,6 +30,7 @@ public class FakeDiscordClient implements DiscordClient {
 	}
 
 	private final Deque<SentDm> sent = new ConcurrentLinkedDeque<>();
+	private final Deque<SentDm> channelPosts = new ConcurrentLinkedDeque<>();
 	private final Deque<DiscordUser> nextUsers = new ConcurrentLinkedDeque<>();
 	private final Deque<String> joined = new ConcurrentLinkedDeque<>();
 	private final Set<String> kicked = ConcurrentHashMap.newKeySet();
@@ -84,6 +85,20 @@ public class FakeDiscordClient implements DiscordClient {
 		sent.add(new SentDm(userId, content, dm));
 	}
 
+	/** 채널 글. 채널 id 끝이 …403 이면 "권한 없음" (permanent), …500 이면 일시 실패. userId 자리에 채널 id */
+	@Override
+	public void sendToChannel(String channelId, Dm message) {
+		if (channelId.endsWith("403")) {
+			throw new DiscordException("가짜 디스코드: 채널 권한 없음", true, null, 403);
+		}
+		if (channelId.endsWith("500")) {
+			throw new DiscordException("가짜 디스코드: 일시 실패", false, null, 500);
+		}
+		String content = message.plainText();
+		log.info("[가짜 채널 글 → {}]\n{}", channelId, content);
+		channelPosts.add(new SentDm(channelId, content, message));
+	}
+
 	@Override
 	public Optional<GuildSnapshot> guild(String guildId, String inviterUserId) {
 		if (guildId == null || !guildId.matches("^\\d{17,20}$") || kicked.contains(guildId)) {
@@ -111,6 +126,11 @@ public class FakeDiscordClient implements DiscordClient {
 	/** 보낸 척한 DM (오래된 순) */
 	public List<SentDm> sent() {
 		return new ArrayList<>(sent);
+	}
+
+	/** 채널에 올린 척한 글 (오래된 순) */
+	public List<SentDm> channelPosts() {
+		return new ArrayList<>(channelPosts);
 	}
 
 	public List<SentDm> sentTo(String userId) {

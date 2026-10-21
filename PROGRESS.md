@@ -298,6 +298,7 @@
 - 첫 배포 (8-6, #90, 2026-10-17 결정): 첫 SUPER 관리자 `contact@lftall.com` · 프론트(Vercel) 프록시 뒤 실제 사용자 IP 는 **비밀 키 헤더** — lftall-web 미들웨어가 `/api` 요청에 `X-Lftall-Client-Ip` · `X-Lftall-Proxy-Key` 를 붙이고, 서버(`WebProxyClientIpFilter`)는 키가 `WEB_PROXY_KEY` 와 같을 때만 그 IP 를 `getRemoteAddr()` 로 씀 (운영은 `WEB_PROXY_KEY` 없으면 시작 안 함) · 이메일 알림 기본값 **전부 꺼짐** + 디스코드 미연결 · DM 실패 때 이메일로 대신 보내기 **없앰** (이메일은 스위치를 켠 사람만, 클랜 심사 결과 같은 `Extras.ALWAYS` 는 그대로) · 헤더 사진: `AuthUser.avatarUrl` (선수 프로필 사진 · 구단 로고, 없으면 빠짐) · 안 쓰는 공개 파일은 매일 05:00 UTC 에 하루 지난 것부터 저장소 · `uploads` 에서 지움 + 두 버킷에서 `uploads` 기록 없이 하루 지난 파일도 지움 (`UnusedUploadPurgeJob`, 업로드 주소를 새 칸에 저장하게 되면 `USED_IN` 에 추가) · 약관 시행일 2026-10-17 (lftall-web)
 - 배포 후 고칠 점 (#92, 2026-10-21 결정): 응답에 선택 칸만 추가 — `GET /api/players` 한 줄 `avatarUrl`(없으면 빠짐, 화면은 게임 로고), `GET /api/admin/members` 한 명 `profileId`(선수 = `player_profiles.id`, 구단 = `orgs.id` → `/players/{id}` · `/orgs/{id}`; `memberId` 는 그대로 회원 id)
 - 무중단 배포 (#94, 2026-10-21 결정): 평소 앱 1개, 배포할 때만 `app-next` 를 하나 더 띄워 바꿔 끼움 (`deploy/deploy.sh`, Caddy `lb_policy first` + `/actuator/health`). Flyway 는 "추가만" (칸 이름 바꾸기 · 지우기는 두 번의 배포로 나눔)
+- 새 공고 디스코드 채널 (#96, 2026-10-21 결정): 구단 공고 전부를 공식 서버 #새-공고 채널(`DISCORD_NEW_POSTING_CHANNEL_ID`)에 1분 안에 카드로 — 숨김 · 마감 · 등록 하루 지난 공고는 안 올림, 수정은 다시 안 올림, 연락처는 안 넣음. `postings.discord_posted_at` (V21 이전 공고는 올린 것으로 처리)
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -354,6 +355,7 @@
 - [x] 8-6 첫 배포 · 확인 — 운영 서버 켜기 · 첫 관리자 · 로그인 3종 · DM · 메일 · 업로드 · 매일 백업 · 되돌리기 시험 · DMARC PASS · 실제 사용자 IP · 이메일 기본 꺼짐 · 헤더 사진 · 안 쓰는 파일 정리 (#90)
 - [x] 배포 후 고칠 점 — 선수 찾기 목록 `avatarUrl` · 관리자 회원 `profileId` (#92, 프론트 lftall-web 회원 관리 링크 · 선수 찾기 카드 사진)
 - [x] 무중단 배포 — `deploy/deploy.sh` · `app-next` · Caddy 건강 확인 (#94)
+- [x] 새 공고 → 디스코드 #새-공고 채널 — `PostingAnnounceJob` · `DiscordClient.sendToChannel` · V21 (#96)
 
 ## 진행 중
 - (없음)
@@ -367,5 +369,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-21
-- 한 일: #94 무중단 배포 — `compose.prod.yaml` 에 배포할 때만 켜는 `app-next`, `deploy/caddy/Caddyfile` (폴더째 연결 · 살아 있는 앱으로만), `deploy/deploy.sh` (빌드 → app-next → app → app-next 끄기, 새 버전이 안 켜지면 이전 버전 유지), `.gitattributes` 의 `*.sh` LF, `deploy/SERVER.md` 7 배포 방법 · Flyway 규칙
-- 남은 것: 새 공고 디스코드 채널 · 관리자 방문자 수 · 지원서 (구글 독스 대신)
+- 한 일: #96 새 공고 디스코드 채널 — `DiscordClient.sendToChannel` (Rest · Fake), V21 `postings.discord_posted_at`, `PostingAnnounceJob` (1분마다 · ShedLock · 실패하면 다음 차례에 다시), 설정 `DISCORD_NEW_POSTING_CHANNEL_ID`, 테스트 `PostingAnnounceTest`
+- 남은 것: 서버 `.env.prod` 에 채널 id 넣고 배포 · 관리자 방문자 수 · 지원서 (구글 독스 대신)

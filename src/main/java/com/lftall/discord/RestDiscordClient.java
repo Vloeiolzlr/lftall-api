@@ -112,7 +112,12 @@ public class RestDiscordClient implements DiscordClient {
 				.header(HttpHeaders.AUTHORIZATION, bot())
 				.contentType(MediaType.APPLICATION_JSON)
 				.body(Map.of("recipient_id", userId)).retrieve().body(JsonNode.class));
-		String channelId = str(channel, "id");
+		sendToChannel(str(channel, "id"), dm);
+	}
+
+	/** 박스 · 버튼을 디스코드가 거절하면(400, 예: localhost 주소) 글자로 한 번 더 */
+	@Override
+	public void sendToChannel(String channelId, Dm dm) {
 		if (dm.title() == null) {
 			post(channelId, message(dm.text()));
 			return;
@@ -124,7 +129,7 @@ public class RestDiscordClient implements DiscordClient {
 			if (e.status() != 400) {
 				throw e;
 			}
-			log.info("DM 박스 거절 → 글자로: {}", e.getMessage());
+			log.info("박스 거절 → 글자로: {}", e.getMessage());
 			post(channelId, message(dm.plainText()));
 		}
 	}
