@@ -299,6 +299,7 @@
 - 배포 후 고칠 점 (#92, 2026-10-21 결정): 응답에 선택 칸만 추가 — `GET /api/players` 한 줄 `avatarUrl`(없으면 빠짐, 화면은 게임 로고), `GET /api/admin/members` 한 명 `profileId`(선수 = `player_profiles.id`, 구단 = `orgs.id` → `/players/{id}` · `/orgs/{id}`; `memberId` 는 그대로 회원 id)
 - 무중단 배포 (#94, 2026-10-21 결정): 평소 앱 1개, 배포할 때만 `app-next` 를 하나 더 띄워 바꿔 끼움 (`deploy/deploy.sh`, Caddy `lb_policy first` + `/actuator/health`). Flyway 는 "추가만" (칸 이름 바꾸기 · 지우기는 두 번의 배포로 나눔)
 - 새 공고 디스코드 채널 (#96, 2026-10-21 결정): 구단 공고 전부를 공식 서버 #새-공고 채널(`DISCORD_NEW_POSTING_CHANNEL_ID`)에 1분 안에 카드로 — 숨김 · 마감 · 등록 하루 지난 공고는 안 올림, 수정은 다시 안 올림, 연락처는 안 넣음. `postings.discord_posted_at` (V21 이전 공고는 올린 것으로 처리)
+- 방문자 수 (#98, 2026-10-21 결정: 외부 도구 없이 직접 셈): 웹이 화면마다 `POST /api/visits` → 하루(한국 날짜) 같은 사람은 1명. IP 는 저장 안 함 — `sha256(그날 무작위 값 + IP + 브라우저 정보)` 만, 무작위 값은 다음 날 지움. 봇 · `/admin` 은 안 셈. 대시보드 `series.visit`, 기록은 400일 보관
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -356,6 +357,7 @@
 - [x] 배포 후 고칠 점 — 선수 찾기 목록 `avatarUrl` · 관리자 회원 `profileId` (#92, 프론트 lftall-web 회원 관리 링크 · 선수 찾기 카드 사진)
 - [x] 무중단 배포 — `deploy/deploy.sh` · `app-next` · Caddy 건강 확인 (#94)
 - [x] 새 공고 → 디스코드 #새-공고 채널 — `PostingAnnounceJob` · `DiscordClient.sendToChannel` · V21 (#96)
+- [x] 관리자 방문자 수 — `POST /api/visits` · V22 `site_visits` · 대시보드 `series.visit` · `VisitPurgeJob` (#98, 프론트 lftall-web 따로)
 
 ## 진행 중
 - (없음)
@@ -369,5 +371,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-21
-- 한 일: #96 새 공고 디스코드 채널 — `DiscordClient.sendToChannel` (Rest · Fake), V21 `postings.discord_posted_at`, `PostingAnnounceJob` (1분마다 · ShedLock · 실패하면 다음 차례에 다시), 설정 `DISCORD_NEW_POSTING_CHANNEL_ID`, 테스트 `PostingAnnounceTest`
-- 남은 것: 서버 `.env.prod` 에 채널 id 넣고 배포 · 관리자 방문자 수 · 지원서 (구글 독스 대신)
+- 한 일: #98 방문자 수 — V22 `site_visits` · `site_visit_salts`, `VisitService` · `POST /api/visits` (로그인 없이 204), `VisitPurgeJob` (매일 한국 00:10), 대시보드 `series.visit`, 테스트 `VisitFlowTest`
+- 남은 것: lftall-web 방문 알림 · 대시보드 "방문자" 탭 · 관리자 회원 프로필 수정 (모든 칸) · 지원서 (구글 독스 대신)
