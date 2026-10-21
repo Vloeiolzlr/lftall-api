@@ -2,8 +2,12 @@ package com.lftall.admin;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lftall.org.OrgDtos.OrgForm;
+import com.lftall.org.OrgDtos.OrgProfile;
+import com.lftall.player.PlayerDtos.PlayerProfile;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -52,6 +56,23 @@ public final class MemberDtos {
 			@NotBlank(message = "사유를 골라 주세요") @Size(max = 50, message = "사유는 50자까지입니다") String reason,
 			@NotBlank(message = "보낼 안내문을 입력해 주세요") @Size(max = 2000, message = "안내문은 2000자까지입니다") String message,
 			@Size(max = 500, message = "메모는 500자까지입니다") String memo) {
+	}
+
+	/**
+	 * GET · PATCH /api/admin/members/{id}/profile 응답 (#100). kind = PLAYER 면 player, ORG 면 org 만 (본인이 보는 모양 그대로)
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record MemberProfile(String kind, PlayerProfile player, OrgProfile org) {
+	}
+
+	/**
+	 * PATCH /api/admin/members/{id}/profile { reason, player?, org? } (#100) — 사유는 처리 기록 · 회원 알림에 남음.
+	 * player = 선수 PATCH /api/players/{id} 와 같은 칸 (보낸 키만), org = 구단 수정 OrgForm 그대로
+	 */
+	public record ProfileEditBody(
+			@NotBlank(message = "수정 사유를 입력해 주세요") @Size(max = 200, message = "사유는 200자까지입니다") String reason,
+			Map<String, Object> player,
+			OrgForm org) {
 	}
 
 }
