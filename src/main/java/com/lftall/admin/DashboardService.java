@@ -35,6 +35,7 @@ import com.lftall.report.ReportDtos.ReportEntry;
  * - activePostings.deltaPct = 7일 전 같은 값 대비 % (7일 전이 0이면 0)
  * - 대기열 상위 3개 (구단 인증: 오래된 순 / 신고: 긴급 먼저 → 오래된 순), 최근 처리 기록 5개
  * - OPERATOR 는 최근 처리 기록에 본인 처리만 (전체 기록은 SUPER 만)
+ * - series.visit = 하루 방문자 수 (같은 사람은 하루 1명, #98)
  */
 @Service
 public class DashboardService {
@@ -99,6 +100,7 @@ public class DashboardService {
 		out.put("signup", repo.daily(Series.SIGNUP, from, today, OFFICE.getId()));
 		out.put("posting", repo.daily(Series.POSTING, from, today, OFFICE.getId()));
 		out.put("apply", repo.daily(Series.APPLY, from, today, OFFICE.getId()));
+		out.put("visit", repo.dailyVisitors(from, today));
 		return out;
 	}
 
