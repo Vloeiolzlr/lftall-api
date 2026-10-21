@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -42,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 목록(7-12): 인증 안 된 구단도 보임(verified 로 구분) · 숨긴 구단 · 등록 전 구단은 뺌 · 모집 중 공고 많은 순
  * - 공개 프로필: 숨긴 구단은 본인 말고 404 · 비로그인이면 discord · email 뺌 · 인증 서류는 안 넣음
  * - 승인 · 반려(관리자)는 6단계
+ * - 관리자 수정 (#100): 회원 관리에서 같은 칸 전부, 인증 신청 칸은 무시, 로고는 지우기만 (새 파일로 바꾸면 400)
  */
 @Service
 public class OrgService {
@@ -118,7 +120,11 @@ public class OrgService {
 		if (o.hiddenAt != null && !owner) {
 			throw ApiException.notFound();
 		}
-		boolean showContact = viewer != null;
+		return profile(o, viewer != null);
+	}
+
+	/** showContact = 로그인했으면 디스코드 · 이메일 */
+	private OrgProfile profile(OrgData o, boolean showContact) {
 		return new OrgProfile(o.id.toString(), o.name, o.verified, o.level,
 				o.games.isEmpty() ? null : Game.valueOf(o.games.get(0)).label(), o.region, o.founded, o.league,
 				o.rosterSize, o.staffSize, o.intro, showContact ? o.discord : null, showContact ? o.email : null,
@@ -129,7 +135,7 @@ public class OrgService {
 	/** POST /api/orgs — ORG 가입 때 만든 내 구단 줄을 채움 */
 	@Transactional
 	public String register(AuthSession viewer, OrgForm form) {
-		return save(myOrg(viewer), viewer, form);
+		return save(myOrg(viewer), viewer.userId(), form, false);
 	}
 
 	/** PATCH /api/orgs/{id} — 본인 구단만 */
@@ -142,12 +148,27 @@ public class OrgService {
 		if (!viewer.userId().equals(o.ownerUserId)) {
 			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ORG_OWNER", "내 구단만 수정할 수 있습니다");
 		}
-		return save(o, viewer, form);
+		return save(o, viewer.userId(), form, false);
+	}
+
+	/** 관리자 회원 관리 — 그 회원의 구단 (연락처까지, 숨김이어도). 구단이 아니면 빈 값 (#100) */
+	@Transactional(readOnly = true)
+	public Optional<OrgProfile> adminGet(UUID ownerUserId) {
+		return orgs.findByOwner(ownerUserId).map(o -> profile(o, true));
+	}
+
+	/** 관리자 회원 관리 — 구단 수정과 같은 칸 · 같은 검사, 인증 신청은 안 함, 로고는 지우기만 (#100) */
+	@Transactional
+	public OrgProfile adminUpdate(UUID ownerUserId, OrgForm form) {
+		OrgData o = orgs.findByOwner(ownerUserId).orElseThrow(ApiException::notFound);
+		save(o, ownerUserId, form, true);
+		return profile(orgs.findById(o.id).orElseThrow(), true);
 	}
 
 	// ─────────── 안쪽 ───────────
 
-	private String save(OrgData o, AuthSession viewer, OrgForm f) {
+	/** byAdmin = 관리자 수정 (인증 신청 안 함, 로고는 지우기만) */
+	private String save(OrgData o, UUID userId, OrgForm f, boolean byAdmin) {
 		if (f == null) {
 			throw invalid("구단 정보를 보내 주세요");
 		}
@@ -171,15 +192,20 @@ public class OrgService {
 			throw invalid("이메일 형식이 아닙니다");
 		}
 		o.linksJson = json.writeValueAsString(links(f.links()));
-		o.logoUrl = logo(f.logoUrl(), o.logoUrl, viewer.userId());
+		if (byAdmin && f.logoUrl() != null && !f.logoUrl().isBlank() && !f.logoUrl().strip().equals(o.logoUrl)) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "ADMIN_IMAGE_DELETE_ONLY", "관리자는 로고를 지우기만 할 수 있습니다");
+		}
+		o.logoUrl = logo(f.logoUrl(), o.logoUrl, userId);
 		orgs.update(o);
 
-		requestVerification(o, viewer, f);
+		if (!byAdmin) {
+			requestVerification(o, userId, f);
+		}
 		return o.id.toString();
 	}
 
 	/** verify 가 BUSINESS · LEAGUE 면 인증 신청 1건 (LATER · 비어 있으면 아무것도 안 함) */
-	private void requestVerification(OrgData o, AuthSession viewer, OrgForm f) {
+	private void requestVerification(OrgData o, UUID userId, OrgForm f) {
 		String route = strip(f.verify());
 		if (route == null || "LATER".equals(route)) {
 			return;
@@ -199,12 +225,12 @@ public class OrgService {
 		if (rejected && !Boolean.TRUE.equals(last.allowResubmit())) {
 			throw new ApiException(HttpStatus.CONFLICT, "RESUBMIT_NOT_ALLOWED", "다시 제출할 수 없는 신청입니다. 운영팀에 문의해 주세요");
 		}
-		UUID uploadId = verifyDoc(f.verifyFileUrl(), viewer.userId());
+		UUID uploadId = verifyDoc(f.verifyFileUrl(), userId);
 
 		String ref = max(f.verifyRef(), 60, "verifyRef");
 		var facts = ref == null ? List.of() : List.of(Map.of("k", REF_KEYS.get(route), "v", ref));
 		try {
-			orgs.insertVerification(o.id, route, orgs.userEmail(viewer.userId()), json.writeValueAsString(facts),
+			orgs.insertVerification(o.id, route, orgs.userEmail(userId), json.writeValueAsString(facts),
 					rejected, uploadId, DOC_TYPES.get(route));
 		}
 		catch (DuplicateKeyException e) { // 동시에 두 번 신청

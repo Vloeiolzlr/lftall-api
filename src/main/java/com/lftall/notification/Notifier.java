@@ -344,6 +344,12 @@ public class Notifier {
 				Extras.ALWAYS);
 	}
 
+	/** 운영팀이 프로필을 고침 → 회원 (#100). 사유 그대로, 디스코드 · 이메일은 회원 알림 설정대로 */
+	public void memberProfileEdited(UUID userId, boolean org, String reason, UUID actor) {
+		notifications.send(List.of(userId), actor, NOTICE, org ? "/me/org/edit" : "/me/profile", "프로필 보기",
+				z -> new Msg(org ? "운영팀이 구단 정보를 수정했어요" : "운영팀이 프로필을 수정했어요", "사유: " + reason));
+	}
+
 	/** 정지 해제 (관리자 · 기간 만료) → 회원. actor = null 이면 자동 */
 	public void memberReleased(UUID userId, UUID actor) {
 		notifications.send(List.of(userId), actor, NOTICE, "/", "LFTALL 열기",

@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -27,6 +28,8 @@ import com.lftall.admin.AdminDtos.VerifyRequest;
 import com.lftall.admin.DisputeDtos.ClanWarDispute;
 import com.lftall.admin.DisputeDtos.DecideBody;
 import com.lftall.admin.MemberDtos.Member;
+import com.lftall.admin.MemberDtos.MemberProfile;
+import com.lftall.admin.MemberDtos.ProfileEditBody;
 import com.lftall.admin.MemberDtos.SuspendBody;
 import com.lftall.admin.MemberDtos.WarnBody;
 import com.lftall.admin.PostingAdminDtos.AdminPosting;
@@ -63,6 +66,7 @@ public class AdminController {
 	private final ReportReviewService reports;
 	private final DisputeReviewService disputes;
 	private final MemberService members;
+	private final MemberProfileService memberProfiles;
 	private final PostingAdminService postings;
 	private final BannerService banners;
 	private final NoticeService notices;
@@ -70,13 +74,15 @@ public class AdminController {
 
 	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans,
 			ReportReviewService reports, DisputeReviewService disputes, MemberService members,
-			PostingAdminService postings, BannerService banners, NoticeService notices, UploadService uploads) {
+			MemberProfileService memberProfiles, PostingAdminService postings, BannerService banners,
+			NoticeService notices, UploadService uploads) {
 		this.admins = admins;
 		this.verifications = verifications;
 		this.clans = clans;
 		this.reports = reports;
 		this.disputes = disputes;
 		this.members = members;
+		this.memberProfiles = memberProfiles;
 		this.postings = postings;
 		this.banners = banners;
 		this.notices = notices;
@@ -205,6 +211,20 @@ public class AdminController {
 	public void withdrawMember(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
 		members.withdraw(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
+	}
+
+	// 회원 프로필 보기 · 수정 (#100) — 선수 · 구단 둘 다, 사유 필수
+
+	@GetMapping("/members/{id}/profile")
+	public MemberProfile memberProfile(@AuthenticationPrincipal AuthSession me, @PathVariable String id) {
+		admins.current(me);
+		return memberProfiles.get(uuid(id));
+	}
+
+	@PatchMapping("/members/{id}/profile")
+	public MemberProfile editMemberProfile(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody ProfileEditBody body, HttpServletRequest req) {
+		return memberProfiles.edit(admins.current(me), uuid(id), body, req.getRemoteAddr());
 	}
 
 	// ─────────── 공고 관리 (6-6) — {id} = 공고 id (AdminPosting.postingId) ───────────
