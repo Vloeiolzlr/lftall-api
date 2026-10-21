@@ -69,7 +69,7 @@ public class SecurityConfig {
 						.requestMatchers("/api/admin/**").hasRole("ADMIN")
 						.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/refresh",
 								"/api/auth/logout", "/api/auth/password/forgot", "/api/auth/password/reset", "/api/auth/admin/login", "/api/auth/admin/verify",
-								"/api/auth/admin/invite/accept").permitAll()
+								"/api/auth/admin/invite/accept", "/api/visits").permitAll()
 						.requestMatchers("/actuator/health", "/error", "/oauth2/**", "/login/oauth2/**").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/**").permitAll()
 						.anyRequest().authenticated())
