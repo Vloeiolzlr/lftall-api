@@ -85,6 +85,16 @@ public class DashboardRepository {
 				 ORDER BY d""".formatted(s.table, s.column, s.where), Long.class, zone, from, zone, from, to);
 	}
 
+	/** from ~ to 하루 방문자 수 (#98, site_visits.day 가 이미 한국 날짜). 빈 날은 0 */
+	public List<Long> dailyVisitors(LocalDate from, LocalDate to) {
+		return jdbc.queryForList("""
+				WITH c AS (
+				    SELECT day, count(*) AS n FROM site_visits WHERE day >= ? GROUP BY day)
+				SELECT coalesce(c.n, 0) FROM generate_series(?::date, ?::date, interval '1 day') d
+				  LEFT JOIN c ON c.day = d::date
+				 ORDER BY d""", Long.class, from, from, to);
+	}
+
 	/** 그 시각에 모집 중이던 공고 (지금 숨김인 공고는 뺌, 지워진 공고는 셀 수 없음) */
 	public long activePostingsAt(Instant at) {
 		return jdbc.queryForObject("""
