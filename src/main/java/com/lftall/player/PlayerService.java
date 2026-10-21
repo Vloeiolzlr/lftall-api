@@ -89,12 +89,12 @@ public class PlayerService {
 			String region = Region.valueOf(p.region).label();
 			if (p.roles.contains("PLAYER")) {
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "PLAYER", p.level, game, p.position,
-						p.currentTier, region, p.career == null ? "" : p.career, p.picks, p.openToOffers));
+						p.currentTier, region, p.career == null ? "" : p.career, p.picks, p.openToOffers, p.avatarUrl));
 			}
 			if (p.roles.contains("STAFF")) {
 				String career = p.staffCareer == null ? "" : p.staffCareer;
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "STAFF", p.level, game, p.staffPosition,
-						career, region, career, p.staffNote, p.openToOffers));
+						career, region, career, p.staffNote, p.openToOffers, p.avatarUrl));
 			}
 		}
 		return out;

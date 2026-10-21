@@ -169,15 +169,22 @@ class PlayerFlowTest {
 		signup("list-empty@lftall.gg", "ListEmpty", "발로란트"); // 필수 항목 안 채움 → 안 나옴
 		String bothId = playerId(both);
 		String offId = playerId(off);
+		String avatar = upload(both, "AVATAR");
 
 		// 선수 + 스태프 둘 다 → 두 줄
 		mvc.perform(patch("/api/players/me").cookie(both).contentType(MediaType.APPLICATION_JSON).content("""
 				{"roles":["PLAYER","STAFF"],"position":"타격대","currentTier":"불멸","level":"PRO","region":"KR",
-				 "career":"2년","picks":"제트","staffPosition":"코치","staffCareer":"3년 이상","staffNote":"신인 육성"}"""))
+				 "career":"2년","picks":"제트","staffPosition":"코치","staffCareer":"3년 이상","staffNote":"신인 육성",
+				 "avatarUrl":"%s"}""".formatted(avatar)))
 				.andExpect(status().isOk());
 		// 채웠지만 영입 제안 끔 → 안 나옴
 		mvc.perform(patch("/api/players/me").cookie(off).contentType(MediaType.APPLICATION_JSON).content("""
 				{"position":"감시자","currentTier":"초월자","level":"AMATEUR","region":"한국","openToOffers":false}"""))
+				.andExpect(status().isOk());
+		// 사진 없이 채움 → 나오지만 avatarUrl 없음
+		mvc.perform(patch("/api/players/me").cookie(signup("list-nophoto@lftall.gg", "ListNoPhoto", "발로란트"))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"position":"감시자","currentTier":"초월자","level":"AMATEUR","region":"한국"}"""))
 				.andExpect(status().isOk());
 
 		String list = mvc.perform(get("/api/players"))
@@ -187,9 +194,16 @@ class PlayerFlowTest {
 		assertThat(mine).hasSize(2);
 		assertThat(mine.get(0)).containsEntry("kind", "PLAYER").containsEntry("gameTitle", "발로란트")
 				.containsEntry("position", "타격대").containsEntry("tier", "불멸").containsEntry("region", "한국")
-				.containsEntry("career", "2년").containsEntry("picks", "제트").containsEntry("openToOffers", true);
+				.containsEntry("career", "2년").containsEntry("picks", "제트").containsEntry("openToOffers", true)
+				.containsEntry("avatarUrl", avatar);
 		assertThat(mine.get(1)).containsEntry("kind", "STAFF").containsEntry("position", "코치")
-				.containsEntry("tier", "3년 이상").containsEntry("career", "3년 이상").containsEntry("picks", "신인 육성");
+				.containsEntry("tier", "3년 이상").containsEntry("career", "3년 이상").containsEntry("picks", "신인 육성")
+				.containsEntry("avatarUrl", avatar);
+		// 사진이 없으면 avatarUrl 칸이 빠짐
+		java.util.List<java.util.Map<String, Object>> noPhoto = JsonPath.read(list,
+				"$[?(@.nickname == 'ListNoPhoto')]");
+		assertThat(noPhoto).hasSize(1);
+		assertThat(noPhoto.get(0)).doesNotContainKey("avatarUrl");
 		assertThat(list).doesNotContain(offId).doesNotContain("ListEmpty");
 
 		// 신고로 숨기면 빠짐
