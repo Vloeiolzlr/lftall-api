@@ -1,5 +1,6 @@
 # 운영 서버용 (8-2). 앱 + PostgreSQL 18 + PgBouncer + Caddy(HTTPS) 를 한 서버에 띄움
-# 켜기:  docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+# 켜기:  docker compose --env-file .env.prod -f compose.prod.yaml up -d --build   (처음 한 번)
+# 새 코드 반영 (끊김 없이): git pull && bash deploy/deploy.sh
 # 끄기:  docker compose --env-file .env.prod -f compose.prod.yaml down   (DB 데이터는 볼륨에 남음)
 # .env.prod 는 deploy/prod-env.example 을 복사해서 채움 (깃에 안 올림)
 # 밖으로 여는 포트는 Caddy 의 80 · 443 뿐. DB · 앱은 서버 안에서만 보임
@@ -45,7 +46,7 @@ services:
       postgres:
         condition: service_healthy
 
-  app:
+  app: &app
     build: .
     image: lftall-api
     restart: unless-stopped
@@ -59,6 +60,14 @@ services:
       pgbouncer:
         condition: service_started
 
+  # 무중단 배포 (#94): 배포하는 1~2분만 켜는 두 번째 앱. 평소엔 꺼져 있음 (profiles)
+  # deploy/deploy.sh 가 새 이미지로 켜고 → app 을 새로 만들고 → 다시 끔. Caddy 는 살아 있는 쪽으로 보냄
+  app-next:
+    <<: *app
+    build: !reset null             # 이미지는 app 이 빌드한 lftall-api 를 그대로 씀
+    restart: "no"
+    profiles: ["deploy"]
+
   caddy:
     image: caddy:2.11
     restart: unless-stopped
@@ -69,7 +78,7 @@ services:
       - "443:443"
       - "443:443/udp"              # HTTP/3
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy:/etc/caddy:ro   # 폴더째 연결 → git pull 로 바뀐 Caddyfile 을 reload 로 바로 읽음
       - caddy_data:/data           # 받은 인증서 (지우면 다시 받음)
       - caddy_config:/config
     mem_limit: 128m
