@@ -28,6 +28,9 @@ public interface DiscordClient {
 	/** 봇 DM (박스 + 링크 버튼, 7-16). 상대가 DM 을 막았거나 같은 서버가 없으면 permanent 예외 */
 	void sendDm(String userId, Dm dm);
 
+	/** 봇이 서버 채널에 글 올리기 (#새-공고, #96). 박스 · 버튼은 DM 과 같은 모양. 채널이 없거나 권한이 없으면 permanent 예외 */
+	void sendToChannel(String channelId, Dm message);
+
 	/** 글자만 보내는 DM */
 	default void sendDm(String userId, String content) {
 		sendDm(userId, Dm.plain(content));
