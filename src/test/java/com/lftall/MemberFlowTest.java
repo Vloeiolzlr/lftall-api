@@ -72,11 +72,18 @@ class MemberFlowTest {
 				.containsEntry("discord", "미연결").containsEntry("warns", 0).containsEntry("applies", 0)
 				.doesNotContainKey("suspend").doesNotContainKey("verified");
 		assertThat(Instant.parse((String) m.get("lastSeenAt"))).isBefore(Instant.now().plusSeconds(1));
+		// profileId = 공개 화면 id (선수 /players/{id}) — 회원 id 와 다름
+		assertThat(m).containsEntry("profileId", jdbc.queryForObject(
+				"SELECT id::text FROM player_profiles WHERE user_id = ?::uuid", String.class, playerId));
+		assertThat(m.get("profileId")).isNotEqualTo(playerId);
 		assertThat((List<?>) m.get("history")).isEmpty();
 		String orgs = mvc.perform(get("/api/admin/members").param("q", "Mb Cl").param("role", "ORG").cookie(operator))
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 		assertThat((List<String>) JsonPath.read(orgs, "$[*].name")).containsExactly("Mb Club");
 		assertThat((List<Boolean>) JsonPath.read(orgs, "$[*].verified")).containsExactly(false);
+		// 구단은 /orgs/{id} 의 id
+		assertThat((List<String>) JsonPath.read(orgs, "$[*].profileId")).containsExactly(
+				jdbc.queryForObject("SELECT id::text FROM orgs WHERE name = 'Mb Club'", String.class));
 		String admins = mvc.perform(get("/api/admin/members").param("q", "member-op1").cookie(operator))
 				.andReturn().getResponse().getContentAsString();
 		assertThat((List<?>) JsonPath.read(admins, "$")).isEmpty();

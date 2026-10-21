@@ -72,7 +72,8 @@ public final class PlayerDtos {
 
 	/**
 	 * GET /api/players 목록 한 줄 — 프론트 PlayerSummary. 선수 · 스태프를 둘 다 고른 사람은 kind 별로 한 줄씩.
-	 * STAFF 줄: position = 스태프 직무, tier · career = 스태프 경력, picks = 주요 업무(staffNote)
+	 * STAFF 줄: position = 스태프 직무, tier · career = 스태프 경력, picks = 주요 업무(staffNote),
+	 * avatarUrl = 프로필 사진 (없으면 빠짐 — 화면은 게임 로고)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record PlayerSummary(
@@ -86,7 +87,8 @@ public final class PlayerDtos {
 			String region,
 			String career,
 			String picks,              // 비어 있으면 빠짐
-			boolean openToOffers) {
+			boolean openToOffers,
+			String avatarUrl) {        // 없으면 빠짐
 	}
 
 	/** PATCH /api/players/{id}/offers */

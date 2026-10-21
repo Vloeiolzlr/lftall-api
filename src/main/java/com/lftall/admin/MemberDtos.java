@@ -27,12 +27,13 @@ public final class MemberDtos {
 	}
 
 	/**
-	 * GET /api/admin/members 한 명. memberId = 회원 id, name = 선수 닉네임 / 구단 이름,
+	 * GET /api/admin/members 한 명. memberId = 회원 id, profileId = 공개 화면 id (선수 /players/{id} · 구단
+	 * /orgs/{id}, 없으면 빠짐), name = 선수 닉네임 / 구단 이름,
 	 * loginMethod = "구글" · "디스코드" · "이메일", discord = 연결된 아이디 또는 "미연결", verified 는 구단만,
 	 * postings = 구단 공고 / 선수 모집 글 + 대전 게시판 글, applies = 선수 지원 (취소 제외)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record Member(String memberId, String name, String role, String email, String status, Instant joinedAt,
+	public record Member(String memberId, String profileId, String name, String role, String email, String status, Instant joinedAt,
 			Instant lastSeenAt, String loginMethod, String discord, Boolean verified, long postings, long applies,
 			long reportsReceived, int warns, Suspend suspend, Instant withdrawRequestedAt,
 			List<MemberHistory> history) {
