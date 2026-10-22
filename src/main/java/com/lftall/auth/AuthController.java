@@ -18,6 +18,7 @@ import com.lftall.auth.AuthDtos.Me;
 import com.lftall.auth.AuthDtos.RefreshBody;
 import com.lftall.auth.AuthDtos.ResetBody;
 import com.lftall.auth.AuthDtos.SignupBody;
+import com.lftall.auth.AuthDtos.SignupCodeBody;
 import com.lftall.auth.AuthService.LoggedIn;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
@@ -50,9 +51,16 @@ public class AuthController {
 		return issue(auth.signup(body, userAgent(req), req.getRemoteAddr()), "email", res);
 	}
 
+	/** 가입 인증 코드 메일 (#104) — 1분에 한 번, 이미 가입된 이메일이면 409 */
+	@PostMapping("/signup/code")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void signupCode(@Valid @RequestBody SignupCodeBody body) {
+		auth.sendSignupCode(body.email());
+	}
+
 	@PostMapping("/login")
 	public AuthTokens login(@Valid @RequestBody LoginBody body, HttpServletRequest req, HttpServletResponse res) {
-		return issue(auth.login(body.email(), body.password(), userAgent(req), req.getRemoteAddr()), "email", res);
+		return issue(auth.login(body.email(), body.password(), body.emailCode(), userAgent(req), req.getRemoteAddr()), "email", res);
 	}
 
 	/** 지금 세션을 새 토큰으로 바꿈. 바디의 refreshToken → 없으면 쿠키 · Bearer */

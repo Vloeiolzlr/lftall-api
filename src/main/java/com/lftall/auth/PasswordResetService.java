@@ -101,7 +101,9 @@ public class PasswordResetService {
 					"링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요");
 		}
 		Row r = rows.getFirst();
-		jdbc.update("UPDATE users SET password_hash = ? WHERE id = ?", encoder.encode(password), r.userId());
+		// 메일 링크를 연 것 = 이메일 주인 확인 (#104)
+		jdbc.update("UPDATE users SET password_hash = ?, email_verified_at = coalesce(email_verified_at, now()) WHERE id = ?",
+				encoder.encode(password), r.userId());
 		jdbc.update("UPDATE password_resets SET used_at = now() WHERE id = ?", r.id());
 		jdbc.update("DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL", r.userId());
 		sessions.revokeAll(r.userId());
