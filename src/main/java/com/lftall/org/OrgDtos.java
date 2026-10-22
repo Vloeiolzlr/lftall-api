@@ -30,7 +30,8 @@ public final class OrgDtos {
 
 	/**
 	 * 구단 목록 한 줄 — GET /api/orgs (7-12). OrgSummary 와 같은 표시값 + level · openPostings.
-	 * level = PRO(TIER1 · TIER2) · AMATEUR, openPostings = 지금 모집 중인 공고 수
+	 * level = PRO(TIER1 · TIER2) · AMATEUR, openPostings = 지금 모집 중인 공고 수,
+	 * managed = 운영자가 대신 만든 미가입 구단 (#110, 아니면 빠짐)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record OrgListItem(
@@ -41,7 +42,8 @@ public final class OrgDtos {
 			boolean verified,
 			String logoUrl,            // 없으면 빠짐
 			String level,
-			int openPostings) {
+			int openPostings,
+			Boolean managed) {
 	}
 
 	/** Page<T> — src/lib/api.ts (posting.PostingDtos.Page 와 같은 모양) */
@@ -50,7 +52,8 @@ public final class OrgDtos {
 
 	/**
 	 * OrgProfile — GET /api/orgs/{id}. 타입 주석대로 region · league 는 코드(KR · TIER1),
-	 * gameTitle 은 대표 게임(games 첫 번째) 표시값. 비로그인이면 discord · email 빠짐. 인증 서류는 넣지 않음
+	 * gameTitle 은 대표 게임(games 첫 번째) 표시값. 비로그인이면 discord · email 빠짐. 인증 서류는 넣지 않음.
+	 * managed = 운영자가 대신 만든 미가입 구단 (#110, 아니면 빠짐) — 연락처 없이 links 만
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record OrgProfile(
@@ -69,7 +72,8 @@ public final class OrgDtos {
 			String email,
 			String logoUrl,
 			List<OrgSection> sections,
-			List<OrgLink> links) {
+			List<OrgLink> links,
+			Boolean managed) {
 	}
 
 	/** OrgSection — items 가 있으면 목록, 없으면 body 문단 */
