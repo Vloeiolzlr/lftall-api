@@ -23,10 +23,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class RecruitRepository {
 
-	/** 모집 글 1개 (status 는 마감일을 반영한 값) */
+	/**
+	 * 모집 글 1개 (status 는 마감일을 반영한 값). sourceUrl · permissionNote 는 운영자가 대신 올린 글만 (#112)
+	 */
 	record RecruitRow(UUID id, UUID clanId, String title, List<String> extraGames, List<String> activities,
 			List<String> conditions, String body, String imageUrl, Integer imageWidth, Integer imageHeight,
-			String status, LocalDate closesOn, long views, boolean hidden, Instant postedAt, Instant createdAt) {
+			String status, LocalDate closesOn, long views, boolean hidden, Instant postedAt, Instant createdAt,
+			String sourceUrl, String permissionNote) {
 	}
 
 	/** 저장할 값 (서비스가 검사 · 정리한 뒤) */
@@ -35,10 +38,13 @@ public class RecruitRepository {
 			String closesTz, Instant closesAt) {
 	}
 
-	/** 목록 한 줄 — games 는 클랜 운영 중 팀 게임(코드, 만든 순서), servers 는 팀 서버(겹치면 한 번) */
+	/**
+	 * 목록 한 줄 — games 는 클랜 운영 중 팀 게임(코드, 만든 순서), servers 는 팀 서버(겹치면 한 번).
+	 * managed = 운영자가 대신 만든 클랜의 글 (#112)
+	 */
 	record ListRow(UUID id, UUID clanId, String tag, String name, List<String> games, List<String> servers,
 			List<String> extraGames, String title, List<String> activities, List<String> conditions,
-			LocalDate closesOn, Instant postedAt) {
+			LocalDate closesOn, Instant postedAt, boolean managed) {
 	}
 
 	/** 관리 탭 한 줄 */
@@ -54,6 +60,9 @@ public class RecruitRepository {
 
 	private static final String LIVE = "r.status = 'OPEN' AND (r.closes_at IS NULL OR r.closes_at > now())";
 
+	/** 목록에 보이는 게임 팀 — 운영 중 + 대신 만든 클랜 팀 (#112) */
+	private static final String TEAM_LISTED = "t.status IN ('ACTIVE', 'MANAGED')";
+
 	private final JdbcTemplate jdbc;
 
 	public RecruitRepository(JdbcTemplate jdbc) {
@@ -67,25 +76,27 @@ public class RecruitRepository {
 				+ "WHERE r.id = ? AND r.deleted_at IS NULL", this::row, id).stream().findFirst();
 	}
 
-	/** GET /api/recruits — 인증 클랜의 게시 중 · 안 숨긴 글, 최근 게시 순 */
+	/** GET /api/recruits — 인증 클랜 · 대신 만든 클랜의 게시 중 · 안 숨긴 글, 최근 게시 순 */
 	public List<ListRow> list(ListFilter f) {
 		var sql = new StringBuilder("""
 				SELECT r.id, r.clan_id, c.tag::text AS tag, c.name, r.extra_games, r.title, r.activities, r.conditions,
-				       r.closes_on, r.posted_at,
-				       ARRAY(SELECT t.game FROM clan_teams t WHERE t.clan_id = c.id AND t.status = 'ACTIVE'
+				       r.closes_on, r.posted_at, c.managed,
+				       ARRAY(SELECT t.game FROM clan_teams t WHERE t.clan_id = c.id AND %s
 				             ORDER BY t.created_at, t.id) AS games,
-				       ARRAY(SELECT DISTINCT t.server FROM clan_teams t WHERE t.clan_id = c.id AND t.status = 'ACTIVE')
+				       ARRAY(SELECT DISTINCT t.server FROM clan_teams t WHERE t.clan_id = c.id AND %s)
 				             AS servers
 				FROM clan_recruits r JOIN clans c ON c.id = r.clan_id
 				WHERE c.status = 'APPROVED' AND r.hidden_at IS NULL AND r.deleted_at IS NULL AND
-				""").append(LIVE);
+				""".formatted(TEAM_LISTED, TEAM_LISTED)).append(LIVE);
 		var args = new ArrayList<Object>();
 		if (f.game() != null) {
-			sql.append(" AND EXISTS (SELECT 1 FROM clan_teams t WHERE t.clan_id = c.id AND t.status = 'ACTIVE' AND t.game = ?)");
+			sql.append(" AND EXISTS (SELECT 1 FROM clan_teams t WHERE t.clan_id = c.id AND " + TEAM_LISTED
+					+ " AND t.game = ?)");
 			args.add(f.game());
 		}
 		if (f.server() != null) {
-			sql.append(" AND EXISTS (SELECT 1 FROM clan_teams t WHERE t.clan_id = c.id AND t.status = 'ACTIVE' AND t.server = ?)");
+			sql.append(" AND EXISTS (SELECT 1 FROM clan_teams t WHERE t.clan_id = c.id AND " + TEAM_LISTED
+					+ " AND t.server = ?)");
 			args.add(f.server());
 		}
 		if (f.act() != null) {
@@ -106,7 +117,8 @@ public class RecruitRepository {
 				(rs, i) -> new ListRow(rs.getObject("id", UUID.class), rs.getObject("clan_id", UUID.class),
 						rs.getString("tag"), rs.getString("name"), strings(rs, "games"), strings(rs, "servers"),
 						strings(rs, "extra_games"), rs.getString("title"), strings(rs, "activities"),
-						strings(rs, "conditions"), rs.getObject("closes_on", LocalDate.class), instant(rs, "posted_at")),
+						strings(rs, "conditions"), rs.getObject("closes_on", LocalDate.class), instant(rs, "posted_at"),
+						rs.getBoolean("managed")),
 				args.toArray());
 	}
 
@@ -227,6 +239,12 @@ public class RecruitRepository {
 				WHERE status = 'OPEN' AND closes_at <= now() AND (?::uuid IS NULL OR clan_id = ?)""", clanId, clanId);
 	}
 
+	/** 대신 올린 글 칸 (#112) — 원문 링크 · 허락 메모 */
+	public void setManagedExtra(UUID id, String sourceUrl, String permissionNote) {
+		jdbc.update("UPDATE clan_recruits SET source_url = ?, permission_note = ? WHERE id = ?", sourceUrl,
+				permissionNote, id);
+	}
+
 	public void incrementViews(UUID id) {
 		jdbc.update("UPDATE clan_recruits SET views = views + 1 WHERE id = ?", id);
 	}
@@ -239,7 +257,8 @@ public class RecruitRepository {
 				strings(rs, "conditions"), rs.getString("body"), rs.getString("image_url"),
 				rs.getObject("image_width", Integer.class), rs.getObject("image_height", Integer.class),
 				rs.getString("live_status"), rs.getObject("closes_on", LocalDate.class), rs.getLong("views"),
-				rs.getObject("hidden_at") != null, instant(rs, "posted_at"), instant(rs, "created_at"));
+				rs.getObject("hidden_at") != null, instant(rs, "posted_at"), instant(rs, "created_at"),
+				rs.getString("source_url"), rs.getString("permission_note"));
 	}
 
 	private static List<String> strings(ResultSet rs, String column) throws SQLException {

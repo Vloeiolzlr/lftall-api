@@ -4,6 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -14,7 +15,9 @@ import org.springframework.stereotype.Repository;
 
 /**
  * 미가입 팀 공고 대신 올리기 (#110) — 대신 만든 구단(orgs.managed)의 공고 목록 · 넘겨주기. SQL 은 JdbcTemplate 로 직접.
- * 구단 · 공고 폼 저장은 OrgService · PostingService 가 함 (같은 검사)
+ * 구단 · 공고 폼 저장은 OrgService · PostingService 가 함 (같은 검사).
+ * 미가입 클랜 모집 글 대신 올리기 (#112) — 대신 만든 클랜(clans.managed)의 모집 글 목록 · 넘겨주기.
+ * 클랜 · 모집 글 폼 저장은 ClanService · RecruitService
  */
 @Repository
 public class ManagedRepository {
@@ -31,6 +34,19 @@ public class ManagedRepository {
 	/** 넘겨받을 구단 계정 + 그 구단. registered = 구단 정보를 등록함 (지역이 있음) */
 	public record OrgAccount(UUID userId, String role, String status, UUID orgId, String orgName,
 			boolean registered, String discord, String email) {
+	}
+
+	/** 대신 올린 모집 글 한 줄. status = 지금 상태 (마감일 지남 → CLOSED), hidden 은 따로 */
+	public record RecruitRow(UUID clanId, UUID id, String title, String status, boolean hidden, LocalDate closesOn,
+			String sourceUrl, String permissionNote, Instant createdAt) {
+	}
+
+	/** 잠근 대신 만든 클랜 */
+	public record ManagedClanRef(UUID id, String tag, String name) {
+	}
+
+	/** 넘겨받을 클랜 (일반 클랜, 심사 중 · 인증) */
+	public record TargetClan(UUID id, String tag, String name, String status, UUID leaderUserId) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -98,6 +114,82 @@ public class ManagedRepository {
 	/** 비운 대신 만든 구단 줄 지우기 */
 	public void deleteOrg(UUID orgId) {
 		jdbc.update("DELETE FROM orgs WHERE id = ? AND managed", orgId);
+	}
+
+	// ─────────── 클랜 (#112) ───────────
+
+	/** 클랜들의 모집 글 — 최근 만든 순 (지운 글 빼고, 숨김 · 마감 · 임시저장 포함) */
+	public List<RecruitRow> recruits(Collection<UUID> clanIds) {
+		if (clanIds.isEmpty()) {
+			return List.of();
+		}
+		return jdbc.query("""
+				SELECT r.clan_id, r.id, r.title,
+				       CASE WHEN r.status = 'OPEN' AND r.closes_at <= now() THEN 'CLOSED' ELSE r.status END AS live_status,
+				       r.hidden_at IS NOT NULL AS hidden, r.closes_on, r.source_url, r.permission_note, r.created_at
+				  FROM clan_recruits r
+				 WHERE r.clan_id = ANY (?::uuid[]) AND r.deleted_at IS NULL
+				 ORDER BY r.created_at DESC, r.id DESC""",
+				(rs, i) -> new RecruitRow(rs.getObject("clan_id", UUID.class), rs.getObject("id", UUID.class),
+						rs.getString("title"), rs.getString("live_status"), rs.getBoolean("hidden"),
+						rs.getObject("closes_on", LocalDate.class), rs.getString("source_url"),
+						rs.getString("permission_note"), instant(rs, "created_at")),
+				(Object) clanIds.stream().map(UUID::toString).toArray(String[]::new));
+	}
+
+	/** 대신 만든 클랜을 잠금 (넘겨주기 동시 실행 막기). 없거나 일반 클랜이면 빈 값 (→ 404) */
+	public Optional<ManagedClanRef> lockManagedClan(UUID clanId) {
+		return jdbc.query("SELECT id, tag::text AS tag, name FROM clans WHERE id = ? AND managed FOR UPDATE",
+				(rs, i) -> new ManagedClanRef(rs.getObject("id", UUID.class), rs.getString("tag"),
+						rs.getString("name")),
+				clanId).stream().findFirst();
+	}
+
+	/**
+	 * 태그로 넘겨받을 클랜 — 대신 만든 클랜은 빼고 심사 중 · 인증 클랜만 (uq_clans_tag 로 많아야 1곳). 대소문자 무시.
+	 * 잠가서 넘겨주는 동안 해체 · 클랜장 위임과 겹치지 않게
+	 */
+	public Optional<TargetClan> lockTargetClan(String tag) {
+		return jdbc.query("""
+				SELECT id, tag::text AS tag, name, status, leader_user_id FROM clans
+				 WHERE tag = ?::citext AND NOT managed AND status IN ('PENDING', 'APPROVED')
+				 FOR UPDATE""",
+				(rs, i) -> new TargetClan(rs.getObject("id", UUID.class), rs.getString("tag"), rs.getString("name"),
+						rs.getString("status"), rs.getObject("leader_user_id", UUID.class)),
+				tag).stream().findFirst();
+	}
+
+	/**
+	 * 대신 올린 모집 글을 모두 넘겨받을 클랜으로 옮김 (작성자 = 그 클랜장). 그 클랜에 게시 중 글이 이미 있으면
+	 * 옮기는 게시 중 글은 마감으로 (클랜당 게시 중 1개 — uq_clan_recruits_open). 원문 링크 · 허락 메모는 기록으로 남김.
+	 * 반환 [옮긴 수(지운 글 빼고), 마감으로 옮긴 수]
+	 */
+	public int[] moveRecruits(UUID fromClanId, UUID toClanId, UUID leaderUserId) {
+		// 마감일이 지났는데 아직 OPEN 인 글 정리 (자리를 막지 않게)
+		jdbc.update("""
+				UPDATE clan_recruits SET status = 'CLOSED', closed_at = closes_at
+				 WHERE clan_id IN (?, ?) AND status = 'OPEN' AND closes_at <= now()""", fromClanId, toClanId);
+		int closed = 0;
+		boolean targetOpen = Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM clan_recruits
+				                WHERE clan_id = ? AND status = 'OPEN' AND deleted_at IS NULL)""", Boolean.class,
+				toClanId));
+		if (targetOpen) {
+			closed = jdbc.update("""
+					UPDATE clan_recruits SET status = 'CLOSED', closed_at = now()
+					 WHERE clan_id = ? AND status = 'OPEN' AND deleted_at IS NULL""", fromClanId);
+		}
+		List<Boolean> moved = jdbc.queryForList("""
+				UPDATE clan_recruits SET clan_id = ?, author_user_id = ?
+				 WHERE clan_id = ?
+				RETURNING deleted_at IS NULL""", Boolean.class, toClanId, leaderUserId, fromClanId);
+		return new int[] { (int) moved.stream().filter(Boolean.TRUE::equals).count(), closed };
+	}
+
+	/** 비운 대신 만든 클랜 지우기 (게임 팀 먼저) */
+	public void deleteClan(UUID clanId) {
+		jdbc.update("DELETE FROM clan_teams WHERE clan_id = ? AND status = 'MANAGED'", clanId);
+		jdbc.update("DELETE FROM clans WHERE id = ? AND managed", clanId);
 	}
 
 	private static Instant instant(ResultSet rs, String col) throws SQLException {

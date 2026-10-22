@@ -30,7 +30,7 @@ public class ReportRepository {
 	 * 모집 글 → 클랜장), clanId = 모집 글의 클랜. visible = 남에게 보이는지. label = 공고 제목 / "닉네임 · 게임" /
 	 * 구단명 / 모집 글 제목, owner · ownerMeta = 관리자 화면 표시, tags · body = 신고 시점 사본 재료
 	 * (공고 본문 = 블록의 제목 · 내용 · 항목 전부), since = 주인 가입(모집 글이면 클랜 창단), posts = 작성 공고(모집 글) 수.
-	 * 운영자가 대신 만든 구단(#110)은 ownerUserId = null, since = 구단을 만든 때
+	 * 운영자가 대신 만든 구단(#110) · 클랜(#112)은 ownerUserId = null, since = 구단 · 클랜을 만든 때
 	 */
 	public record Target(Kind kind, UUID id, UUID ownerUserId, UUID clanId, boolean visible, String label,
 			String owner, String ownerMeta, List<String> tags, String body, Instant since, Long posts) {
@@ -106,11 +106,11 @@ public class ReportRepository {
 			}, id).stream().findFirst();
 			case RECRUIT -> jdbc.query("""
 					SELECT c.leader_user_id, c.id AS clan_id, r.title, r.body, c.tag::text AS tag, c.name,
-					       lp.nickname::text AS leader,
+					       lp.nickname::text AS leader, c.managed,
 					       (c.status = 'APPROVED' AND r.hidden_at IS NULL AND r.deleted_at IS NULL AND r.status = 'OPEN'
 					        AND (r.closes_at IS NULL OR r.closes_at > now())) AS visible, c.created_at,
-					       ARRAY(SELECT t.game FROM clan_teams t WHERE t.clan_id = c.id AND t.status = 'ACTIVE'
-					             ORDER BY t.created_at, t.id) AS games,
+					       ARRAY(SELECT t.game FROM clan_teams t WHERE t.clan_id = c.id
+					                AND t.status IN ('ACTIVE', 'MANAGED') ORDER BY t.created_at, t.id) AS games,
 					       (SELECT count(*) FROM clan_recruits x
 					         WHERE x.clan_id = c.id AND x.status <> 'DRAFT' AND x.deleted_at IS NULL) AS posts
 					  FROM clan_recruits r JOIN clans c ON c.id = r.clan_id
@@ -124,7 +124,9 @@ public class ReportRepository {
 				String leader = rs.getString("leader");
 				return new Target(kind, id, uuid(rs, 1), uuid(rs, 2), rs.getBoolean("visible"), rs.getString("title"),
 						"[" + rs.getString("tag") + "] " + rs.getString("name"),
-						leader == null ? "클랜" : "클랜 · 클랜장 " + leader, tags, rs.getString("body"),
+						rs.getBoolean("managed") ? "운영자 등록 · 미가입 클랜"
+								: leader == null ? "클랜" : "클랜 · 클랜장 " + leader,
+						tags, rs.getString("body"),
 						instant(rs, "created_at"), rs.getLong("posts"));
 			}, id).stream().findFirst();
 		};

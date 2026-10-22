@@ -21,6 +21,14 @@ public final class ClanDtos {
 			String discordServerId) {
 	}
 
+	/**
+	 * POST /api/admin/managed-clans · PATCH …/{id} 요청 — 운영자가 대신 만드는 미가입 클랜 (#112).
+	 * externalJoinUrl = "가입하러 가기" 주소 (https, 디스코드 초대 · 카카오톡 오픈채팅 등, 필수)
+	 */
+	public record ManagedClanForm(String name, String tag, String intro, List<DivisionForm> divisions,
+			String externalJoinUrl) {
+	}
+
 	/** { game, server } — game 은 코드(OW2) · 표시값(오버워치 2) 둘 다 받음 */
 	public record DivisionForm(String game, String server) {
 	}
@@ -50,7 +58,7 @@ public final class ClanDtos {
 
 	// ─────────── 클랜 찾기 ───────────
 
-	/** ListClan — GET /api/clans (인증 클랜만) */
+	/** ListClan — GET /api/clans (인증 클랜 + 대신 만든 클랜). managed = 운영자가 대신 만든 미가입 클랜 (#112, 아니면 빠짐) */
 	public record ListClan(
 			String clanId,
 			String tag,
@@ -58,10 +66,11 @@ public final class ClanDtos {
 			String intro,
 			int members,
 			int activeHours,           // 마지막 활동 후 지난 시간 (시간 단위)
-			List<ListTeam> teams) {
+			List<ListTeam> teams,
+			@JsonInclude(JsonInclude.Include.NON_NULL) Boolean managed) {
 	}
 
-	/** ListTeam — want 는 모집 안 하면 null (타입대로 키는 남김) */
+	/** ListTeam — want 는 모집 안 하면 null (타입대로 키는 남김). 대신 만든 클랜 팀은 레이팅 0 · 리그 null (#112) */
 	public record ListTeam(
 			String game,
 			String server,
@@ -77,7 +86,8 @@ public final class ClanDtos {
 
 	/**
 	 * ClanProfile — GET /api/clans/{id}.
-	 * discordInvite 는 클랜원에게만, requests 는 클랜장 · 운영진에게만, myRequestPending 은 클랜원이 아닌 선수에게만 (나머지는 빠짐)
+	 * discordInvite 는 클랜원에게만, requests 는 클랜장 · 운영진에게만, myRequestPending 은 클랜원이 아닌 선수에게만 (나머지는 빠짐).
+	 * managed · externalJoinUrl("가입하러 가기" 주소)은 운영자가 대신 만든 미가입 클랜만 (#112) — 클랜원 · 레이팅 · 경기 없음
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record ClanProfile(
@@ -103,7 +113,9 @@ public final class ClanDtos {
 			List<ClanDivision> divisions,
 			List<ClanMatch> matches,   // 게임 팀마다 확정 경기 최근 20개 (7-13)
 			List<JoinRequest> requests, // 대기 중인 가입 신청 — 클랜장 · 운영진에게만
-			Boolean myRequestPending) {
+			Boolean myRequestPending,
+			Boolean managed,
+			String externalJoinUrl) {
 	}
 
 	public record Rank(int value, int of) {
@@ -149,7 +161,7 @@ public final class ClanDtos {
 			Map<String, List<String>> games) {
 	}
 
-	/** ClanDivision — 게임 팀. rank 는 클랜대전 단계에서 (지금은 null) */
+	/** ClanDivision — 게임 팀. rank 는 클랜대전 단계에서 (지금은 null). 대신 만든 클랜 팀은 leadId · league null, 레이팅 0 */
 	public record ClanDivision(
 			String game,
 			String server,
