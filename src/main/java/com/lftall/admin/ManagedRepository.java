@@ -1,0 +1,108 @@
+package com.lftall.admin;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * 미가입 팀 공고 대신 올리기 (#110) — 대신 만든 구단(orgs.managed)의 공고 목록 · 넘겨주기. SQL 은 JdbcTemplate 로 직접.
+ * 구단 · 공고 폼 저장은 OrgService · PostingService 가 함 (같은 검사)
+ */
+@Repository
+public class ManagedRepository {
+
+	/** 대신 올린 공고 한 줄. status = 지금 상태 (마감일 지남 → CLOSED), hidden 은 따로 */
+	public record PostingRow(UUID orgId, UUID id, String title, String status, boolean hidden,
+			String externalApplyUrl, String sourceUrl, String permissionNote, Instant createdAt) {
+	}
+
+	/** 잠근 대신 만든 구단 */
+	public record ManagedOrgRef(UUID id, String name) {
+	}
+
+	/** 넘겨받을 구단 계정 + 그 구단. registered = 구단 정보를 등록함 (지역이 있음) */
+	public record OrgAccount(UUID userId, String role, String status, UUID orgId, String orgName,
+			boolean registered, String discord, String email) {
+	}
+
+	private final JdbcTemplate jdbc;
+
+	public ManagedRepository(JdbcTemplate jdbc) {
+		this.jdbc = jdbc;
+	}
+
+	/** 구단들의 공고 — 최근 등록순 (숨김 · 마감 포함) */
+	public List<PostingRow> postings(Collection<UUID> orgIds) {
+		if (orgIds.isEmpty()) {
+			return List.of();
+		}
+		return jdbc.query("""
+				SELECT p.org_id, p.id, p.title,
+				       CASE WHEN p.status = 'OPEN' AND (p.closes_at IS NULL OR p.closes_at > now())
+				            THEN 'OPEN' ELSE 'CLOSED' END AS live_status,
+				       p.hidden_at IS NOT NULL AS hidden, p.external_apply_url, p.source_url, p.permission_note,
+				       p.created_at
+				  FROM postings p
+				 WHERE p.org_id = ANY (?::uuid[])
+				 ORDER BY p.created_at DESC, p.id DESC""",
+				(rs, i) -> new PostingRow(rs.getObject("org_id", UUID.class), rs.getObject("id", UUID.class),
+						rs.getString("title"), rs.getString("live_status"), rs.getBoolean("hidden"),
+						rs.getString("external_apply_url"), rs.getString("source_url"), rs.getString("permission_note"),
+						instant(rs, "created_at")),
+				(Object) orgIds.stream().map(UUID::toString).toArray(String[]::new));
+	}
+
+	/** 대신 만든 구단을 잠금 (넘겨주기 동시 실행 막기). 없거나 일반 구단이면 빈 값 (→ 404) */
+	public Optional<ManagedOrgRef> lockManaged(UUID orgId) {
+		return jdbc.query("SELECT id, name FROM orgs WHERE id = ? AND managed FOR UPDATE",
+				(rs, i) -> new ManagedOrgRef(rs.getObject("id", UUID.class), rs.getString("name")), orgId)
+				.stream().findFirst();
+	}
+
+	/** 이메일로 회원 + 그 회원의 구단 (구단 계정이 아니면 org 칸이 비어 있음) */
+	public Optional<OrgAccount> findAccount(String email) {
+		return jdbc.query("""
+				SELECT u.id, u.role, u.status, o.id AS org_id, o.name, o.region IS NOT NULL AS registered,
+				       o.discord, o.email AS org_email
+				  FROM users u LEFT JOIN orgs o ON o.owner_user_id = u.id
+				 WHERE u.email = ?""",
+				(rs, i) -> new OrgAccount(rs.getObject("id", UUID.class), rs.getString("role"),
+						rs.getString("status"), rs.getObject("org_id", UUID.class), rs.getString("name"),
+						rs.getBoolean("registered"), rs.getString("discord"), rs.getString("org_email")),
+				email).stream().findFirst();
+	}
+
+	/**
+	 * 대신 올린 공고를 모두 가입한 구단으로 옮김. 지원 링크는 빼서(→ 사이트 안 지원) 연락처가 빈 공고는 그 구단 연락처로 채움.
+	 * 원문 링크 · 허락 메모는 기록으로 남김 (응답엔 안 나감). 옮긴 수
+	 */
+	public int moveAll(UUID fromOrgId, UUID toOrgId, String discord, String email) {
+		return jdbc.update("""
+				UPDATE postings
+				   SET org_id = ?, external_apply_url = NULL,
+				       contact_discord = CASE WHEN contact_discord IS NULL AND contact_email IS NULL THEN ?
+				                              ELSE contact_discord END,
+				       contact_email   = CASE WHEN contact_discord IS NULL AND contact_email IS NULL THEN ?
+				                              ELSE contact_email END
+				 WHERE org_id = ?""", toOrgId, discord, email, fromOrgId);
+	}
+
+	/** 비운 대신 만든 구단 줄 지우기 */
+	public void deleteOrg(UUID orgId) {
+		jdbc.update("DELETE FROM orgs WHERE id = ? AND managed", orgId);
+	}
+
+	private static Instant instant(ResultSet rs, String col) throws SQLException {
+		Timestamp t = rs.getTimestamp(col);
+		return t == null ? null : t.toInstant();
+	}
+
+}
