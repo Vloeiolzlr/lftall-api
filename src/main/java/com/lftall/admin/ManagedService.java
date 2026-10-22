@@ -14,14 +14,27 @@ import com.lftall.admin.AdminRepository.Admin;
 import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
+import com.lftall.admin.ManagedDtos.ClanHandedOver;
+import com.lftall.admin.ManagedDtos.ClanHandoverBody;
 import com.lftall.admin.ManagedDtos.HandedOver;
 import com.lftall.admin.ManagedDtos.HandoverBody;
+import com.lftall.admin.ManagedDtos.ManagedClan;
 import com.lftall.admin.ManagedDtos.ManagedOrg;
 import com.lftall.admin.ManagedDtos.ManagedPostingBody;
 import com.lftall.admin.ManagedDtos.ManagedPostingRow;
+import com.lftall.admin.ManagedDtos.ManagedRecruitBody;
+import com.lftall.admin.ManagedDtos.ManagedRecruitRow;
+import com.lftall.admin.ManagedRepository.ManagedClanRef;
 import com.lftall.admin.ManagedRepository.ManagedOrgRef;
 import com.lftall.admin.ManagedRepository.OrgAccount;
 import com.lftall.admin.ManagedRepository.PostingRow;
+import com.lftall.admin.ManagedRepository.RecruitRow;
+import com.lftall.admin.ManagedRepository.TargetClan;
+import com.lftall.clan.ClanDtos.ClanProfile;
+import com.lftall.clan.ClanDtos.ManagedClanForm;
+import com.lftall.clan.ClanService;
+import com.lftall.clan.RecruitDtos.ManagedRecruit;
+import com.lftall.clan.RecruitService;
 import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgDtos;
 import com.lftall.org.OrgDtos.OrgForm;
@@ -41,6 +54,13 @@ import com.lftall.posting.PostingService;
  *   자동 연결은 안 함 (사칭 위험). 회원 없음 404 ACCOUNT_NOT_FOUND, 구단 계정 아님 409 NOT_ORG_ACCOUNT,
  *   활동 중 아님 409 ACCOUNT_NOT_ACTIVE, 구단 정보 미등록 409 ORG_NOT_REGISTERED
  * - 모두 처리 기록 (바로가기 postings, 넘겨주기는 members)
+ *
+ * 미가입 클랜 모집 글 대신 올리기 (#112, 2026-10-22 결정 — /clan-proxy 1~8 모두 A)
+ * - 클랜 만들기 · 고치기: 이름 · 태그 · 소개 · 게임(서버) · 가입 링크만 (ClanService). 모집 글: 모집 글 폼 + 원문 링크 · 허락 메모
+ *   (RecruitService). 마감 · 삭제도 여기서 (클랜장이 없어서), 숨김은 신고 처리 그대로
+ * - 넘겨주기: 클랜이 평소처럼 등록 · 승인된 뒤 요청 → 태그로 그 클랜을 찾아 모집 글을 옮기고(작성자 = 클랜장) 대신 만든 클랜은 지움.
+ *   그 클랜에 게시 중 글이 있으면 옮기는 게시 중 글은 마감으로. 없음 404 CLAN_NOT_FOUND, 심사 중 409 CLAN_NOT_APPROVED
+ * - 모두 처리 기록 (바로가기 managed)
  */
 @Service
 public class ManagedService {
@@ -48,12 +68,17 @@ public class ManagedService {
 	private final ManagedRepository repo;
 	private final OrgService orgs;
 	private final PostingService postings;
+	private final ClanService clans;
+	private final RecruitService recruits;
 	private final AuditLog audit;
 
-	public ManagedService(ManagedRepository repo, OrgService orgs, PostingService postings, AuditLog audit) {
+	public ManagedService(ManagedRepository repo, OrgService orgs, PostingService postings, ClanService clans,
+			RecruitService recruits, AuditLog audit) {
 		this.repo = repo;
 		this.orgs = orgs;
 		this.postings = postings;
+		this.clans = clans;
+		this.recruits = recruits;
 		this.audit = audit;
 	}
 
@@ -123,7 +148,110 @@ public class ManagedService {
 		return new HandedOver(to.orgId().toString(), moved);
 	}
 
+	// ─────────── 클랜 (#112) ───────────
+
+	/** GET /api/admin/managed-clans — 대신 만든 클랜 전부 (최근 만든 순) + 각 모집 글 */
+	@Transactional(readOnly = true)
+	public List<ManagedClan> clans() {
+		List<ClanProfile> list = clans.managedList();
+		Map<String, List<ManagedRecruitRow>> byClan = repo
+				.recruits(list.stream().map(c -> UUID.fromString(c.clanId())).toList()).stream()
+				.collect(Collectors.groupingBy(r -> r.clanId().toString(),
+						Collectors.mapping(ManagedService::row, Collectors.toList())));
+		return list.stream().map(c -> new ManagedClan(c, byClan.getOrDefault(c.clanId(), List.of()))).toList();
+	}
+
+	@Transactional
+	public String createClan(Admin admin, ManagedClanForm form, String ip) {
+		String id = clans.managedCreate(form);
+		audit.write(admin, clanEntry("대신 만들기", id, form.tag().strip(), form.name().strip(), null), ip);
+		return id;
+	}
+
+	@Transactional
+	public ClanProfile updateClan(Admin admin, UUID id, ManagedClanForm form, String ip) {
+		ClanProfile c = clans.managedUpdate(id, form);
+		audit.write(admin, clanEntry("대신 만든 클랜 수정", c.clanId(), c.tag(), c.name(), null), ip);
+		return c;
+	}
+
+	@Transactional
+	public String createRecruit(Admin admin, UUID clanId, ManagedRecruitBody body, String ip) {
+		ManagedRecruitBody b = form(body);
+		String id = recruits.saveManaged(clanId, null, b.recruit(), b.sourceUrl(), b.permissionNote(),
+				admin.userId());
+		audit.write(admin, recruitEntry("대신 올리기", id, b.recruit().title(), b.permissionNote()), ip);
+		return id;
+	}
+
+	@Transactional
+	public String updateRecruit(Admin admin, UUID id, ManagedRecruitBody body, String ip) {
+		ManagedRecruitBody b = form(body);
+		recruits.saveManaged(null, id, b.recruit(), b.sourceUrl(), b.permissionNote(), admin.userId());
+		audit.write(admin, recruitEntry("대신 올린 모집 글 수정", id.toString(), b.recruit().title(),
+				b.permissionNote()), ip);
+		return id.toString();
+	}
+
+	@Transactional(readOnly = true)
+	public ManagedRecruit recruit(UUID id) {
+		return recruits.managedDetail(id);
+	}
+
+	@Transactional
+	public void closeRecruit(Admin admin, UUID id, String ip) {
+		String title = recruits.closeManaged(id);
+		audit.write(admin, recruitEntry("대신 올린 모집 글 마감", id.toString(), title, null), ip);
+	}
+
+	@Transactional
+	public void deleteRecruit(Admin admin, UUID id, String ip) {
+		String title = recruits.deleteManaged(id);
+		audit.write(admin, recruitEntry("대신 올린 모집 글 삭제", id.toString(), title, null), ip);
+	}
+
+	@Transactional
+	public ClanHandedOver handoverClan(Admin admin, UUID clanId, ClanHandoverBody body, String ip) {
+		ManagedClanRef from = repo.lockManagedClan(clanId).orElseThrow(ApiException::notFound);
+		TargetClan to = repo.lockTargetClan(body.clanTag().strip()).orElseThrow(() -> new ApiException(
+				HttpStatus.NOT_FOUND, "CLAN_NOT_FOUND", "그 태그로 가입한 클랜이 없습니다"));
+		if (!"APPROVED".equals(to.status())) {
+			throw new ApiException(HttpStatus.CONFLICT, "CLAN_NOT_APPROVED", "그 클랜이 심사를 통과한 뒤에 넘겨줄 수 있습니다");
+		}
+		int[] n = repo.moveRecruits(from.id(), to.id(), to.leaderUserId());
+		repo.deleteClan(from.id());
+		String memo = body.memo() == null || body.memo().isBlank() ? null : body.memo().strip();
+		audit.write(admin, new Entry("넘겨주기", Category.CONTENT, Tone.approve, "CLAN", to.id().toString(),
+				"클랜 · [" + from.tag() + "] " + from.name() + " → [" + to.tag() + "] " + to.name(),
+				join("모집 글 " + n[0] + "건", n[1] > 0 ? "마감으로 옮김 " + n[1] + "건" : null, memo), "managed"), ip);
+		return new ClanHandedOver(to.id().toString(), n[0], n[1]);
+	}
+
 	// ─────────── 안쪽 ───────────
+
+	private static ManagedRecruitBody form(ManagedRecruitBody body) {
+		if (body == null || body.recruit() == null) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "모집 글 내용(recruit)을 보내 주세요");
+		}
+		return body;
+	}
+
+	private static ManagedRecruitRow row(RecruitRow r) {
+		return new ManagedRecruitRow(r.id().toString(), r.title(), r.hidden() ? "HIDDEN" : r.status(), r.closesOn(),
+				r.sourceUrl(), r.permissionNote(), r.createdAt());
+	}
+
+	/** 처리 기록 — "클랜 · [NOVA] Nova (미가입)" */
+	private static Entry clanEntry(String action, String clanId, String tag, String name, String note) {
+		return new Entry(action, Category.CONTENT, Tone.approve, "CLAN", clanId,
+				"클랜 · [" + tag + "] " + name + " (미가입)", note, "managed");
+	}
+
+	/** 처리 기록 — "모집 글 · 제목", 메모 = 허락 메모 */
+	private static Entry recruitEntry(String action, String recruitId, String title, String note) {
+		return new Entry(action, Category.CONTENT, Tone.approve, "RECRUIT", recruitId,
+				"모집 글 · " + (title == null ? "" : title.strip()), note == null ? null : note.strip(), "managed");
+	}
 
 	private static ManagedPostingBody form(ManagedPostingBody body) {
 		if (body == null || body.posting() == null) {
