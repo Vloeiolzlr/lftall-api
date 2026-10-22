@@ -301,6 +301,7 @@
 - 새 공고 디스코드 채널 (#96, 2026-10-21 결정): 구단 공고 전부를 공식 서버 #새-공고 채널(`DISCORD_NEW_POSTING_CHANNEL_ID`)에 1분 안에 카드로 — 숨김 · 마감 · 등록 하루 지난 공고는 안 올림, 수정은 다시 안 올림, 연락처는 안 넣음. `postings.discord_posted_at` (V21 이전 공고는 올린 것으로 처리)
 - 방문자 수 (#98, 2026-10-21 결정: 외부 도구 없이 직접 셈): 웹이 화면마다 `POST /api/visits` → 하루(한국 날짜) 같은 사람은 1명. IP 는 저장 안 함 — `sha256(그날 무작위 값 + IP + 브라우저 정보)` 만, 무작위 값은 다음 날 지움. 봇 · `/admin` 은 안 셈. 대시보드 `series.visit`, 기록은 400일 보관
 - 관리자 회원 프로필 수정 (#100, 2026-10-21 결정: 회원이 고치는 칸 전부): `GET · PATCH /api/admin/members/{memberId}/profile` → `{ kind, player? , org? }` (본인이 보는 모양). PATCH `{ reason, player? (선수 PATCH 와 같은 칸), org? (OrgForm) }` — 같은 검사 · 저장, 사진 · 로고는 지우기만 (400 `ADMIN_IMAGE_DELETE_ONLY`), 구단 인증 신청 칸은 무시. 바뀐 칸이 있으면 처리 기록 "프로필 수정" (사유 · 바뀐 칸) + 회원 알림 (NOTICE, 사유). SUPER · OPERATOR 둘 다, 탈퇴 대기 409
+- 지원서 질문 (#102, 2026-10-21 결정: 구글 폼 대신 구단이 공고마다 질문을 만듦 + 기본 템플릿은 프론트): 공고 폼 · 상세에 `questions` (SHORT · LONG · CHOICE · MULTI · DATE · FILE, 최대 30개, 빠지면 수정 때 그대로). 휴대폰은 안 받음 — 휴대폰 · 전화번호 질문이나 답에 휴대폰 번호면 400 `PHONE_NOT_ALLOWED`. 질문 있는 공고는 지원에 `answers` + `consent: true` 필요 (`CONSENT_REQUIRED` · `ANSWER_REQUIRED` · 질문이 바뀌었으면 409 `QUESTIONS_CHANGED`). 답은 질문 글 사본과 함께 저장, 구단 지원자 목록 · 내 지원에 `answers`. 파일 답은 업로드 용도 `APPLY_FILE` (비공개 이미지 10MB) → `GET /api/applications/files/{id}` 302, 올린 본인 · 받은 구단만 (관리자도 못 봄). 취소하면 답 바로 삭제, 공고 마감 90일 뒤 답 · 파일 삭제 (`ApplyAnswerPurgeJob` 매일 04:50 UTC) → `answersPurgedAt`
 - (작업하면서 정한 것을 여기에 추가)
 
 ## 완료
@@ -360,6 +361,7 @@
 - [x] 새 공고 → 디스코드 #새-공고 채널 — `PostingAnnounceJob` · `DiscordClient.sendToChannel` · V21 (#96)
 - [x] 관리자 방문자 수 — `POST /api/visits` · V22 `site_visits` · 대시보드 `series.visit` · `VisitPurgeJob` (#98, 프론트 lftall-web 따로)
 - [x] 관리자 회원 프로필 수정 — `MemberProfileService` · `GET · PATCH /api/admin/members/{id}/profile` (#100, 프론트 lftall-web 따로)
+- [x] 지원서 질문 (구글 폼 대신) — 공고 `questions` · 지원 `answers` · `consent` · `APPLY_FILE` · `GET /api/applications/files/{id}` · V23 · `ApplyAnswerPurgeJob` (#102, 프론트 lftall-web 따로)
 
 ## 진행 중
 - (없음)
@@ -373,5 +375,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-21
-- 한 일: #100 관리자 회원 프로필 수정 — `PlayerService` · `OrgService` 관리자 수정 (`adminGet` · `adminUpdate`), `MemberProfileService` (바뀐 칸 · 처리 기록 · 알림), `Notifier.memberProfileEdited`, `AdminController` 2개, 테스트 `MemberProfileFlowTest`
-- 남은 것: lftall-web 관리자 프로필 수정 화면 · 지원서 (구글 독스 대신)
+- 한 일: #102 지원서 질문 — V23 (`postings.questions` · `applications.answers` · `consented_at` · `answers_purged_at` · 업로드 `APPLY_FILE`), `ApplyQuestions` (질문 · 답 검사), `PostingService` 질문 저장 · 상세, `ApplicationService` 답 · 동의 · 파일 열기, `ApplyAnswerPurgeJob`, 테스트 `ApplyQuestionFlowTest`
+- 남은 것: lftall-web 공고 쓰기 질문 만들기 (기본 템플릿) · 지원 화면 답 · 동의 · 파일 · 지원자 답 보기 · 개인정보처리방침 (지원서 답변 마감 후 90일)
