@@ -299,6 +299,7 @@
 - 배포 후 고칠 점 (#92, 2026-10-21 결정): 응답에 선택 칸만 추가 — `GET /api/players` 한 줄 `avatarUrl`(없으면 빠짐, 화면은 게임 로고), `GET /api/admin/members` 한 명 `profileId`(선수 = `player_profiles.id`, 구단 = `orgs.id` → `/players/{id}` · `/orgs/{id}`; `memberId` 는 그대로 회원 id)
 - 무중단 배포 (#94, 2026-10-21 결정): 평소 앱 1개, 배포할 때만 `app-next` 를 하나 더 띄워 바꿔 끼움 (`deploy/deploy.sh`, Caddy `lb_policy first` + `/actuator/health`). Flyway 는 "추가만" (칸 이름 바꾸기 · 지우기는 두 번의 배포로 나눔)
 - 새 공고 디스코드 채널 (#96, 2026-10-21 결정): 구단 공고 전부를 공식 서버 #새-공고 채널(`DISCORD_NEW_POSTING_CHANNEL_ID`)에 1분 안에 카드로 — 숨김 · 마감 · 등록 하루 지난 공고는 안 올림, 수정은 다시 안 올림, 연락처는 안 넣음. `postings.discord_posted_at` (V21 이전 공고는 올린 것으로 처리)
+- 공지 디스코드 채널 (#108, 2026-10-22 결정): 게시하는 사이트 공지 전부(종류 · 대상 상관없이, 대상이 선수 · 구단이면 "대상:" 한 줄)를 공식 서버 #📣-공지 채널(`DISCORD_NOTICE_CHANNEL_ID`)에 1분 안에 카드로 — 예약 공지는 시작 시각에, 수정은 다시 안 올림, @everyone 없음, 본문 앞 300자 + 「공지 보기」 버튼, 게시 하루 지난 공지는 안 올림. `notices.discord_posted_at` (V25 이전 게시 공지는 올린 것으로 처리)
 - 방문자 수 (#98, 2026-10-21 결정: 외부 도구 없이 직접 셈): 웹이 화면마다 `POST /api/visits` → 하루(한국 날짜) 같은 사람은 1명. IP 는 저장 안 함 — `sha256(그날 무작위 값 + IP + 브라우저 정보)` 만, 무작위 값은 다음 날 지움. 봇 · `/admin` 은 안 셈. 대시보드 `series.visit`, 기록은 400일 보관
 - 관리자 회원 프로필 수정 (#100, 2026-10-21 결정: 회원이 고치는 칸 전부): `GET · PATCH /api/admin/members/{memberId}/profile` → `{ kind, player? , org? }` (본인이 보는 모양). PATCH `{ reason, player? (선수 PATCH 와 같은 칸), org? (OrgForm) }` — 같은 검사 · 저장, 사진 · 로고는 지우기만 (400 `ADMIN_IMAGE_DELETE_ONLY`), 구단 인증 신청 칸은 무시. 바뀐 칸이 있으면 처리 기록 "프로필 수정" (사유 · 바뀐 칸) + 회원 알림 (NOTICE, 사유). SUPER · OPERATOR 둘 다, 탈퇴 대기 409
 - 지원서 질문 (#102, 2026-10-21 결정: 구글 폼 대신 구단이 공고마다 질문을 만듦 + 기본 템플릿은 프론트): 공고 폼 · 상세에 `questions` (SHORT · LONG · CHOICE · MULTI · DATE · FILE, 최대 30개, 빠지면 수정 때 그대로). 휴대폰은 안 받음 — 휴대폰 · 전화번호 질문이나 답에 휴대폰 번호면 400 `PHONE_NOT_ALLOWED`. 질문 있는 공고는 지원에 `answers` + `consent: true` 필요 (`CONSENT_REQUIRED` · `ANSWER_REQUIRED` · 질문이 바뀌었으면 409 `QUESTIONS_CHANGED`). 답은 질문 글 사본과 함께 저장, 구단 지원자 목록 · 내 지원에 `answers`. 파일 답은 업로드 용도 `APPLY_FILE` (비공개 이미지 10MB) → `GET /api/applications/files/{id}` 302, 올린 본인 · 받은 구단만 (관리자도 못 봄). 취소하면 답 바로 삭제, 공고 마감 90일 뒤 답 · 파일 삭제 (`ApplyAnswerPurgeJob` 매일 04:50 UTC) → `answersPurgedAt`
@@ -365,6 +366,7 @@
 - [x] 지원서 질문 (구글 폼 대신) — 공고 `questions` · 지원 `answers` · `consent` · `APPLY_FILE` · `GET /api/applications/files/{id}` · V23 · `ApplyAnswerPurgeJob` (#102, 프론트 lftall-web 따로)
 - [x] 이메일 가입 인증 — `POST /api/auth/signup/code` · 가입 · 로그인 `emailCode` · V24 `email_verified_at` · `email_codes` · 소셜 연결 때 인증 안 된 비밀번호 계정 정리 (#104, 프론트 lftall-web 따로)
 - [x] 관리자 회원 목록에 알림 스위치 `alerts` [{alertId, email, dm}] — 설정 화면과 같은 값 (기본값 + 바꾼 값) (#106)
+- [x] 사이트 공지 → 공식 디스코드 #📣-공지 채널 자동 올리기 — V25 `notices.discord_posted_at`, `NoticeAnnounceJob`, 설정 `DISCORD_NOTICE_CHANNEL_ID`, `NoticeAnnounceTest` (#108)
 
 ## 진행 중
 - (없음)
@@ -378,5 +380,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-22
-- 한 일: #106 관리자 회원 알림 스위치 — `GET /api/admin/members` 의 `alerts` (`NotificationService.alerts` 여러 회원 한 번에), `MemberFlowTest`
-- 남은 것: lftall-web 회원 상세 "알림" 줄을 실제 값으로
+- 한 일: #108 공지 → 디스코드 #📣-공지 채널 — V25, `NoticeAnnounceJob`, yaml · prod-env.example, `NoticeAnnounceTest`
+- 남은 것: 서버 .env.prod 에 `DISCORD_NOTICE_CHANNEL_ID` 넣고 배포, 공지 하나 게시해서 확인
