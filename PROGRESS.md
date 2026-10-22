@@ -364,6 +364,7 @@
 - [x] 관리자 회원 프로필 수정 — `MemberProfileService` · `GET · PATCH /api/admin/members/{id}/profile` (#100, 프론트 lftall-web 따로)
 - [x] 지원서 질문 (구글 폼 대신) — 공고 `questions` · 지원 `answers` · `consent` · `APPLY_FILE` · `GET /api/applications/files/{id}` · V23 · `ApplyAnswerPurgeJob` (#102, 프론트 lftall-web 따로)
 - [x] 이메일 가입 인증 — `POST /api/auth/signup/code` · 가입 · 로그인 `emailCode` · V24 `email_verified_at` · `email_codes` · 소셜 연결 때 인증 안 된 비밀번호 계정 정리 (#104, 프론트 lftall-web 따로)
+- [x] 관리자 회원 목록에 알림 스위치 `alerts` [{alertId, email, dm}] — 설정 화면과 같은 값 (기본값 + 바꾼 값) (#106)
 
 ## 진행 중
 - (없음)
@@ -377,5 +378,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-22
-- 한 일: #104 이메일 가입 인증 — V24 (`users.email_verified_at` · `email_codes`), `EmailCodeService` (코드 보내기 · 확인 · 쓰기 · 정리), `AuthService` 가입 · 로그인 코드, `POST /api/auth/signup/code`, 비밀번호 재설정 · 소셜 로그인 인증 처리, `ProdSettingsCheck`, 테스트 `EmailVerifyFlowTest`
-- 남은 것: lftall-web 가입 화면 "코드 받기" · 코드 칸, 로그인 `EMAIL_VERIFY_REQUIRED` 코드 칸 · 메일 다시 받기
+- 한 일: #106 관리자 회원 알림 스위치 — `GET /api/admin/members` 의 `alerts` (`NotificationService.alerts` 여러 회원 한 번에), `MemberFlowTest`
+- 남은 것: lftall-web 회원 상세 "알림" 줄을 실제 값으로

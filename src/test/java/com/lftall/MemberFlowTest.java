@@ -77,6 +77,15 @@ class MemberFlowTest {
 				"SELECT id::text FROM player_profiles WHERE user_id = ?::uuid", String.class, playerId));
 		assertThat(m.get("profileId")).isNotEqualTo(playerId);
 		assertThat((List<?>) m.get("history")).isEmpty();
+		// 알림 스위치 (#106) — 설정 화면 기본값: 이메일 전부 꺼짐 · DM 은 신청 · 결과 · 대전 · 공고만
+		assertThat((List<String>) JsonPath.read(m, "$.alerts[*].alertId"))
+				.containsExactly("APPLY", "RESULT", "WAR", "POSTING", "NOTICE", "REPORT");
+		assertThat((List<Boolean>) JsonPath.read(m, "$.alerts[*].email")).containsOnly(false);
+		assertThat((List<Boolean>) JsonPath.read(m, "$.alerts[*].dm")).containsExactly(true, true, true, true, false, false);
+		// 회원이 바꾼 값이 보임
+		jdbc.update("INSERT INTO alert_prefs (user_id, kind, email, dm) VALUES (?::uuid, 'NOTICE', true, false)", playerId);
+		assertThat((List<Boolean>) JsonPath.read(member(operator, "mbhaewol"), "$.alerts[?(@.alertId == 'NOTICE')].email"))
+				.containsExactly(true);
 		String orgs = mvc.perform(get("/api/admin/members").param("q", "Mb Cl").param("role", "ORG").cookie(operator))
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 		assertThat((List<String>) JsonPath.read(orgs, "$[*].name")).containsExactly("Mb Club");
