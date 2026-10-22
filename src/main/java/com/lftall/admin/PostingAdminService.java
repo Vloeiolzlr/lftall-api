@@ -44,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 마감: 이미 마감 409 ALREADY_CLOSED, 숨긴 공고도 됨. 구단은 다시 열 수 있음
  * - 삭제: 사유 필수, 공고 + 지원 삭제, 미처리 신고 묶음은 HIDE 로 닫음. 처리 기록엔 제목 · 사유만
  * - 구단 알림 (NOTICE, 스위치 무시 사이트 + DM + 이메일, 지원자에겐 없음) + 처리 기록 (바로가기 postings)
+ * - 운영자가 대신 올린 공고(#110)도 같은 처리, 목록에 managed 표시. 구단 계정이 없어서 알림은 안 감
  */
 @Service
 public class PostingAdminService {
@@ -175,7 +176,8 @@ public class PostingAdminService {
 				hidden ? new Hidden(r.hiddenAt(), hiddenBy, r.hiddenReason()) : null, body(r.sectionsJson()),
 				contact(r.contactDiscord(), r.contactEmail()),
 				history.stream().map(h -> new PostingHistory(h.at(), h.action(), tone(h.tone()), h.note(), h.by()))
-						.toList());
+						.toList(),
+				r.managed() ? true : null);
 	}
 
 	/** 처리 기록 색 → 이력 색: 숨김(신고 처리 제재 포함) hide, 해제 release, 마감 · 삭제 close */
