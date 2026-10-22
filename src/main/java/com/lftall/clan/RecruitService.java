@@ -23,6 +23,7 @@ import com.lftall.clan.ClanRepository.ClanRow;
 import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.clan.RecruitDtos.BriefTeam;
 import com.lftall.clan.RecruitDtos.DetailTeam;
+import com.lftall.clan.RecruitDtos.ManagedRecruit;
 import com.lftall.clan.RecruitDtos.MyClanRole;
 import com.lftall.clan.RecruitDtos.MyRecruitRow;
 import com.lftall.clan.RecruitDtos.RecruitClanBrief;
@@ -51,6 +52,9 @@ import com.lftall.upload.FileStorage;
  * - 가입 신청: 선수 · 디스코드 연결 필수 (409 DISCORD_NOT_LINKED), 이미 그 클랜 클랜원이면 409 ALREADY_CLAN_MEMBER,
  *   글마다 대기 신청 1개 (409 JOIN_REQUEST_PENDING), interestGames 는 그 클랜 팀 게임 중에서, 한마디 0~150자.
  *   승인 · 거절은 기존 가입 신청 API (ClanJoinService)
+ * - 운영자가 대신 올린 글 (#112): 대신 만든 클랜(managed)에 관리자만 쓰기 · 수정 · 마감 · 삭제 (saveManaged 등, 권한 확인은
+ *   admin.ManagedController). 같은 폼 검사 + 원문 링크(선택, https) · 허락 메모(필수, 관리자만). 마감일 기준 시간대 · 이미지는
+ *   그 관리자 회원 것. 목록 · 상세에 managed, 상세에 sourceUrl · externalJoinUrl. 사이트 안 가입 신청은 409 EXTERNAL_JOIN_ONLY
  */
 @Service
 public class RecruitService {
@@ -65,6 +69,7 @@ public class RecruitService {
 	private static final int MESSAGE_MAX = 150;
 	private static final int CLOSES_MAX_DAYS = 31;
 	private static final String PLACING = "배치 중";
+	private static final String MANAGED = "MANAGED";
 
 	private final RecruitRepository recruits;
 	private final ClanRepository clans;
@@ -118,7 +123,7 @@ public class RecruitService {
 		if (before != null && "CLOSED".equals(before.status())) {
 			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_CLOSED", "마감된 모집 글은 고칠 수 없습니다. 새로 써 주세요");
 		}
-		RecruitData d = data(f, viewer, before);
+		RecruitData d = data(f, viewer.userId(), before);
 		try {
 			if ("OPEN".equals(d.status())) {
 				recruits.closeExpired(clan.id()); // 마감일이 지났는데 아직 정리 안 된 글이 자리를 막지 않게
@@ -181,7 +186,7 @@ public class RecruitService {
 		return recruits.list(filter).stream()
 			.map(r -> new RecruitListItem(r.id().toString(), r.clanId().toString(), r.tag(), r.name(),
 					labels(r.games()), r.servers(), r.extraGames(), r.title(), r.activities(), r.conditions(),
-					r.closesOn(), r.postedAt()))
+					r.closesOn(), r.postedAt(), r.managed() ? true : null))
 			.toList();
 	}
 
@@ -201,20 +206,26 @@ public class RecruitService {
 			recruits.incrementViews(r.id());
 			views++;
 		}
+		boolean pending = viewer != null && recruits.joinPending(r.id(), viewer.userId());
+		return detail(r, c, views, owner, pending);
+	}
+
+	/** 상세 응답 — owner(클랜장 · 운영진)면 받은 신청 수도 */
+	private RecruitDetail detail(RecruitRow r, ClanRow c, long views, boolean owner, boolean pending) {
 		List<TeamRow> teams = activeTeams(c.id());
 		var detailTeams = teams.stream()
 			.map(t -> new DetailTeam(Game.valueOf(t.game()).label(), t.server(), new Record(t.wins(), t.losses()),
 					league(t), logo(t.game())))
 			.toList();
 		int founded = c.foundedYear() != null ? c.foundedYear() : c.createdAt().atZone(ZoneOffset.UTC).getYear();
-		boolean pending = viewer != null && recruits.joinPending(r.id(), viewer.userId());
 		return new RecruitDetail(r.id().toString(), c.id().toString(), c.tag(), c.name(),
 				labels(teams.stream().map(TeamRow::game).toList()),
 				teams.stream().map(TeamRow::server).distinct().toList(), r.extraGames(), r.title(), r.activities(),
 				r.conditions(), r.closesOn(), r.postedAt() != null ? r.postedAt() : r.createdAt(),
-				"APPROVED".equals(c.status()), recruits.memberCount(c.id()), String.valueOf(founded), detailTeams,
-				r.body(), r.imageUrl(), r.imageWidth(), r.imageHeight(), views, owner,
-				owner ? recruits.joinCount(r.id()) : null, pending);
+				"APPROVED".equals(c.status()) && !c.managed(), recruits.memberCount(c.id()), String.valueOf(founded),
+				detailTeams, r.body(), r.imageUrl(), r.imageWidth(), r.imageHeight(), views, owner,
+				owner ? recruits.joinCount(r.id()) : null, pending, c.managed() ? true : null,
+				c.managed() ? r.sourceUrl() : null, c.managed() ? c.externalJoinUrl() : null);
 	}
 
 	// ─────────── 가입 신청 ───────────
@@ -229,6 +240,9 @@ public class RecruitService {
 		ClanRow c = clans.findById(r.clanId()).orElseThrow(ApiException::notFound);
 		if ("DRAFT".equals(r.status()) || r.hidden() || !"APPROVED".equals(c.status())) {
 			throw ApiException.notFound();
+		}
+		if (c.managed()) {
+			throw ClanJoinService.externalJoinOnly();
 		}
 		if ("CLOSED".equals(r.status())) {
 			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_CLOSED", "마감된 모집 글입니다");
@@ -275,10 +289,89 @@ public class RecruitService {
 		}
 	}
 
+	// ─────────── 대신 올린 글 (#112, 관리자만 — 권한 확인은 admin.ManagedController) ───────────
+
+	/**
+	 * 대신 만든 클랜에 글 쓰기 (recruitId = null) · 고치기. 같은 폼 검사 + 원문 링크 · 허락 메모.
+	 * 대신 만든 클랜이 아니면 404, 게시 중 글이 이미 있으면 409 RECRUIT_ALREADY_OPEN, 마감된 글은 409 RECRUIT_CLOSED
+	 */
+	@Transactional
+	public String saveManaged(UUID clanId, UUID recruitId, RecruitForm f, String sourceUrl, String permissionNote,
+			UUID adminUserId) {
+		ClanRow clan = recruitId == null
+				? clans.findById(clanId).filter(ClanRow::managed).orElseThrow(ApiException::notFound)
+				: managedClanOf(recruitId);
+		RecruitRow before = recruitId == null ? null : ownRecruit(clan, recruitId.toString());
+		if (before != null && "CLOSED".equals(before.status())) {
+			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_CLOSED", "마감된 모집 글은 고칠 수 없습니다. 새로 써 주세요");
+		}
+		String source = blank(sourceUrl) ? null : sourceUrl.strip();
+		if (source != null && (source.length() > 500 || !source.matches("(?i)^https?://\\S+$"))) {
+			throw invalid("원문 링크(sourceUrl)는 500자까지의 http(s) 주소여야 합니다");
+		}
+		String note = blank(permissionNote) ? null : permissionNote.strip();
+		if (note == null || note.length() > 500) {
+			throw invalid("허락 메모(permissionNote)는 1~500자입니다 (허락받은 곳 · 날짜)");
+		}
+		RecruitData d = data(f, adminUserId, before);
+		UUID id;
+		try {
+			if ("OPEN".equals(d.status())) {
+				recruits.closeExpired(clan.id());
+			}
+			if (before == null) {
+				id = recruits.insert(clan.id(), null, d);
+			}
+			else {
+				recruits.update(before.id(), d);
+				id = before.id();
+			}
+		}
+		catch (DuplicateKeyException e) {
+			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_ALREADY_OPEN",
+					"게시 중인 모집 글이 이미 있습니다. 먼저 마감해 주세요");
+		}
+		recruits.setManagedExtra(id, source, note);
+		return id.toString();
+	}
+
+	/** 관리자 수정 화면 — 상세(숨김 · 마감 · 임시저장도) + 허락 메모. 대신 올린 글이 아니면 404 */
+	@Transactional(readOnly = true)
+	public ManagedRecruit managedDetail(UUID recruitId) {
+		ClanRow c = managedClanOf(recruitId);
+		RecruitRow r = ownRecruit(c, recruitId.toString());
+		return new ManagedRecruit(detail(r, c, r.views(), false, false), r.permissionNote());
+	}
+
+	/** 대신 올린 글 마감 — 게시 중인 글만 (409 RECRUIT_NOT_OPEN). 제목을 돌려줌 (처리 기록용) */
+	@Transactional
+	public String closeManaged(UUID recruitId) {
+		RecruitRow r = ownRecruit(managedClanOf(recruitId), recruitId.toString());
+		if (!"OPEN".equals(r.status())) {
+			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_NOT_OPEN", "게시 중인 모집 글만 마감할 수 있습니다");
+		}
+		recruits.close(r.id());
+		return r.title();
+	}
+
+	/** 대신 올린 글 삭제 (숨김 처리 — 가입 신청이 없어서 정리할 것도 없음). 제목을 돌려줌 (처리 기록용) */
+	@Transactional
+	public String deleteManaged(UUID recruitId) {
+		RecruitRow r = ownRecruit(managedClanOf(recruitId), recruitId.toString());
+		recruits.delete(r.id());
+		return r.title();
+	}
+
+	/** 대신 올린 글의 클랜 (지운 글 · 일반 클랜 글이면 404) */
+	private ClanRow managedClanOf(UUID recruitId) {
+		RecruitRow r = recruits.find(recruitId).orElseThrow(ApiException::notFound);
+		return clans.findById(r.clanId()).filter(ClanRow::managed).orElseThrow(ApiException::notFound);
+	}
+
 	// ─────────── 안쪽 ───────────
 
-	/** 폼 검사 · 정리 */
-	private RecruitData data(RecruitForm f, AuthSession viewer, RecruitRow before) {
+	/** 폼 검사 · 정리. userId = 글쓴이 (마감일 시간대 · 이미지 주인) */
+	private RecruitData data(RecruitForm f, UUID userId, RecruitRow before) {
 		if (f == null) {
 			throw invalid("모집 글 내용을 보내 주세요");
 		}
@@ -322,7 +415,7 @@ public class RecruitService {
 			if (before == null || !imageUrl.equals(before.imageUrl())) {
 				String prefix = storage.publicUrl("");
 				if (!imageUrl.startsWith(prefix)
-						|| !recruits.ownsUpload(viewer.userId(), imageUrl.substring(prefix.length()))) {
+						|| !recruits.ownsUpload(userId, imageUrl.substring(prefix.length()))) {
 					throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 이미지만 쓸 수 있습니다");
 				}
 			}
@@ -339,7 +432,7 @@ public class RecruitService {
 			catch (DateTimeException e) {
 				throw invalid("마감일(closesAt)은 2026-10-31 형식입니다");
 			}
-			tz = recruits.userTimezone(viewer.userId());
+			tz = recruits.userTimezone(userId);
 			ZoneId zone = ZoneId.of(tz);
 			LocalDate today = LocalDate.now(zone);
 			boolean unchanged = before != null && closesOn.equals(before.closesOn());
@@ -389,8 +482,10 @@ public class RecruitService {
 		return r;
 	}
 
+	/** 운영 중 팀 + 대신 만든 클랜 팀 (#112) */
 	private List<TeamRow> activeTeams(UUID clanId) {
-		return clans.teams(clanId).stream().filter(t -> "ACTIVE".equals(t.status())).toList();
+		return clans.teams(clanId).stream().filter(t -> "ACTIVE".equals(t.status()) || MANAGED.equals(t.status()))
+			.toList();
 	}
 
 	private static List<String> labels(List<String> games) {
@@ -401,7 +496,11 @@ public class RecruitService {
 		return out;
 	}
 
+	/** 리그 — 아직 없으면 "배치 중", 대신 만든 클랜 팀은 null */
 	private static String league(TeamRow t) {
+		if (MANAGED.equals(t.status())) {
+			return null;
+		}
 		return t.league() == null ? PLACING : t.league();
 	}
 
