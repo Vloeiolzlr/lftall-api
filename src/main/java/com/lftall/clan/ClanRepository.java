@@ -24,10 +24,11 @@ public class ClanRepository {
 
 	record ClanRow(UUID id, String tag, String name, String intro, String about, Integer foundedYear,
 			String schedule, String voice, String discordServerId, String discordInvite, UUID leaderUserId,
-			String status, String recruitResponse, Instant activeAt, Instant createdAt) {
+			String status, String recruitResponse, Instant activeAt, Instant createdAt, boolean managed,
+			String externalJoinUrl) {
 	}
 
-	/** 게임 팀. leadPlayerId = 팀장의 선수 프로필 id, status = PENDING · ACTIVE */
+	/** 게임 팀. leadPlayerId = 팀장의 선수 프로필 id (대신 만든 클랜 팀은 null), status = PENDING · ACTIVE · MANAGED */
 	record TeamRow(UUID id, UUID clanId, String game, String server, UUID leadPlayerId, int rating, String league,
 			int placementPlayed, int wins, int losses, boolean recruitOpen, List<String> recruitWant,
 			String recruitMinTier, String status) {
@@ -51,11 +52,12 @@ public class ClanRepository {
 	private static final String CLAN_COLUMNS = """
 			c.id, c.tag::text AS tag, c.name, c.intro, c.about, c.founded_year, c.schedule, c.voice,
 			c.discord_server_id, c.discord_invite, c.leader_user_id, c.status, c.recruit_response,
-			coalesce(c.last_active_at, c.verified_at, c.created_at) AS active_at, c.created_at""";
+			coalesce(c.last_active_at, c.verified_at, c.created_at) AS active_at, c.created_at, c.managed,
+			c.external_join_url""";
 
 	private static final String TEAM_SELECT = """
 			SELECT t.*, p.id AS lead_player_id FROM clan_teams t
-			JOIN player_profiles p ON p.user_id = t.lead_user_id
+			LEFT JOIN player_profiles p ON p.user_id = t.lead_user_id
 			""";
 
 	private final JdbcTemplate jdbc;
@@ -76,22 +78,22 @@ public class ClanRepository {
 		return jdbc.query("SELECT " + CLAN_COLUMNS + " FROM clans c WHERE c.status = 'APPROVED'", this::clan);
 	}
 
-	/** 인증 클랜들의 운영 중(ACTIVE) 팀 — 만든 순서 */
+	/** 인증 클랜들의 운영 중(ACTIVE) 팀 + 대신 만든 클랜 팀(MANAGED, #112) — 만든 순서 */
 	public List<TeamRow> activeTeamsOfApproved() {
 		return jdbc.query(TEAM_SELECT + """
 				JOIN clans c ON c.id = t.clan_id
-				WHERE c.status = 'APPROVED' AND t.status = 'ACTIVE'
+				WHERE c.status = 'APPROVED' AND t.status IN ('ACTIVE', 'MANAGED')
 				ORDER BY t.created_at, t.id""", this::team);
 	}
 
 	/**
 	 * 한 클랜의 팀 — 만든 순서 (첫 팀 = 대표 팀). 인증 클랜이면 운영 중(ACTIVE) 팀만
-	 * (팀 추가 심사 중인 팀은 승인 전까지 숨김, #55). 심사 중 · 반려 클랜은 대기 팀 그대로
+	 * (팀 추가 심사 중인 팀은 승인 전까지 숨김, #55). 심사 중 · 반려 클랜은 대기 팀 그대로, 대신 만든 클랜은 MANAGED 팀
 	 */
 	public List<TeamRow> teams(UUID clanId) {
 		return jdbc.query(TEAM_SELECT + """
 				JOIN clans c ON c.id = t.clan_id
-				WHERE t.clan_id = ? AND (t.status = 'ACTIVE' OR c.status <> 'APPROVED')
+				WHERE t.clan_id = ? AND (t.status IN ('ACTIVE', 'MANAGED') OR c.status <> 'APPROVED')
 				ORDER BY t.created_at, t.id""", this::team, clanId);
 	}
 
@@ -173,17 +175,18 @@ public class ClanRepository {
 				userId, game));
 	}
 
-	/** 심사 중 · 인증 클랜이 이미 쓰는 태그 (대소문자 무시 — citext) */
+	/** 심사 중 · 인증 클랜이 이미 쓰는 태그 (대소문자 무시 — citext). 대신 만든 클랜은 찜하지 않음 (#112) */
 	public boolean tagTaken(String tag) {
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM clans WHERE tag = ?::citext AND status IN ('PENDING', 'APPROVED'))""",
+				SELECT EXISTS (SELECT 1 FROM clans
+				               WHERE tag = ?::citext AND status IN ('PENDING', 'APPROVED') AND NOT managed)""",
 				Boolean.class, tag));
 	}
 
 	public boolean discordTaken(String serverId) {
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS (SELECT 1 FROM clans
-				               WHERE discord_server_id = ? AND status IN ('PENDING', 'APPROVED'))""",
+				               WHERE discord_server_id = ? AND status IN ('PENDING', 'APPROVED') AND NOT managed)""",
 				Boolean.class, serverId));
 	}
 
@@ -291,6 +294,37 @@ public class ClanRepository {
 				game));
 	}
 
+	// ─────────── 대신 만든 클랜 (#112) ───────────
+
+	/** 대신 만든 클랜 1줄 — 클랜장 · 디스코드 서버 없이 바로 APPROVED (인증 표시는 verified_at 이 없어서 안 붙음) */
+	public UUID insertManagedClan(String tag, String name, String intro, String externalJoinUrl) {
+		return jdbc.queryForObject("""
+				INSERT INTO clans (tag, name, intro, managed, external_join_url, status)
+				VALUES (?, ?, ?, true, ?, 'APPROVED') RETURNING id""", UUID.class, tag, name, intro, externalJoinUrl);
+	}
+
+	public void updateManagedClan(UUID clanId, String tag, String name, String intro, String externalJoinUrl) {
+		jdbc.update("""
+				UPDATE clans SET tag = ?, name = ?, intro = ?, external_join_url = ?
+				WHERE id = ? AND managed""", tag, name, intro, externalJoinUrl, clanId);
+	}
+
+	/** 게임 팀을 통째로 바꿈 — MANAGED 팀은 명단 · 대전이 없어서 지우고 다시 넣어도 됨 */
+	public void replaceManagedTeams(UUID clanId, List<String[]> gameServers) {
+		jdbc.update("DELETE FROM clan_teams WHERE clan_id = ? AND status = 'MANAGED'", clanId);
+		for (String[] gs : gameServers) {
+			jdbc.update("""
+					INSERT INTO clan_teams (clan_id, game, server, status) VALUES (?, ?, ?, 'MANAGED')""",
+					clanId, gs[0], gs[1]);
+		}
+	}
+
+	/** 대신 만든 클랜 전부 — 최근 만든 순 */
+	public List<ClanRow> findManaged() {
+		return jdbc.query("SELECT " + CLAN_COLUMNS
+				+ " FROM clans c WHERE c.managed ORDER BY c.created_at DESC, c.id DESC", this::clan);
+	}
+
 	// ─────────── 안쪽 ───────────
 
 	private ClanRow clan(ResultSet rs, int i) throws SQLException {
@@ -298,7 +332,8 @@ public class ClanRepository {
 				rs.getString("intro"), rs.getString("about"), (Integer) rs.getObject("founded_year", Integer.class),
 				rs.getString("schedule"), rs.getString("voice"), rs.getString("discord_server_id"),
 				rs.getString("discord_invite"), rs.getObject("leader_user_id", UUID.class), rs.getString("status"),
-				rs.getString("recruit_response"), instant(rs, "active_at"), instant(rs, "created_at"));
+				rs.getString("recruit_response"), instant(rs, "active_at"), instant(rs, "created_at"),
+				rs.getBoolean("managed"), rs.getString("external_join_url"));
 	}
 
 	private TeamRow team(ResultSet rs, int i) throws SQLException {
