@@ -306,6 +306,8 @@
 - (작업하면서 정한 것을 여기에 추가)
 
 - 이메일 가입 인증 (#104, 2026-10-22 결정: 가입 때 6자리 코드): `POST /api/auth/signup/code {email}` → 메일 코드 (10분 · 1회용 · 1분에 한 번 `EMAIL_CODE_TOO_SOON` 429 · 하루 10번 `EMAIL_CODE_LIMIT` · 가입된 이메일 409 `EMAIL_TAKEN`). 가입에 `emailCode` 필수 (`EMAIL_CODE_REQUIRED` · 틀림 `EMAIL_CODE_INVALID` 남은 횟수 · 5번 틀림/만료 `EMAIL_CODE_EXPIRED`), 가입이 다른 이유로 실패하면 코드는 그대로. `users.email_verified_at` (V24) — 인증 안 된 예전 이메일 회원은 비밀번호가 맞으면 403 `EMAIL_VERIFY_REQUIRED` + 코드 메일 → 로그인에 `emailCode` 같이 보내면 인증 · 로그인. 비밀번호 재설정 성공 · 구글 · 디스코드가 확인한 이메일 = 인증. 인증 안 된 비밀번호 계정에 소셜이 연결되면 비밀번호 지우고 모든 세션 끊음 (먼저 가입해 둔 남이 못 씀). `lftall.auth.email-code` 는 테스트만 false (운영 false 면 시작 실패)
+- 미가입 팀 공고 대신 올리기 (#110, 2026-10-22 결정 `/proxy-posting` 1~7 모두 추천안): 운영자가 가입 안 한 팀의 구단 · 공고를 대신 만듦 — 팀에게 허락받은 경우만 (운영 규칙), 팀이 내려 달라면 바로 삭제. V26: `orgs.owner_user_id` NULL 허용 + `managed` (주인 없음 = managed), `postings.external_apply_url` · `source_url` · `permission_note`, 연락처 제약에 지원 링크 추가 (칸 추가 · 제약 넓히기만). 관리자 API (SUPER · OPERATOR, 처리 기록): `GET · POST /api/admin/managed-orgs`, `PATCH /api/admin/managed-orgs/{id}` (OrgForm, 연락처는 안 받고 공개 links 만, 로고는 그 관리자가 올린 ORG_LOGO, 인증 신청 없음), `POST /api/admin/managed-orgs/{id}/postings` · `GET · PATCH /api/admin/managed-postings/{id}` (`{ posting: PostingForm, externalApplyUrl (https · mailto 필수), sourceUrl (https 선택), permissionNote (필수 500자, 관리자만) }`, 연락처 없어도 됨), 숨김 · 마감 · 삭제는 공고 관리 그대로. 응답(선택 칸만 추가): 공고 목록 · 상세 `org.managed`, 상세 `sourceUrl` · `externalApplyUrl` (대신 올린 공고만), 구단 목록 · 프로필 `managed`, 관리자 공고 목록 `managed`. 사이트 안 지원 409 `EXTERNAL_APPLY_ONLY`. #새-공고 카드에 "📝 운영자 등록" 한 줄. 신고는 숨김 · 기각만 (경고 · 정지 409 `NO_MEMBER_TO_SANCTION`), 주인 알림 없음. 넘겨주기 `POST /api/admin/managed-orgs/{id}/handover {email, memo}` → `{orgId, moved}`: 자동 연결 없음 (사칭 위험), 활동 중인 구단 계정 + 구단 정보 등록해야 함 (`ACCOUNT_NOT_FOUND` 404 · `NOT_ORG_ACCOUNT` · `ACCOUNT_NOT_ACTIVE` · `ORG_NOT_REGISTERED` 409) → 공고를 그 구단으로 옮기고 지원 링크를 빼서 사이트 안 지원, 연락처 빈 공고는 그 구단 연락처, 대신 만든 구단은 지움
+
 ## 완료
 - [x] 0단계: 프로젝트 세팅 (#1)
   - [x] Temurin 25 설치 확인 (`java -version` → 25.0.4.1)
@@ -367,6 +369,7 @@
 - [x] 이메일 가입 인증 — `POST /api/auth/signup/code` · 가입 · 로그인 `emailCode` · V24 `email_verified_at` · `email_codes` · 소셜 연결 때 인증 안 된 비밀번호 계정 정리 (#104, 프론트 lftall-web 따로)
 - [x] 관리자 회원 목록에 알림 스위치 `alerts` [{alertId, email, dm}] — 설정 화면과 같은 값 (기본값 + 바꾼 값) (#106)
 - [x] 사이트 공지 → 공식 디스코드 #📣-공지 채널 자동 올리기 — V25 `notices.discord_posted_at`, `NoticeAnnounceJob`, 설정 `DISCORD_NOTICE_CHANNEL_ID`, `NoticeAnnounceTest` (#108)
+- [x] 미가입 팀 공고 대신 올리기 — V26 `orgs.managed` · 공고 지원 링크 · 원문 · 허락 메모, `ManagedService` · `/api/admin/managed-orgs` · 넘겨주기, `EXTERNAL_APPLY_ONLY`, #새-공고 "운영자 등록", `ManagedPostingFlowTest` (#110, 프론트 lftall-web 따로)
 
 ## 진행 중
 - (없음)
@@ -380,5 +383,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-22
-- 한 일: #108 공지 → 디스코드 #📣-공지 채널 — V25, `NoticeAnnounceJob`, yaml · prod-env.example, `NoticeAnnounceTest`
-- 남은 것: 서버 .env.prod 에 `DISCORD_NOTICE_CHANNEL_ID` 넣고 배포, 공지 하나 게시해서 확인
+- 한 일: #110 미가입 팀 공고 대신 올리기 — V26, 관리자 API (구단 · 공고 만들기 · 수정 · 넘겨주기), 공고 · 구단 응답 `managed` · 링크, 사이트 안 지원 막기, 주인 없는 구단 알림 · 신고 처리, #새-공고 줄, `ManagedPostingFlowTest`
+- 남은 것: 배포 (V26 추가만이라 무중단 그대로), lftall-web 이슈 (관리자 대신 올리기 화면 · 공고 상세 배지 · 지원하러 가기 버튼 · 구단 미가입 배지)
