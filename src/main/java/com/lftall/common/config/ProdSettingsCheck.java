@@ -61,6 +61,10 @@ public class ProdSettingsCheck implements ApplicationListener<ApplicationEnviron
 				problems.add(key + " 는 https:// 로 시작해야 함");
 			}
 		}
+		// 이메일 가입 인증은 운영에서 끌 수 없음 (#104)
+		if (!"true".equalsIgnoreCase(String.valueOf(env.getProperty("lftall.auth.email-code", "true")).trim())) {
+			problems.add("lftall.auth.email-code 는 운영에서 true 여야 함");
+		}
 		String publicBase = env.getProperty("STORAGE_PUBLIC_BASE_URL");
 		if (!blank(publicBase) && !publicBase.startsWith("https://")) {
 			problems.add("STORAGE_PUBLIC_BASE_URL 는 https:// 로 시작해야 함");

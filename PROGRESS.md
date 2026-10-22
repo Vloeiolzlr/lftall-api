@@ -39,7 +39,7 @@
 - 에러 code: `INVALID_CREDENTIALS`(401) · `EMAIL_TAKEN`(409) · `TERMS_REQUIRED` · `INVALID_ROLE` · `VALIDATION_FAILED`(400) · `ACCOUNT_SUSPENDED` · `ACCOUNT_WITHDRAWING`(403) · `UNAUTHORIZED`(401) · `NOT_FOUND`(404)
 - 탈퇴 대기(30일) 중인 회원은 로그인 막음 (`ACCOUNT_WITHDRAWING` 403, 로그인으로 탈퇴 취소 안 됨) — 2026-10-11 결정
 - 가입하면 PLAYER 는 선수 프로필 줄(닉네임 · `mainGameTitle`), ORG 는 `orgs` 줄(`orgName` · `gameTitles`)을 바로 만듦 (구글 · 디스코드 첫 로그인도 프로필 만듦) — 2026-10-11 결정
-- 비밀번호 8~72자 + 영문 · 숫자 · 특수문자 (7-11 에서 강화) · 가입 이메일 인증은 나중 · 관리자 2단계 인증(TOTP)은 6단계에서
+- 비밀번호 8~72자 + 영문 · 숫자 · 특수문자 (7-11 에서 강화) · 가입 이메일 인증은 #104 에서 (6자리 코드) · 관리자 2단계 인증(TOTP)은 6단계에서
 - 권한: `/api/admin/**` ADMIN 만 (아니면 404) · GET `/api/**` 열림 · 나머지 로그인 필요 · "내 것" GET(…/me)은 컨트롤러에 `@PreAuthorize("isAuthenticated()")` · 로그인한 사람은 `@AuthenticationPrincipal AuthSession`
 - 에러: `common.error.ApiException` 을 던지면 `GlobalExceptionHandler` 가 `{ code, message }` 로 바꿈
 - 관리자 id 컬럼(`decided_by` 등)의 FK 는 `admin_accounts` 를 만드는 V6 에서 붙임
@@ -304,6 +304,7 @@
 - 지원서 질문 (#102, 2026-10-21 결정: 구글 폼 대신 구단이 공고마다 질문을 만듦 + 기본 템플릿은 프론트): 공고 폼 · 상세에 `questions` (SHORT · LONG · CHOICE · MULTI · DATE · FILE, 최대 30개, 빠지면 수정 때 그대로). 휴대폰은 안 받음 — 휴대폰 · 전화번호 질문이나 답에 휴대폰 번호면 400 `PHONE_NOT_ALLOWED`. 질문 있는 공고는 지원에 `answers` + `consent: true` 필요 (`CONSENT_REQUIRED` · `ANSWER_REQUIRED` · 질문이 바뀌었으면 409 `QUESTIONS_CHANGED`). 답은 질문 글 사본과 함께 저장, 구단 지원자 목록 · 내 지원에 `answers`. 파일 답은 업로드 용도 `APPLY_FILE` (비공개 이미지 10MB) → `GET /api/applications/files/{id}` 302, 올린 본인 · 받은 구단만 (관리자도 못 봄). 취소하면 답 바로 삭제, 공고 마감 90일 뒤 답 · 파일 삭제 (`ApplyAnswerPurgeJob` 매일 04:50 UTC) → `answersPurgedAt`
 - (작업하면서 정한 것을 여기에 추가)
 
+- 이메일 가입 인증 (#104, 2026-10-22 결정: 가입 때 6자리 코드): `POST /api/auth/signup/code {email}` → 메일 코드 (10분 · 1회용 · 1분에 한 번 `EMAIL_CODE_TOO_SOON` 429 · 하루 10번 `EMAIL_CODE_LIMIT` · 가입된 이메일 409 `EMAIL_TAKEN`). 가입에 `emailCode` 필수 (`EMAIL_CODE_REQUIRED` · 틀림 `EMAIL_CODE_INVALID` 남은 횟수 · 5번 틀림/만료 `EMAIL_CODE_EXPIRED`), 가입이 다른 이유로 실패하면 코드는 그대로. `users.email_verified_at` (V24) — 인증 안 된 예전 이메일 회원은 비밀번호가 맞으면 403 `EMAIL_VERIFY_REQUIRED` + 코드 메일 → 로그인에 `emailCode` 같이 보내면 인증 · 로그인. 비밀번호 재설정 성공 · 구글 · 디스코드가 확인한 이메일 = 인증. 인증 안 된 비밀번호 계정에 소셜이 연결되면 비밀번호 지우고 모든 세션 끊음 (먼저 가입해 둔 남이 못 씀). `lftall.auth.email-code` 는 테스트만 false (운영 false 면 시작 실패)
 ## 완료
 - [x] 0단계: 프로젝트 세팅 (#1)
   - [x] Temurin 25 설치 확인 (`java -version` → 25.0.4.1)
@@ -362,6 +363,7 @@
 - [x] 관리자 방문자 수 — `POST /api/visits` · V22 `site_visits` · 대시보드 `series.visit` · `VisitPurgeJob` (#98, 프론트 lftall-web 따로)
 - [x] 관리자 회원 프로필 수정 — `MemberProfileService` · `GET · PATCH /api/admin/members/{id}/profile` (#100, 프론트 lftall-web 따로)
 - [x] 지원서 질문 (구글 폼 대신) — 공고 `questions` · 지원 `answers` · `consent` · `APPLY_FILE` · `GET /api/applications/files/{id}` · V23 · `ApplyAnswerPurgeJob` (#102, 프론트 lftall-web 따로)
+- [x] 이메일 가입 인증 — `POST /api/auth/signup/code` · 가입 · 로그인 `emailCode` · V24 `email_verified_at` · `email_codes` · 소셜 연결 때 인증 안 된 비밀번호 계정 정리 (#104, 프론트 lftall-web 따로)
 
 ## 진행 중
 - (없음)
@@ -374,6 +376,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-21
-- 한 일: #102 지원서 질문 — V23 (`postings.questions` · `applications.answers` · `consented_at` · `answers_purged_at` · 업로드 `APPLY_FILE`), `ApplyQuestions` (질문 · 답 검사), `PostingService` 질문 저장 · 상세, `ApplicationService` 답 · 동의 · 파일 열기, `ApplyAnswerPurgeJob`, 테스트 `ApplyQuestionFlowTest`
-- 남은 것: lftall-web 공고 쓰기 질문 만들기 (기본 템플릿) · 지원 화면 답 · 동의 · 파일 · 지원자 답 보기 · 개인정보처리방침 (지원서 답변 마감 후 90일)
+- 날짜: 2026-10-22
+- 한 일: #104 이메일 가입 인증 — V24 (`users.email_verified_at` · `email_codes`), `EmailCodeService` (코드 보내기 · 확인 · 쓰기 · 정리), `AuthService` 가입 · 로그인 코드, `POST /api/auth/signup/code`, 비밀번호 재설정 · 소셜 로그인 인증 처리, `ProdSettingsCheck`, 테스트 `EmailVerifyFlowTest`
+- 남은 것: lftall-web 가입 화면 "코드 받기" · 코드 칸, 로그인 `EMAIL_VERIFY_REQUIRED` 코드 칸 · 메일 다시 받기

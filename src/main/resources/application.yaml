@@ -93,6 +93,7 @@ lftall:
     cookie-secure: ${COOKIE_SECURE:true}   # 운영은 true. localhost 는 브라우저가 http 여도 받아 줌
     cookie-domain: ${COOKIE_DOMAIN:}       # 프론트 · API 도메인이 다르면 상위 도메인 (예: .lftall.com)
     oauth-cookie-secret: ${OAUTH_COOKIE_SECRET:}   # OAuth 중간 상태 쿠키 서명 키. 비면 켤 때마다 임의 생성 (서버 1대일 때만 OK)
+    email-code: true   # 이메일 가입 · 예전 회원 로그인에 메일 6자리 코드 필요 (#104). 테스트만 false
   # 관리자 (6-1). 첫 SUPER 계정: 관리자가 한 명도 없을 때 켜지면 이 값으로 만듦 (이미 있으면 무시)
   admin:
     totp-key: ${ADMIN_TOTP_KEY:lftall-local-totp-key}   # 2단계 인증 비밀 키를 암호화하는 키. 운영은 꼭 긴 임의 값으로

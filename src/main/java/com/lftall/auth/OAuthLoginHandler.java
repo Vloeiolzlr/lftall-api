@@ -134,6 +134,15 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 				throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "OAUTH_ALREADY_LINKED",
 						"이 회원에는 다른 계정이 이미 연결돼 있습니다");
 			}
+			// 이메일 인증 안 된 비밀번호 계정 (#104) — 남이 이 이메일로 먼저 가입해 둔 것일 수 있음.
+			// 구글 · 디스코드가 이메일 주인을 확인했으니 주인에게 주고, 먼저 만든 비밀번호 · 로그인은 모두 끊음
+			// (주인이 비밀번호를 쓰려면 비밀번호 찾기로 새로 만듦)
+			int taken = jdbc.update("""
+					UPDATE users SET password_hash = NULL, email_verified_at = now()
+					 WHERE id = ? AND email_verified_at IS NULL""", user.getId());
+			if (taken > 0) {
+				sessions.revokeAll(user.getId());
+			}
 		}
 		else {
 			// 3) 새로 가입 — PLAYER (2026-10-11 결정)
@@ -143,6 +152,9 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 			// 로그인 버튼 아래 "계속하면 약관 · 개인정보처리방침에 동의하며 만 14세 이상" 문구 → 첫 가입 시각을 동의 시각으로 (7-11)
 			user.agreeToTerms(Instant.now());
 			user = users.saveAndFlush(user);
+			if (p.emailVerified()) { // 구글 · 디스코드가 확인한 이메일 = 인증됨 (#104)
+				jdbc.update("UPDATE users SET email_verified_at = now() WHERE id = ?", user.getId());
+			}
 			// 선수 프로필 줄 — 닉네임이 겹치면 뒤에 숫자 4자리 (2026-10-11 결정)
 			players.createForSignup(user.getId(), user.getDisplayName(), null, true);
 		}

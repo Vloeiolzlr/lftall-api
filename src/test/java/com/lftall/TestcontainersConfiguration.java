@@ -57,6 +57,7 @@ class TestcontainersConfiguration {
 			registry.add("lftall.jobs.delivery-delay", () -> "1d");
 			registry.add("lftall.jobs.notice-interval", () -> "1d");
 			registry.add("lftall.admin.bootstrap.email", () -> "");
+			registry.add("lftall.auth.email-code", () -> "false"); // 가입 코드는 EmailVerifyFlowTest 만 켜고 확인
 		};
 	}
 

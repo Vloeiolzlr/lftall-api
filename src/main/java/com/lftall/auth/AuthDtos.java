@@ -15,12 +15,14 @@ public final class AuthDtos {
 	private AuthDtos() {
 	}
 
+	/** emailCode: 인증 안 된 이메일 회원이 403 EMAIL_VERIFY_REQUIRED 를 받은 뒤 메일 코드와 함께 다시 보냄 (#104) */
 	public record LoginBody(
 			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") String email,
-			@NotBlank(message = "비밀번호를 입력해 주세요") String password) {
+			@NotBlank(message = "비밀번호를 입력해 주세요") String password,
+			@Size(max = 10) String emailCode) {
 	}
 
-	/** SignupBody — role 은 PLAYER | ORG 만 (ADMIN 은 초대로만) */
+	/** SignupBody — role 은 PLAYER | ORG 만 (ADMIN 은 초대로만). emailCode: 메일로 받은 6자리 (#104) */
 	public record SignupBody(
 			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email,
 			@NotBlank(message = "비밀번호를 입력해 주세요") @Password String password,
@@ -29,7 +31,13 @@ public final class AuthDtos {
 			String mainGameTitle,
 			@Size(max = 50) String orgName,
 			List<String> gameTitles,
-			boolean agreedToTerms) {
+			boolean agreedToTerms,
+			@Size(max = 10) String emailCode) {
+	}
+
+	/** POST /api/auth/signup/code — 가입 인증 코드 메일 (#104) */
+	public record SignupCodeBody(
+			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email) {
 	}
 
 	/** POST /api/auth/password/forgot — 가입 여부와 상관없이 204 (7-11) */
