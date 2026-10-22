@@ -127,6 +127,20 @@ public class NotificationRepository {
 		return out;
 	}
 
+	/** 여러 회원의 저장한 스위치 — 회원 id → 종류 → 스위치 (관리자 회원 목록) */
+	public Map<UUID, Map<String, AlertPref>> prefs(Collection<UUID> userIds) {
+		var out = new HashMap<UUID, Map<String, AlertPref>>();
+		if (userIds.isEmpty()) {
+			return out;
+		}
+		jdbc.query("SELECT user_id, kind, email, dm FROM alert_prefs WHERE user_id = ANY (?)",
+				rs -> {
+					out.computeIfAbsent(rs.getObject("user_id", UUID.class), k -> new HashMap<>())
+						.put(rs.getString("kind"), new AlertPref(rs.getBoolean("email"), rs.getBoolean("dm")));
+				}, (Object) userIds.toArray(new UUID[0]));
+		return out;
+	}
+
 	/** 스위치 하나 저장 — 줄이 없으면 기본값(def)으로 만들고 그 채널만 바꿈 */
 	public void savePref(UUID userId, String kind, AlertPref def, String channel, boolean on) {
 		boolean email = "email".equals(channel);

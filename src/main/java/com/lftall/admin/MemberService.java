@@ -20,6 +20,7 @@ import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.MemberDtos.Member;
+import com.lftall.admin.MemberDtos.MemberAlert;
 import com.lftall.admin.MemberDtos.MemberHistory;
 import com.lftall.admin.MemberDtos.Suspend;
 import com.lftall.admin.MemberDtos.SuspendBody;
@@ -28,6 +29,8 @@ import com.lftall.admin.MemberRepository.Row;
 import com.lftall.admin.MemberRepository.Sanction;
 import com.lftall.admin.MemberRepository.Target;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.NotificationDtos.AlertPref;
+import com.lftall.notification.NotificationService;
 import com.lftall.notification.Notifier;
 import com.lftall.report.ReportRepository;
 
@@ -55,14 +58,16 @@ public class MemberService {
 	private final AuditLog audit;
 	private final Notifier notifier;
 	private final WithdrawService withdrawals;
+	private final NotificationService notifications;
 
 	public MemberService(MemberRepository repo, ReportRepository sanctions, AuditLog audit, Notifier notifier,
-			WithdrawService withdrawals) {
+			WithdrawService withdrawals, NotificationService notifications) {
 		this.repo = repo;
 		this.sanctions = sanctions;
 		this.audit = audit;
 		this.notifier = notifier;
 		this.withdrawals = withdrawals;
+		this.notifications = notifications;
 	}
 
 	@Transactional(readOnly = true)
@@ -83,6 +88,9 @@ public class MemberService {
 		List<Row> rows = repo.list(query, r, s, dayEnd, LIST_LIMIT);
 		Map<UUID, List<Sanction>> history = repo.sanctions(rows.stream().map(Row::id).toList()).stream()
 				.collect(Collectors.groupingBy(Sanction::userId));
+		// 알림 스위치 — 회원 설정 화면과 같은 값 (기본값 + 바꾼 값, #106)
+		Map<UUID, Map<String, AlertPref>> alerts = notifications.alerts(rows.stream()
+				.collect(Collectors.toMap(Row::id, Row::role, (a, b) -> a, java.util.LinkedHashMap::new)));
 		var out = new ArrayList<Member>();
 		for (Row m : rows) {
 			List<Sanction> h = history.getOrDefault(m.id(), List.of());
@@ -90,7 +98,9 @@ public class MemberService {
 			out.add(new Member(m.id().toString(), profileId, m.name(), m.role(), m.email(), m.status(), m.joinedAt(),
 					m.lastSeenAt(), m.loginMethod(), m.discord(), m.verified(), m.postings(), m.applies(),
 					m.reportsReceived(), m.warns(), suspend(m, h, dayEnd), m.withdrawRequestedAt(),
-					h.stream().map(MemberService::history).toList()));
+					h.stream().map(MemberService::history).toList(),
+					alerts.getOrDefault(m.id(), Map.of()).entrySet().stream()
+						.map(e -> new MemberAlert(e.getKey(), e.getValue().email(), e.getValue().dm())).toList()));
 		}
 		return out;
 	}

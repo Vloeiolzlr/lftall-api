@@ -40,7 +40,11 @@ public final class MemberDtos {
 	public record Member(String memberId, String profileId, String name, String role, String email, String status, Instant joinedAt,
 			Instant lastSeenAt, String loginMethod, String discord, Boolean verified, long postings, long applies,
 			long reportsReceived, int warns, Suspend suspend, Instant withdrawRequestedAt,
-			List<MemberHistory> history) {
+			List<MemberHistory> history, List<MemberAlert> alerts) {
+	}
+
+	/** 알림 스위치 하나 (#106) — alertId = 설정 화면의 종류 (APPLY · RESULT · WAR · POSTING · NOTICE · REPORT), 기본값 + 회원이 바꾼 값 */
+	public record MemberAlert(String alertId, boolean email, boolean dm) {
 	}
 
 	/** warn { reason, message, memo } — message 는 회원에게 그대로 보냄 */

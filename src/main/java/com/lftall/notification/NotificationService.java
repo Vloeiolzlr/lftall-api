@@ -181,6 +181,19 @@ public class NotificationService {
 		return out;
 	}
 
+	/** 여러 회원의 종류별 스위치 (기본값 + 저장한 값) — 회원 id → 역할 (관리자 회원 상세) */
+	public Map<UUID, Map<String, AlertPref>> alerts(Map<UUID, String> roles) {
+		Map<UUID, Map<String, AlertPref>> saved = notifications.prefs(roles.keySet());
+		var out = new java.util.HashMap<UUID, Map<String, AlertPref>>();
+		roles.forEach((id, role) -> {
+			Map<String, AlertPref> mine = saved.getOrDefault(id, Map.of());
+			var m = new LinkedHashMap<String, AlertPref>();
+			DEFAULTS.getOrDefault(role, Map.of()).forEach((k, v) -> m.put(k, mine.getOrDefault(k, v)));
+			out.put(id, m);
+		});
+		return out;
+	}
+
 	// ─────────── 안쪽 ───────────
 
 	private static Map<String, AlertPref> ordered(Object... kv) {
