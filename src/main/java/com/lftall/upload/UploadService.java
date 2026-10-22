@@ -2,6 +2,7 @@ package com.lftall.upload;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -16,11 +17,13 @@ import com.lftall.common.error.ApiException;
  * 공용 업로드: 용도 · 크기 · 형식 확인 → 저장소에 저장 → uploads 표에 기록 → 주소 돌려줌.
  * - 공개 파일: 저장소(운영은 CDN) 주소
  * - 인증 서류: {api-url}/api/admin/uploads/{id} — 관리자만 열 수 있고, 열면 5분짜리 서명 URL 로 이동
+ * - 지원서 파일: {api-url}/api/applications/files/{id} — 올린 본인 · 그 지원을 받은 구단만, 열면 5분짜리 서명 URL (#102)
  */
 @Service
 public class UploadService {
 
 	static final Duration SIGNED_URL_TTL = Duration.ofMinutes(5);
+	private static final String APPLY_FILE_PATH = "/api/applications/files/";
 
 	private final FileStorage storage;
 	private final JdbcTemplate jdbc;
@@ -74,13 +77,43 @@ public class UploadService {
 			storage.delete(purpose.isPrivate(), key); // 기록이 안 됐으면 파일도 지움
 			throw e;
 		}
+		if (purpose == UploadPurpose.APPLY_FILE) {
+			return applyFileUrl(id);
+		}
 		return purpose.isPrivate() ? apiUrl + "/api/admin/uploads/" + id : storage.publicUrl(key);
 	}
 
-	/** 관리자: 비공개 파일을 여는 서명 URL. 없거나 공개 파일이면 404 */
+	/** 지원서 파일 주소 — 답에는 이 주소가 저장됨 */
+	public String applyFileUrl(UUID uploadId) {
+		return apiUrl + APPLY_FILE_PATH + uploadId;
+	}
+
+	/** 지원서 파일 주소 → 업로드 id. 우리 주소 모양이 아니면 빈 값 */
+	public Optional<UUID> applyFileId(String url) {
+		String prefix = apiUrl + APPLY_FILE_PATH;
+		if (url == null || !url.startsWith(prefix)) {
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(UUID.fromString(url.substring(prefix.length())));
+		}
+		catch (IllegalArgumentException e) {
+			return Optional.empty();
+		}
+	}
+
+	/** 관리자: 인증 서류를 여는 서명 URL. 없거나 다른 파일이면 404 (지원서 파일은 관리자도 못 봄) */
 	public String signedUrl(UUID uploadId) {
-		return jdbc.query("SELECT storage_key FROM uploads WHERE id = ? AND is_private", (rs, i) -> rs.getString(1),
-				uploadId).stream().findFirst()
+		return jdbc.query("SELECT storage_key FROM uploads WHERE id = ? AND is_private AND purpose = 'VERIFY_DOC'",
+				(rs, i) -> rs.getString(1), uploadId).stream().findFirst()
+				.map(key -> storage.signedUrl(key, SIGNED_URL_TTL))
+				.orElseThrow(ApiException::notFound);
+	}
+
+	/** 지원서 파일을 여는 서명 URL — 누가 볼 수 있는지는 ApplicationService 가 먼저 확인. 없으면 404 */
+	public String applyFileSignedUrl(UUID uploadId) {
+		return jdbc.query("SELECT storage_key FROM uploads WHERE id = ? AND purpose = 'APPLY_FILE'",
+				(rs, i) -> rs.getString(1), uploadId).stream().findFirst()
 				.map(key -> storage.signedUrl(key, SIGNED_URL_TTL))
 				.orElseThrow(ApiException::notFound);
 	}

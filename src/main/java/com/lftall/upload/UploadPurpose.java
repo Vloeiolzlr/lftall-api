@@ -15,7 +15,8 @@ public enum UploadPurpose {
 	POSTING_IMAGE(10, FileType.IMAGES, false), // 공고 이미지 블록
 	RECRUIT_IMAGE(10, FileType.IMAGES, false), // 클랜 홍보 이미지 (비율 자유)
 	WAR_SHOT(10, FileType.IMAGES, false), // 클랜대전 결과 스크린샷
-	BANNER(10, FileType.IMAGES, false); // 배너 (관리자)
+	BANNER(10, FileType.IMAGES, false), // 배너 (관리자)
+	APPLY_FILE(10, FileType.IMAGES, true); // 지원서 파일 답 (티어 캡처 등) — 비공개, 그 공고 구단 · 올린 본인만
 
 	private static final long MB = 1024 * 1024;
 
