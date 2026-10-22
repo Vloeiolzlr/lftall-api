@@ -95,7 +95,7 @@ public class ReportReviewService {
 		}
 		CaseRow c = open(caseId);
 		Target t = repo.target(c.kind(), c.targetId()).orElseThrow(ApiException::notFound);
-		if (t.ownerUserId() == null && !"HIDE".equals(action)) { // 대신 만든 구단 (#110) — 제재할 회원이 없음
+		if (t.ownerUserId() == null && !"HIDE".equals(action)) { // 대신 만든 구단 (#110) · 클랜 (#112) — 제재할 회원이 없음
 			throw new ApiException(HttpStatus.CONFLICT, "NO_MEMBER_TO_SANCTION",
 					"운영자가 대신 올린 팀이라 경고 · 정지할 회원이 없습니다. 숨김으로 처리해 주세요");
 		}
