@@ -32,6 +32,7 @@ import com.lftall.notification.Notifier;
  *   (포지션 · 티어는 프로필 대표 게임과 같을 때만, 아니면 빈 값). 그 게임으로 다른 클랜에 있으면 409 ALREADY_IN_CLAN_GAME,
  *   이 클랜 그 팀에 이미 있으면 건너뜀. 관심 게임이 없으면 클랜원만
  * - 사이트 알림 (#33): 신청 → 클랜장 · 운영진, 승인 → 신청자, 거절 · 다른 곳 대기 신청 마감 → 신청자 (DM 은 5-2)
+ * - 운영자가 대신 만든 클랜(#112)은 받을 클랜장이 없어서 사이트 안 신청을 막음 → 409 EXTERNAL_JOIN_ONLY (가입 링크로)
  */
 @Service
 public class ClanJoinService {
@@ -67,6 +68,9 @@ public class ClanJoinService {
 		}
 
 		ClanRow clan = approvedClan(id);
+		if (clan.managed()) {
+			throw externalJoinOnly();
+		}
 		TeamRow team = clans.teams(clan.id()).stream()
 			.filter(t -> t.game().equals(game) && "ACTIVE".equals(t.status()))
 			.findFirst()
@@ -170,6 +174,11 @@ public class ClanJoinService {
 	}
 
 	// ─────────── 안쪽 ───────────
+
+	/** 대신 만든 클랜(#112) — 클랜의 가입 링크(디스코드 · 카카오톡 오픈채팅)로만 */
+	static ApiException externalJoinOnly() {
+		return new ApiException(HttpStatus.CONFLICT, "EXTERNAL_JOIN_ONLY", "이 클랜은 클랜의 가입 링크로 들어가 주세요");
+	}
 
 	/** 인증 클랜만 (심사 중 · 반려 · 없는 클랜은 404) */
 	private ClanRow approvedClan(String id) {

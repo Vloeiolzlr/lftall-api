@@ -32,6 +32,7 @@ import com.lftall.clan.ClanDtos.DivisionForm;
 import com.lftall.clan.ClanDtos.DivisionRecruit;
 import com.lftall.clan.ClanDtos.ListClan;
 import com.lftall.clan.ClanDtos.ListTeam;
+import com.lftall.clan.ClanDtos.ManagedClanForm;
 import com.lftall.clan.ClanDtos.Opponent;
 import com.lftall.clan.ClanDtos.Rank;
 import com.lftall.clan.ClanDtos.Record;
@@ -60,6 +61,9 @@ import tools.jackson.databind.json.JsonMapper;
  * - 클랜대전 전이라 레이팅 1000 · 2부 · 순위 0/0 · 경기 기록 [] (클랜대전 단계에서 채움)
  * - 관리자 심사(승인 · 반려)는 6단계
  * - 가입 신청은 ClanJoinService (#19) — 프로필 requests 는 클랜장 · 운영진에게 대기 신청
+ * - 운영자가 대신 만든 미가입 클랜 (#112): 관리자만 만들기 · 고치기 (managedCreate · managedUpdate). 클랜장 · 디스코드 확인 없이
+ *   바로 목록에 보임 (managed: true, 인증 표시 없음), 게임 팀은 MANAGED (레이팅 0 · 리그 null · 랭킹 · 대전 제외),
+ *   가입은 externalJoinUrl 로만. 태그는 찜하지 않음 (진짜 클랜이 같은 태그로 가입 가능)
  */
 @Service
 public class ClanService {
@@ -68,6 +72,7 @@ public class ClanService {
 	private static final String PLACING = "배치 중";
 	private static final int PLACEMENT_GAMES = 5;
 	private static final int MATCHES_PER_TEAM = 20;
+	private static final String MANAGED = "MANAGED";
 
 	private final ClanRepository clans;
 	private final DiscordServerChecker discord;
@@ -208,10 +213,11 @@ public class ClanService {
 			if (query != null && !c.name().toLowerCase().contains(query) && !c.tag().toLowerCase().contains(query)) {
 				continue;
 			}
-			int best = (teamFilter ? matched : teams).stream().mapToInt(TeamRow::rating).max().orElse(0);
+			int best = (teamFilter ? matched : teams).stream().mapToInt(ClanService::rating).max().orElse(0);
 			int hours = (int) Math.max(0, Duration.between(c.activeAt(), now).toHours());
 			rows.add(new Row(new ListClan(c.id().toString(), c.tag(), c.name(), c.intro(),
-					memberCounts.getOrDefault(c.id(), 0), hours, teams.stream().map(this::listTeam).toList()), best));
+					memberCounts.getOrDefault(c.id(), 0), hours, teams.stream().map(this::listTeam).toList(),
+					c.managed() ? true : null), best));
 		}
 
 		Comparator<Row> order = switch (strip(sort) == null ? "rating" : sort.strip()) {
@@ -255,8 +261,8 @@ public class ClanService {
 		var memberList = members.stream().map(m -> member(m, rosterByUser.getOrDefault(m.userId(), List.of()), main))
 			.toList();
 		var divisions = teams.stream()
-			.map(t -> new ClanDivision(Game.valueOf(t.game()).label(), t.server(), t.leadPlayerId().toString(),
-					t.rating(), league(t), new DivisionRecruit(t.recruitOpen(), t.recruitWant(), orEmpty(t.recruitMinTier())),
+			.map(t -> new ClanDivision(Game.valueOf(t.game()).label(), t.server(),
+					t.leadPlayerId() == null ? null : t.leadPlayerId().toString(), rating(t), league(t), new DivisionRecruit(t.recruitOpen(), t.recruitWant(), orEmpty(t.recruitMinTier())),
 					new Record(t.wins(), t.losses()), null))
 			.toList();
 		var matches = clans.matches(clanId, MATCHES_PER_TEAM).stream().map(ClanService::match).toList();
@@ -265,21 +271,77 @@ public class ClanService {
 
 		boolean staff = myRole.filter(r -> !"MEMBER".equals(r)).isPresent();
 		Boolean myRequestPending = viewer != null && viewer.role() == User.Role.PLAYER && myRole.isEmpty()
-				? clans.joinPending(clanId, viewer.userId()) : null;
+				&& !c.managed() ? clans.joinPending(clanId, viewer.userId()) : null;
 		int foundedYear = c.foundedYear() != null ? c.foundedYear() : c.createdAt().atZone(ZoneOffset.UTC).getYear();
 
 		return new ClanProfile(c.id().toString(), c.tag(), c.name(), Game.valueOf(main.game()).label(),
-				main.server(), "APPROVED".equals(c.status()), foundedYear, c.intro(), orEmpty(c.about()),
-				main.rating(), 2, new Rank(0, 0), new Record(main.wins(), main.losses()), orEmpty(c.schedule()),
+				main.server(), "APPROVED".equals(c.status()) && !c.managed(), foundedYear, c.intro(),
+				orEmpty(c.about()), rating(main), 2, new Rank(0, 0), new Record(main.wins(), main.losses()), orEmpty(c.schedule()),
 				orEmpty(c.voice()), leaderName, myRole.isPresent() ? c.discordInvite() : null, recruiting, memberList,
-				divisions, matches, staff ? joins.pending(clanId) : null, myRequestPending);
+				divisions, matches, staff ? joins.pending(clanId) : null, myRequestPending, c.managed() ? true : null,
+				c.managed() ? c.externalJoinUrl() : null);
+	}
+
+	// ─────────── 대신 만든 클랜 (#112, 관리자만 — 권한 확인은 admin.ManagedController) ───────────
+
+	/** 대신 만든 클랜 전부 (최근 만든 순) — 비로그인 시점의 프로필 */
+	@Transactional(readOnly = true)
+	public List<ClanProfile> managedList() {
+		return clans.findManaged().stream().map(c -> get(c.id().toString(), null)).toList();
+	}
+
+	/** 대신 만든 클랜 만들기 → clanId. 클랜 등록 폼과 같은 검사 (이름 · 태그 · 소개 · 게임 팀) + 가입 링크 */
+	@Transactional
+	public String managedCreate(ManagedClanForm f) {
+		ManagedClanForm v = managedForm(f);
+		UUID id = clans.insertManagedClan(v.tag(), v.name(), v.intro(), v.externalJoinUrl());
+		clans.replaceManagedTeams(id, gameServers(v.divisions()));
+		return id.toString();
+	}
+
+	/** 대신 만든 클랜 고치기 (보낸 값으로 통째로). 일반 클랜이면 404 */
+	@Transactional
+	public ClanProfile managedUpdate(UUID clanId, ManagedClanForm f) {
+		ClanRow c = clans.findById(clanId).filter(ClanRow::managed).orElseThrow(ApiException::notFound);
+		ManagedClanForm v = managedForm(f);
+		clans.updateManagedClan(c.id(), v.tag(), v.name(), v.intro(), v.externalJoinUrl());
+		clans.replaceManagedTeams(c.id(), gameServers(v.divisions()));
+		return get(c.id().toString(), null);
 	}
 
 	// ─────────── 안쪽 ───────────
 
 	private ListTeam listTeam(TeamRow t) {
-		return new ListTeam(Game.valueOf(t.game()).label(), t.server(), t.rating(), t.wins(), t.losses(),
-				t.recruitOpen() ? t.recruitWant() : null, t.placementPlayed() < PLACEMENT_GAMES, league(t));
+		boolean managed = MANAGED.equals(t.status());
+		return new ListTeam(Game.valueOf(t.game()).label(), t.server(), rating(t), t.wins(), t.losses(),
+				t.recruitOpen() ? t.recruitWant() : null, !managed && t.placementPlayed() < PLACEMENT_GAMES, league(t));
+	}
+
+	/** 대신 만든 클랜 폼 검사 · 정리 (게임 · 서버는 코드로) */
+	private static ManagedClanForm managedForm(ManagedClanForm f) {
+		if (f == null) {
+			throw invalid("클랜 정보를 보내 주세요");
+		}
+		String name = need(f.name(), 30, "클랜 이름(name)");
+		String tag = strip(f.tag());
+		if (tag == null || !tag.matches("^[A-Za-z0-9]{2,5}$")) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CLAN_TAG", "태그는 영문 · 숫자 2~5자입니다");
+		}
+		String intro = max(f.intro(), 500, "intro");
+		String url = need(f.externalJoinUrl(), 500, "가입 링크(externalJoinUrl)");
+		if (!url.matches("(?i)^https?://\\S+$")) {
+			throw invalid("가입 링크(externalJoinUrl)는 http(s) 주소여야 합니다 (디스코드 초대 · 카카오톡 오픈채팅 등)");
+		}
+		return new ManagedClanForm(name, tag, intro == null ? "" : intro, divisions(f.divisions()), url);
+	}
+
+	private static List<String[]> gameServers(List<DivisionForm> divisions) {
+		return divisions.stream().map(d -> new String[] { d.game(), d.server() }).toList();
+	}
+
+	/** 대신 만든 클랜 팀은 레이팅이 없음 (0) */
+	private static int rating(TeamRow t) {
+		return MANAGED.equals(t.status()) ? 0 : t.rating();
 	}
 
 	/** 클랜원 한 줄: position · tier · matches 는 대표 팀 기준, games 는 팀별 [포지션, 티어] */
@@ -305,7 +367,11 @@ public class ClanService {
 				m.delta() == null ? 0 : m.delta());
 	}
 
+	/** 리그 — 아직 없으면 "배치 중", 대신 만든 클랜 팀은 null */
 	private static String league(TeamRow t) {
+		if (MANAGED.equals(t.status())) {
+			return null;
+		}
 		return t.league() == null ? PLACING : t.league();
 	}
 
