@@ -40,6 +40,7 @@ public class PostingRepository {
 		String region;
 		String description;
 		String sectionsJson;
+		String questionsJson;   // 지원서 질문 (#102)
 		String status;          // 읽을 때: 지금 상태 (마감일 지남 → CLOSED)
 		LocalDate deadline;
 		String deadlineTz;
@@ -101,12 +102,13 @@ public class PostingRepository {
 	public UUID insert(PostingData p) {
 		return jdbc.queryForObject("""
 				INSERT INTO postings (org_id, kind, title, game, position, required_tier, employment_type, level, region,
-				                      description, sections, deadline, deadline_tz, closes_at, contact_discord, contact_email)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+				                      description, sections, deadline, deadline_tz, closes_at, contact_discord, contact_email,
+				                      questions)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb)
 				RETURNING id""", UUID.class,
 				p.orgId, p.kind, p.title, p.game, p.position, p.requiredTier, p.employmentType, p.level, p.region,
 				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
-				p.contactEmail);
+				p.contactEmail, p.questionsJson);
 	}
 
 	/** 폼 값만 바꿈 (status · views · hidden 은 그대로) */
@@ -114,11 +116,11 @@ public class PostingRepository {
 		jdbc.update("""
 				UPDATE postings SET kind = ?, title = ?, game = ?, position = ?, required_tier = ?, employment_type = ?,
 				       level = ?, region = ?, description = ?, sections = ?::jsonb, deadline = ?, deadline_tz = ?,
-				       closes_at = ?, contact_discord = ?, contact_email = ?
+				       closes_at = ?, contact_discord = ?, contact_email = ?, questions = ?::jsonb
 				WHERE id = ?""",
 				p.kind, p.title, p.game, p.position, p.requiredTier, p.employmentType, p.level, p.region,
 				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
-				p.contactEmail, p.id);
+				p.contactEmail, p.questionsJson, p.id);
 	}
 
 	/** 지원 · 결과 알림 기록도 같이 지워짐 (FK ON DELETE CASCADE) */
@@ -296,6 +298,7 @@ public class PostingRepository {
 		p.region = rs.getString("region");
 		p.description = rs.getString("description");
 		p.sectionsJson = rs.getString("sections");
+		p.questionsJson = rs.getString("questions");
 		p.status = rs.getString("live_status");
 		p.deadline = rs.getObject("deadline", LocalDate.class);
 		p.deadlineTz = rs.getString("deadline_tz");

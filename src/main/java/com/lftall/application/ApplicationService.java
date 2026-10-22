@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.application.ApplicationDtos.Applied;
 import com.lftall.application.ApplicationDtos.ApplicationItem;
+import com.lftall.application.ApplicationDtos.ApplyRequest;
 import com.lftall.application.ApplicationDtos.MyApplication;
 import com.lftall.application.ApplicationDtos.Notice;
 import com.lftall.application.ApplicationDtos.Notified;
@@ -21,12 +22,15 @@ import com.lftall.application.ApplicationRepository.ListRow;
 import com.lftall.application.ApplicationRepository.NoticeRow;
 import com.lftall.application.ApplicationRepository.PostingRef;
 import com.lftall.application.ApplicationRepository.ProfileRef;
+import com.lftall.application.ApplyQuestions.Question;
+import com.lftall.application.ApplyQuestions.StoredAnswer;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
 import com.lftall.notification.Notifier;
+import com.lftall.upload.UploadService;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -39,6 +43,9 @@ import tools.jackson.databind.json.JsonMapper;
  * - 지원자 목록 · 상태 · 메모는 공고를 올린 구단만. 마감된 공고도 가능
  * - 결과 알림은 결과마다 한 번: application_notices 기록 + 응답 notified + 선수에게 사이트 알림 (#33).
  *   새 지원자는 구단에게 사이트 알림 (#33). 디스코드 DM · 이메일은 5-2 단계
+ * - 지원서 질문(#102): 공고에 질문이 있으면 답 + 동의(consent)가 있어야 지원. 답은 질문 글 사본과 함께 저장.
+ *   파일 답은 비공개 지원서 파일 — 올린 본인 · 그 지원을 받은 구단만 열 수 있음 (관리자도 못 봄).
+ *   취소하면 답을 바로 지우고, 공고 마감 90일 뒤에도 지움 (ApplyAnswerPurgeJob)
  */
 @Service
 public class ApplicationService {
@@ -55,16 +62,19 @@ public class ApplicationService {
 	private final ApplicationRepository applications;
 	private final JsonMapper json;
 	private final Notifier notifier;
+	private final UploadService uploads;
 
-	public ApplicationService(ApplicationRepository applications, JsonMapper json, Notifier notifier) {
+	public ApplicationService(ApplicationRepository applications, JsonMapper json, Notifier notifier,
+			UploadService uploads) {
 		this.applications = applications;
 		this.json = json;
 		this.notifier = notifier;
+		this.uploads = uploads;
 	}
 
 	/** POST /api/postings/{id}/applications */
 	@Transactional
-	public Applied apply(String postingId, String message, AuthSession viewer) {
+	public Applied apply(String postingId, ApplyRequest body, AuthSession viewer) {
 		if (viewer.role() != User.Role.PLAYER) {
 			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAYER", "선수 계정만 지원할 수 있습니다");
 		}
@@ -76,12 +86,14 @@ public class ApplicationService {
 			throw alreadyApplied();
 		}
 		Snapshot snapshot = snapshot(applications.findProfile(viewer.userId()).orElse(null), posting.kind());
-		String text = message == null ? "" : message.strip();
+		String text = body == null || body.message() == null ? "" : body.message().strip();
 		if (text.length() > MAX_MESSAGE) {
 			throw invalid("지원 메시지는 " + MAX_MESSAGE + "자까지입니다");
 		}
+		String answers = answers(posting, body, viewer);
 		try {
-			AppRow row = applications.insert(posting.id(), viewer.userId(), text, json.writeValueAsString(snapshot));
+			AppRow row = applications.insert(posting.id(), viewer.userId(), text, json.writeValueAsString(snapshot),
+					answers);
 			notifier.applicationReceived(row.id(), viewer.userId());
 			return new Applied(row.id().toString(), row.appliedAt());
 		}
@@ -94,7 +106,17 @@ public class ApplicationService {
 	@Transactional(readOnly = true)
 	public MyApplication mine(String postingId, AuthSession viewer) {
 		AppRow row = applications.findActive(uuid(postingId), viewer.userId()).orElseThrow(ApiException::notFound);
-		return new MyApplication(row.id().toString(), row.appliedAt(), row.message());
+		return new MyApplication(row.id().toString(), row.appliedAt(), row.message(), storedAnswers(row));
+	}
+
+	/** GET /api/applications/files/{id} — 지원서 파일을 여는 5분짜리 서명 URL. 볼 수 없으면 404 */
+	@Transactional(readOnly = true)
+	public String applyFile(String uploadId, AuthSession viewer) {
+		UUID id = uuid(uploadId);
+		if (!applications.canViewApplyFile(viewer.userId(), id, uploads.applyFileUrl(id))) {
+			throw ApiException.notFound();
+		}
+		return uploads.applyFileSignedUrl(id);
 	}
 
 	/** DELETE /api/postings/{id}/applications/me — 마감된 공고도 취소 가능 */
@@ -156,6 +178,25 @@ public class ApplicationService {
 
 	// ─────────── 안쪽 ───────────
 
+	/** 지원서 답 검사 → 저장할 JSON. 질문 없는 공고면 null (답 · 동의는 무시) */
+	private String answers(PostingRef posting, ApplyRequest body, AuthSession viewer) {
+		List<Question> questions = List.of(json.readValue(posting.questionsJson(), Question[].class));
+		if (questions.isEmpty()) {
+			return null;
+		}
+		if (body == null || !Boolean.TRUE.equals(body.consent())) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "CONSENT_REQUIRED", "구단에 답변을 보내는 데 동의해 주세요");
+		}
+		List<StoredAnswer> answers = ApplyQuestions.answers(questions, body.answers(),
+				url -> uploads.applyFileId(url).filter(id -> applications.ownsApplyFile(viewer.userId(), id))
+						.isPresent());
+		return json.writeValueAsString(answers);
+	}
+
+	private List<StoredAnswer> storedAnswers(AppRow row) {
+		return row.answersJson() == null ? null : List.of(json.readValue(row.answersJson(), StoredAnswer[].class));
+	}
+
 	/** 남에게 보이는 공고. 없거나 숨겼으면 404 */
 	private PostingRef visiblePosting(String postingId) {
 		PostingRef p = applications.findPosting(uuid(postingId)).orElseThrow(ApiException::notFound);
@@ -194,7 +235,7 @@ public class ApplicationService {
 		return new ApplicationItem(a.id().toString(), s.playerId(), s.nickname(), s.level(),
 				s.game() == null ? null : Game.valueOf(s.game()).label(), s.position(), s.currentTier(),
 				s.region() == null ? null : Region.valueOf(s.region()).label(), a.appliedAt(), a.message(),
-				r.email(), r.discord(), a.status(), a.memo(), notices);
+				r.email(), r.discord(), a.status(), a.memo(), notices, storedAnswers(a), a.answersPurgedAt());
 	}
 
 	private static UUID uuid(String id) {

@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lftall.application.ApplyQuestions.Answer;
+import com.lftall.application.ApplyQuestions.StoredAnswer;
 
 /**
  * 지원 요청 · 응답 모양 — 프론트 src/lib/applications.ts 의 ApplicationItem · ApplicationNotice,
@@ -15,16 +17,23 @@ public final class ApplicationDtos {
 	private ApplicationDtos() {
 	}
 
-	/** POST /api/postings/{id}/applications 요청 { message } */
-	public record ApplyRequest(String message) {
+	/**
+	 * POST /api/postings/{id}/applications 요청 { message, answers?, consent? }.
+	 * 공고에 질문이 있으면 answers 와 consent: true(구단에 답변 제공 동의)가 필요 (#102)
+	 */
+	public record ApplyRequest(String message, List<Answer> answers, Boolean consent) {
 	}
 
 	/** POST 응답 { applicationId, appliedAt } */
 	public record Applied(String applicationId, Instant appliedAt) {
 	}
 
-	/** GET /api/postings/{id}/applications/me — MyApplication (status 는 타입에 없어서 안 보냄) */
-	public record MyApplication(String applicationId, Instant appliedAt, String message) {
+	/**
+	 * GET /api/postings/{id}/applications/me — MyApplication (status 는 타입에 없어서 안 보냄).
+	 * answers = 내가 낸 지원서 답 (질문 없는 공고였거나 지웠으면 빠짐)
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record MyApplication(String applicationId, Instant appliedAt, String message, List<StoredAnswer> answers) {
 	}
 
 	/** ApplicationNotice { kind: PASS | FAIL, at } — 선수에게 보낸 결과 알림 한 건 */
@@ -33,7 +42,9 @@ public final class ApplicationDtos {
 
 	/**
 	 * GET /api/org/postings/{id}/applications 의 한 줄 — ApplicationItem.
-	 * 닉네임 ~ 지역은 지원 시점 스냅샷, email · discord 는 지금 값. discord(미연결) · memo(없음)는 빠짐
+	 * 닉네임 ~ 지역은 지원 시점 스냅샷, email · discord 는 지금 값. discord(미연결) · memo(없음)는 빠짐.
+	 * answers = 지원서 답 (질문 순서, 질문 글은 지원 당시 것 · 파일은 /api/applications/files/{id} 주소).
+	 * 공고 마감 90일 뒤 답을 지우면 answers 는 빠지고 answersPurgedAt 이 들어감 (#102)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record ApplicationItem(
@@ -51,7 +62,9 @@ public final class ApplicationDtos {
 			String discord,
 			String status,         // REVIEW · HOLD · PASS · FAIL
 			String memo,
-			List<Notice> notices) {
+			List<Notice> notices,
+			List<StoredAnswer> answers,
+			Instant answersPurgedAt) {
 	}
 
 	/** PATCH 요청 { status } */
