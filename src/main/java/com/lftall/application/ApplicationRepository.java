@@ -21,7 +21,7 @@ import org.springframework.stereotype.Repository;
 public class ApplicationRepository {
 
 	/** 지원할 · 지원자를 볼 공고. status 는 지금 상태 (마감일 지남 → CLOSED) */
-	record PostingRef(UUID id, String kind, UUID ownerUserId, String status, boolean hidden) {
+	record PostingRef(UUID id, String kind, UUID ownerUserId, String status, boolean hidden, String questionsJson) {
 	}
 
 	/** 지원하는 선수 프로필 (스냅샷 재료). 값은 DB 모양(OW2 · KR) */
@@ -31,7 +31,7 @@ public class ApplicationRepository {
 
 	/** 지원 한 줄 */
 	record AppRow(UUID id, UUID postingId, UUID playerUserId, String message, String snapshotJson, String status,
-			String memo, Instant appliedAt, Instant canceledAt) {
+			String memo, Instant appliedAt, Instant canceledAt, String answersJson, Instant answersPurgedAt) {
 	}
 
 	/** 지원자 목록 한 줄 = 지원 + 지금 연락처 */
@@ -50,7 +50,7 @@ public class ApplicationRepository {
 
 	public Optional<PostingRef> findPosting(UUID postingId) {
 		return jdbc.query("""
-				SELECT p.id, p.kind, o.owner_user_id,
+				SELECT p.id, p.kind, o.owner_user_id, p.questions,
 				       CASE WHEN p.status = 'OPEN' AND (p.closes_at IS NULL OR p.closes_at > now())
 				            THEN 'OPEN' ELSE 'CLOSED' END AS live_status,
 				       (p.hidden_at IS NOT NULL OR o.hidden_at IS NOT NULL) AS hidden
@@ -58,7 +58,7 @@ public class ApplicationRepository {
 				WHERE p.id = ?""",
 				(rs, i) -> new PostingRef(rs.getObject("id", UUID.class), rs.getString("kind"),
 						rs.getObject("owner_user_id", UUID.class), rs.getString("live_status"),
-						rs.getBoolean("hidden")),
+						rs.getBoolean("hidden"), rs.getString("questions")),
 				postingId).stream().findFirst();
 	}
 
@@ -71,12 +71,39 @@ public class ApplicationRepository {
 				userId).stream().findFirst();
 	}
 
-	/** 새 지원. 이미 지원 중이면 DuplicateKeyException (uq_applications_active) */
-	public AppRow insert(UUID postingId, UUID playerUserId, String message, String snapshotJson) {
+	/**
+	 * 새 지원. 이미 지원 중이면 DuplicateKeyException (uq_applications_active).
+	 * answersJson = 지원서 답 (질문 없는 공고면 null). 답이 있으면 동의 시각도 같이 찍음
+	 */
+	public AppRow insert(UUID postingId, UUID playerUserId, String message, String snapshotJson, String answersJson) {
 		return jdbc.queryForObject("""
-				INSERT INTO applications (posting_id, player_user_id, message, snapshot)
-				VALUES (?, ?, ?, ?::jsonb)
-				RETURNING *""", this::map, postingId, playerUserId, message, snapshotJson);
+				INSERT INTO applications (posting_id, player_user_id, message, snapshot, answers, consented_at)
+				VALUES (?, ?, ?, ?::jsonb, ?::jsonb, CASE WHEN ?::jsonb IS NULL THEN NULL ELSE now() END)
+				RETURNING *""", this::map, postingId, playerUserId, message, snapshotJson, answersJson, answersJson);
+	}
+
+	/** 이 회원이 지원서 파일(APPLY_FILE)로 올린 파일인가 */
+	public boolean ownsApplyFile(UUID userId, UUID uploadId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM uploads WHERE id = ? AND owner_user_id = ? AND purpose = 'APPLY_FILE')""",
+				Boolean.class, uploadId, userId));
+	}
+
+	/**
+	 * 지원서 파일을 볼 수 있나 — 올린 본인, 또는 이 파일이 FILE 답에 든 지원(취소 안 함)을 받은 구단.
+	 * 글 답에 주소를 적어 넣어도 안 열리게 FILE 답의 values 만 봄 (FILE 답은 낼 때 본인 파일인지 확인함)
+	 */
+	public boolean canViewApplyFile(UUID userId, UUID uploadId, String url) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM uploads WHERE id = ? AND owner_user_id = ? AND purpose = 'APPLY_FILE')
+				    OR EXISTS (SELECT 1
+				                 FROM applications a
+				                 JOIN postings p ON p.id = a.posting_id
+				                 JOIN orgs o ON o.id = p.org_id
+				                 CROSS JOIN LATERAL jsonb_array_elements(a.answers) e
+				                WHERE o.owner_user_id = ? AND a.canceled_at IS NULL AND a.answers IS NOT NULL
+				                  AND e->>'type' = 'FILE' AND e->'values' @> jsonb_build_array(?::text))""",
+				Boolean.class, uploadId, userId, userId, url));
 	}
 
 	/** 내가 이 공고에 지원 중인 건 (취소한 건 빼고) */
@@ -87,10 +114,13 @@ public class ApplicationRepository {
 				this::map, postingId, playerUserId).stream().findFirst();
 	}
 
-	/** 지원 취소. 바뀐 줄이 없으면 false (지원 중이 아님) */
+	/** 지원 취소 — 지원서 답도 바로 지움 (파일은 매일 정리 작업이). 바뀐 줄이 없으면 false (지원 중이 아님) */
 	public boolean cancel(UUID postingId, UUID playerUserId) {
 		return jdbc.update("""
-				UPDATE applications SET canceled_at = now()
+				UPDATE applications
+				   SET canceled_at = now(),
+				       answers_purged_at = CASE WHEN answers IS NULL THEN answers_purged_at ELSE now() END,
+				       answers = NULL
 				WHERE posting_id = ? AND player_user_id = ? AND canceled_at IS NULL""",
 				postingId, playerUserId) > 0;
 	}
@@ -157,7 +187,8 @@ public class ApplicationRepository {
 	private AppRow map(ResultSet rs, int i) throws SQLException {
 		return new AppRow(rs.getObject("id", UUID.class), rs.getObject("posting_id", UUID.class),
 				rs.getObject("player_user_id", UUID.class), rs.getString("message"), rs.getString("snapshot"),
-				rs.getString("status"), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"));
+				rs.getString("status"), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"),
+				rs.getString("answers"), instant(rs, "answers_purged_at"));
 	}
 
 	private static Instant instant(ResultSet rs, String col) throws SQLException {
