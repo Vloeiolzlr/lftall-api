@@ -6,6 +6,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lftall.application.ApplyQuestions.Question;
 
 /**
  * 공고 응답 · 요청 모양 — 프론트 src/lib/types.ts 의 JobPosting · JobPostingDetail · PostingSection,
@@ -75,7 +76,10 @@ public final class PostingDtos {
 			LocalDate deadline, String status) {
 	}
 
-	/** GET /api/postings/{id} — JobPosting + org(Organization) · sections · views · otherPostings */
+	/**
+	 * GET /api/postings/{id} — JobPosting + org(Organization) · sections · views · otherPostings
+	 * + questions (지원서 질문, 없으면 빈 배열 — #102)
+	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record JobPostingDetail(
 			String postingId,
@@ -94,7 +98,8 @@ public final class PostingDtos {
 			Instant createdAt,
 			List<PostingSection> sections,
 			long views,
-			List<OtherPosting> otherPostings) {
+			List<OtherPosting> otherPostings,
+			List<Question> questions) {
 	}
 
 	/** Page<T> — src/lib/api.ts */
@@ -109,6 +114,7 @@ public final class PostingDtos {
 	 * POST · PATCH 요청 = PostingFormValues (+ status, 무시).
 	 * game · region 은 표시값("오버워치 2" · "한국")과 코드(OW2 · KR) 둘 다 받음.
 	 * position · tier 의 "all" 은 고르지 않음. always 면 deadline 무시(상시모집).
+	 * questions = 지원서 질문 (#102). 빠지면(null) 수정할 때 원래 질문 그대로
 	 */
 	public record PostingForm(
 			String title,
@@ -124,7 +130,8 @@ public final class PostingDtos {
 			Boolean always,
 			String discord,
 			String email,
-			List<Block> blocks) {
+			List<Block> blocks,
+			List<Question> questions) {
 	}
 
 	/** 폼 블록. id · file 같은 화면용 키는 무시 */

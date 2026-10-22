@@ -17,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.application.ApplyQuestions;
+import com.lftall.application.ApplyQuestions.Question;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
@@ -47,6 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 마감일이 지난 공고는 읽을 때 CLOSED (자동 마감 작업은 나중에)
  * - 숨긴 공고 · 숨긴 구단의 공고는 올린 구단 말고는 404 · 목록에서 빠짐 · 남이 상세를 열면 조회수 +1
  * - 공고 연락처(discord · email)는 상세의 org 에, 비로그인이면 뺌 (BACKEND.md 4장)
+ * - 지원서 질문(questions)은 ApplyQuestions 규칙으로 검사해서 저장, 상세에 그대로 (#102)
  */
 @Service
 public class PostingService {
@@ -165,7 +168,8 @@ public class PostingService {
 				.toList();
 		return new JobPostingDetail(p.id.toString(), orgOut, p.title, Game.valueOf(p.game).label(), p.kind,
 				p.position, p.requiredTier, p.employmentType, p.level, Region.valueOf(p.region).label(),
-				p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others);
+				p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others,
+				questions(p.questionsJson));
 	}
 
 	/** GET /api/orgs/me/postings — 마감 · 숨김 포함 전체, 조회수 · 지원 집계(취소 제외 수 · 24시간 안 새 지원) 포함 */
@@ -266,6 +270,9 @@ public class PostingService {
 		List<PostingSection> sections = sections(f.blocks(), viewer.userId(),
 				before == null ? List.of() : sections(before.sectionsJson));
 		p.sectionsJson = json.writeValueAsString(sections);
+		// 질문이 빠진 요청(옛 화면)은 원래 질문 그대로
+		p.questionsJson = f.questions() != null ? json.writeValueAsString(ApplyQuestions.questions(f.questions()))
+				: before != null ? before.questionsJson : "[]";
 		// 목록 카드 설명 = 첫 문단 블록 앞 200자
 		p.description = sections.stream().filter(s -> "text".equals(s.kind())).findFirst()
 				.map(s -> s.body().length() > 200 ? s.body().substring(0, 200) : s.body()).orElse("");
@@ -361,6 +368,10 @@ public class PostingService {
 
 	private List<PostingSection> sections(String sectionsJson) {
 		return List.of(json.readValue(sectionsJson, PostingSection[].class));
+	}
+
+	private List<Question> questions(String questionsJson) {
+		return List.of(json.readValue(questionsJson, Question[].class));
 	}
 
 	private static JobPosting toJobPosting(PostingData p, boolean withViews) {
