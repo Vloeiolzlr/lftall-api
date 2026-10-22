@@ -26,6 +26,8 @@ import com.lftall.common.error.ApiException;
 import com.lftall.posting.PostingDtos.Block;
 import com.lftall.posting.PostingDtos.JobPosting;
 import com.lftall.posting.PostingDtos.JobPostingDetail;
+import com.lftall.posting.PostingDtos.ManagedExtra;
+import com.lftall.posting.PostingDtos.ManagedPosting;
 import com.lftall.posting.PostingDtos.OrgBrief;
 import com.lftall.posting.PostingDtos.Organization;
 import com.lftall.posting.PostingDtos.OtherPosting;
@@ -50,6 +52,8 @@ import tools.jackson.databind.json.JsonMapper;
  * - 숨긴 공고 · 숨긴 구단의 공고는 올린 구단 말고는 404 · 목록에서 빠짐 · 남이 상세를 열면 조회수 +1
  * - 공고 연락처(discord · email)는 상세의 org 에, 비로그인이면 뺌 (BACKEND.md 4장)
  * - 지원서 질문(questions)은 ApplyQuestions 규칙으로 검사해서 저장, 상세에 그대로 (#102)
+ * - 대신 올린 공고 (#110): 관리자만 대신 만든 구단(managed)에 등록 · 수정. 같은 폼 검사 + 지원 링크(필수, https · mailto)
+ *   · 원문 링크(선택, https) · 허락 메모(필수, 관리자만). 연락처는 없어도 됨. 상세에 org.managed · 두 링크
  */
 @Service
 public class PostingService {
@@ -80,7 +84,7 @@ public class PostingService {
 		OrgData org = myOrg(viewer);
 		PostingData p = new PostingData();
 		p.orgId = org.id();
-		fill(p, form, viewer, null);
+		fill(p, form, viewer.userId(), null, false);
 		return new Saved(postings.insert(p).toString());
 	}
 
@@ -88,9 +92,38 @@ public class PostingService {
 	@Transactional
 	public Saved update(String id, PostingForm form, AuthSession viewer) {
 		PostingData p = findOwned(id, viewer);
-		fill(p, form, viewer, p);
+		fill(p, form, viewer.userId(), p, false);
 		postings.update(p);
 		return new Saved(p.id.toString());
+	}
+
+	/** 관리자: 대신 만든 구단에 공고 등록 (#110). 구단이 없거나 대신 만든 구단이 아니면 404 */
+	@Transactional
+	public Saved createManaged(UUID orgId, PostingForm form, ManagedExtra extra, UUID adminUserId) {
+		OrgData org = postings.findOrg(orgId).filter(OrgData::managed).orElseThrow(ApiException::notFound);
+		PostingData p = new PostingData();
+		p.orgId = org.id();
+		fill(p, form, adminUserId, null, true);
+		managed(p, extra);
+		return new Saved(postings.insert(p).toString());
+	}
+
+	/** 관리자: 대신 올린 공고 수정 (#110). 대신 올린 공고가 아니면 404 */
+	@Transactional
+	public Saved updateManaged(UUID id, PostingForm form, ManagedExtra extra, UUID adminUserId) {
+		PostingData p = findManaged(id);
+		fill(p, form, adminUserId, p, true);
+		managed(p, extra);
+		postings.update(p);
+		return new Saved(p.id.toString());
+	}
+
+	/** 관리자 수정 화면: 숨김이어도 보임 · 조회수 안 오름 · 연락처 · 허락 메모 포함 (#110) */
+	@Transactional(readOnly = true)
+	public ManagedPosting managedDetail(UUID id) {
+		PostingData p = findManaged(id);
+		OrgData org = postings.findOrg(p.orgId).orElseThrow(ApiException::notFound);
+		return new ManagedPosting(detail(p, org, true), p.permissionNote);
 	}
 
 	/** DELETE /api/postings/{id} — 받은 지원도 함께 지워짐 */
@@ -156,12 +189,17 @@ public class PostingService {
 			postings.addView(p.id);
 			p.views++;
 		}
-		boolean showContact = viewer != null;
+		return detail(p, org, viewer != null);
+	}
+
+	/** 상세 응답. showContact = 공고 연락처를 넣음 (로그인했을 때) */
+	private JobPostingDetail detail(PostingData p, OrgData org, boolean showContact) {
 		var orgOut = new Organization(org.id().toString(), org.name(),
 				org.games().stream().map(g -> Game.valueOf(g).label()).toList(),
 				org.region() == null ? null : Region.valueOf(org.region()).label(), org.logoUrl(), org.verified(),
 				org.founded(), null, null,
-				showContact ? p.contactDiscord : null, showContact ? p.contactEmail : null);
+				showContact ? p.contactDiscord : null, showContact ? p.contactEmail : null,
+				org.managed() ? true : null);
 		List<OtherPosting> others = postings.others(p.orgId, p.id, OTHER_POSTINGS).stream()
 				.map(o -> new OtherPosting(o.id.toString(), o.title, o.position, o.employmentType, o.deadline,
 						o.status))
@@ -169,7 +207,8 @@ public class PostingService {
 		return new JobPostingDetail(p.id.toString(), orgOut, p.title, Game.valueOf(p.game).label(), p.kind,
 				p.position, p.requiredTier, p.employmentType, p.level, Region.valueOf(p.region).label(),
 				p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others,
-				questions(p.questionsJson));
+				questions(p.questionsJson), org.managed() ? p.sourceUrl : null,
+				org.managed() ? p.externalApplyUrl : null);
 	}
 
 	/** GET /api/orgs/me/postings — 마감 · 숨김 포함 전체, 조회수 · 지원 집계(취소 제외 수 · 24시간 안 새 지원) 포함 */
@@ -240,8 +279,32 @@ public class PostingService {
 		return p;
 	}
 
-	/** 폼 값 검사 → p 에 채움. before = 수정 전 공고 (등록이면 null) */
-	private void fill(PostingData p, PostingForm f, AuthSession viewer, PostingData before) {
+	/** 대신 올린 공고만. 없거나 일반 구단 공고면 404 */
+	private PostingData findManaged(UUID id) {
+		return postings.findById(id).filter(p -> p.orgManaged).orElseThrow(ApiException::notFound);
+	}
+
+	/** 대신 올린 공고 칸 검사 → p 에 채움 */
+	private static void managed(PostingData p, ManagedExtra extra) {
+		if (extra == null) {
+			throw invalid("지원 링크 · 허락 메모를 보내 주세요");
+		}
+		p.externalApplyUrl = need(extra.externalApplyUrl(), 500, "지원 링크(externalApplyUrl)");
+		if (!p.externalApplyUrl.matches("(?i)^(https?://|mailto:)\\S+$")) {
+			throw invalid("지원 링크(externalApplyUrl)는 http(s) 주소나 mailto: 메일 주소여야 합니다");
+		}
+		p.sourceUrl = max(extra.sourceUrl(), 500, "원문 링크(sourceUrl)");
+		if (p.sourceUrl != null && !p.sourceUrl.matches("(?i)^https?://\\S+$")) {
+			throw invalid("원문 링크(sourceUrl)는 http(s) 주소여야 합니다");
+		}
+		p.permissionNote = need(extra.permissionNote(), 500, "허락 메모(permissionNote)");
+	}
+
+	/**
+	 * 폼 값 검사 → p 에 채움. userId = 올리는 사람 (마감일 시간대 · 이미지 주인), before = 수정 전 공고 (등록이면 null),
+	 * managed = 대신 올린 공고 (연락처 없어도 됨)
+	 */
+	private void fill(PostingData p, PostingForm f, UUID userId, PostingData before, boolean managed) {
 		p.title = need(f.title(), 100, "공고 제목(title)");
 		p.level = level(need(f.level(), 10, "레벨(level)"));
 		p.game = game(choice(f.game(), "게임(game)"));
@@ -256,18 +319,18 @@ public class PostingService {
 			throw invalid("고용 형태(employmentType)는 정규 · 계약 · 트라이아웃 중 하나입니다");
 		}
 		p.region = region(choice(f.region(), "지역(region)"));
-		deadline(p, f, viewer, before);
+		deadline(p, f, userId, before);
 
 		p.contactDiscord = max(f.discord(), 100, "discord");
 		p.contactEmail = max(f.email(), 254, "email");
-		if (p.contactDiscord == null && p.contactEmail == null) {
+		if (p.contactDiscord == null && p.contactEmail == null && !managed) {
 			throw invalid("디스코드나 이메일 중 하나는 반드시 남겨주세요");
 		}
 		if (p.contactEmail != null && !p.contactEmail.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
 			throw invalid("이메일 형식이 아닙니다");
 		}
 
-		List<PostingSection> sections = sections(f.blocks(), viewer.userId(),
+		List<PostingSection> sections = sections(f.blocks(), userId,
 				before == null ? List.of() : sections(before.sectionsJson));
 		p.sectionsJson = json.writeValueAsString(sections);
 		// 질문이 빠진 요청(옛 화면)은 원래 질문 그대로
@@ -279,7 +342,7 @@ public class PostingService {
 	}
 
 	/** always 거나 비었으면 상시모집. 마감일 자정 = 다음 날 0시(올린 사람 시간대) → closes_at */
-	private void deadline(PostingData p, PostingForm f, AuthSession viewer, PostingData before) {
+	private void deadline(PostingData p, PostingForm f, UUID userId, PostingData before) {
 		String d = strip(f.deadline());
 		if (Boolean.TRUE.equals(f.always()) || d == null) {
 			p.deadline = null;
@@ -297,7 +360,7 @@ public class PostingService {
 		if (before != null && date.equals(before.deadline)) {
 			return; // 그대로 — 이미 지났어도 다른 항목은 고칠 수 있게
 		}
-		String tz = postings.userTimezone(viewer.userId());
+		String tz = postings.userTimezone(userId);
 		Instant closesAt = date.plusDays(1).atStartOfDay(ZoneId.of(tz)).toInstant();
 		if (!closesAt.isAfter(Instant.now())) {
 			throw deadlinePassed();
@@ -376,7 +439,7 @@ public class PostingService {
 
 	private static JobPosting toJobPosting(PostingData p, boolean withViews) {
 		return new JobPosting(p.id.toString(),
-				new OrgBrief(p.orgId.toString(), p.orgName, p.orgLogoUrl, p.orgVerified),
+				new OrgBrief(p.orgId.toString(), p.orgName, p.orgLogoUrl, p.orgVerified, p.orgManaged ? true : null),
 				p.title, Game.valueOf(p.game).label(), p.kind, p.position, p.requiredTier, p.employmentType,
 				p.level, Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt,
 				withViews ? p.views : null, null, null);

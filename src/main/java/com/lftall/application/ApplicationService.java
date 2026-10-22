@@ -46,6 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 지원서 질문(#102): 공고에 질문이 있으면 답 + 동의(consent)가 있어야 지원. 답은 질문 글 사본과 함께 저장.
  *   파일 답은 비공개 지원서 파일 — 올린 본인 · 그 지원을 받은 구단만 열 수 있음 (관리자도 못 봄).
  *   취소하면 답을 바로 지우고, 공고 마감 90일 뒤에도 지움 (ApplyAnswerPurgeJob)
+ * - 운영자가 대신 올린 공고(주인 없는 구단, #110)는 사이트 안 지원을 받지 않음 → 409 EXTERNAL_APPLY_ONLY
  */
 @Service
 public class ApplicationService {
@@ -79,6 +80,9 @@ public class ApplicationService {
 			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAYER", "선수 계정만 지원할 수 있습니다");
 		}
 		PostingRef posting = visiblePosting(postingId);
+		if (posting.ownerUserId() == null) {
+			throw new ApiException(HttpStatus.CONFLICT, "EXTERNAL_APPLY_ONLY", "이 공고는 팀의 지원 링크로 지원해 주세요");
+		}
 		if (!"OPEN".equals(posting.status())) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "POSTING_CLOSED", "마감된 공고입니다");
 		}
