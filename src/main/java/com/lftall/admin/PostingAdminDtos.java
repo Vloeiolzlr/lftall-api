@@ -29,13 +29,15 @@ public final class PostingAdminDtos {
 	/**
 	 * GET /api/admin/postings 한 건. status = OPEN · CLOSED · HIDDEN (숨김이면 prevStatus = 숨기기 전 상태),
 	 * game · region = 라벨, org = 구단 이름, applies = 취소 안 된 지원, body = 본문 글을 이어 붙인 것,
-	 * contact = "디스코드 xxx · 이메일 yyy", reportId · reportReason = 미처리 신고 묶음 (많은 사유 순)
+	 * contact = "디스코드 xxx · 이메일 yyy", reportId · reportReason = 미처리 신고 묶음 (많은 사유 순),
+	 * managed = 운영자가 대신 올린 공고 (#110, 아니면 빠짐) — 수정은 /api/admin/managed-postings/{id}
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record AdminPosting(String postingId, String title, String org, boolean verified, String level,
 			String game, String position, String region, String status, String prevStatus, LocalDate deadline,
 			Instant createdAt, Boolean overdue, long views, long applies, long openReports, String reportId,
-			String reportReason, Hidden hidden, String body, String contact, List<PostingHistory> history) {
+			String reportReason, Hidden hidden, String body, String contact, List<PostingHistory> history,
+			Boolean managed) {
 	}
 
 	/** hide { reason, message, memo, resolveReports } — message 는 구단에 그대로 보냄 */

@@ -29,7 +29,8 @@ public class ReportRepository {
 	 * 신고 대상 한 건 (숨긴 것도 찾음). ownerUserId = 제재 받는 사람 (공고 · 구단 → 구단 계정, 프로필 → 선수,
 	 * 모집 글 → 클랜장), clanId = 모집 글의 클랜. visible = 남에게 보이는지. label = 공고 제목 / "닉네임 · 게임" /
 	 * 구단명 / 모집 글 제목, owner · ownerMeta = 관리자 화면 표시, tags · body = 신고 시점 사본 재료
-	 * (공고 본문 = 블록의 제목 · 내용 · 항목 전부), since = 주인 가입(모집 글이면 클랜 창단), posts = 작성 공고(모집 글) 수
+	 * (공고 본문 = 블록의 제목 · 내용 · 항목 전부), since = 주인 가입(모집 글이면 클랜 창단), posts = 작성 공고(모집 글) 수.
+	 * 운영자가 대신 만든 구단(#110)은 ownerUserId = null, since = 구단을 만든 때
 	 */
 	public record Target(Kind kind, UUID id, UUID ownerUserId, UUID clanId, boolean visible, String label,
 			String owner, String ownerMeta, List<String> tags, String body, Instant since, Long posts) {
@@ -65,11 +66,13 @@ public class ReportRepository {
 					                                    (SELECT string_agg(i, E'\n') FROM jsonb_array_elements_text(
 					                                         COALESCE(s->'items', '[]')) i WHERE i <> '')), E'\n\n')
 					          FROM jsonb_array_elements(p.sections) s) AS description, p.game, p.level, p.position, o.name, o.verified,
-					       (p.hidden_at IS NULL AND o.hidden_at IS NULL) AS visible, u.created_at,
+					       (p.hidden_at IS NULL AND o.hidden_at IS NULL) AS visible,
+					       COALESCE(u.created_at, o.created_at) AS created_at, o.managed,
 					       (SELECT count(*) FROM postings x WHERE x.org_id = o.id) AS posts
-					  FROM postings p JOIN orgs o ON o.id = p.org_id JOIN users u ON u.id = o.owner_user_id
+					  FROM postings p JOIN orgs o ON o.id = p.org_id LEFT JOIN users u ON u.id = o.owner_user_id
 					 WHERE p.id = ?""", (rs, i) -> new Target(kind, id, uuid(rs, 1), null, rs.getBoolean("visible"),
-					rs.getString("title"), rs.getString("name"), orgMeta(rs.getBoolean("verified")),
+					rs.getString("title"), rs.getString("name"),
+					orgMeta(rs.getBoolean("verified"), rs.getBoolean("managed")),
 					tags(game(rs.getString("game")), level(rs.getString("level")), rs.getString("position")),
 					rs.getString("description"), instant(rs, "created_at"), rs.getLong("posts")), id)
 					.stream().findFirst();
@@ -87,9 +90,9 @@ public class ReportRepository {
 			}, id).stream().findFirst();
 			case ORG -> jdbc.query("""
 					SELECT o.owner_user_id, o.name, o.intro, o.games, o.level, o.region, o.verified,
-					       o.hidden_at IS NULL AS visible, u.created_at,
+					       o.hidden_at IS NULL AS visible, COALESCE(u.created_at, o.created_at) AS created_at, o.managed,
 					       (SELECT count(*) FROM postings x WHERE x.org_id = o.id) AS posts
-					  FROM orgs o JOIN users u ON u.id = o.owner_user_id
+					  FROM orgs o LEFT JOIN users u ON u.id = o.owner_user_id
 					 WHERE o.id = ?""", (rs, i) -> {
 				var tags = new ArrayList<String>();
 				for (String g : (String[]) rs.getArray("games").getArray()) {
@@ -97,7 +100,8 @@ public class ReportRepository {
 				}
 				tags.addAll(tags(level(rs.getString("level")), region(rs.getString("region"))));
 				return new Target(kind, id, uuid(rs, 1), null, rs.getBoolean("visible"), rs.getString("name"),
-						rs.getString("name"), orgMeta(rs.getBoolean("verified")), tags, rs.getString("intro"),
+						rs.getString("name"), orgMeta(rs.getBoolean("verified"), rs.getBoolean("managed")), tags,
+						rs.getString("intro"),
 						instant(rs, "created_at"), rs.getLong("posts"));
 			}, id).stream().findFirst();
 			case RECRUIT -> jdbc.query("""
@@ -327,8 +331,9 @@ public class ReportRepository {
 		return t == null ? null : t.toInstant();
 	}
 
-	private static String orgMeta(boolean verified) {
-		return "구단 회원 · " + (verified ? "인증" : "미인증");
+	/** 대신 만든 구단(#110)은 회원이 아님 */
+	private static String orgMeta(boolean verified, boolean managed) {
+		return managed ? "운영자 등록 · 미가입 팀" : "구단 회원 · " + (verified ? "인증" : "미인증");
 	}
 
 	private static String game(String code) {

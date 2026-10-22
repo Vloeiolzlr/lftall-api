@@ -28,7 +28,8 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
  * 1분마다 아직 안 올린 모집 중 공고(숨김 아님, 등록 하루 안)를 오래된 순으로 올리고 discord_posted_at 을 찍음.
  * 디스코드가 안 되면(일시 실패 · 권한 없음) 그 차례는 멈추고 다음 차례에 다시 — 하루가 지나면 안 올림.
  * 채널 id(DISCORD_NEW_POSTING_CHANNEL_ID)가 비면 아무것도 안 함. 수정 · 마감은 다시 올리지 않음.
- * 앱이 2개(무중단 배포 중)여도 ShedLock 으로 한쪽만 돔
+ * 앱이 2개(무중단 배포 중)여도 ShedLock 으로 한쪽만 돔.
+ * 운영자가 대신 올린 공고(#110)도 똑같이 올리고, 구단 줄 아래에 "운영자 등록" 한 줄
  */
 @Component
 public class PostingAnnounceJob {
@@ -40,9 +41,9 @@ public class PostingAnnounceJob {
 	/** 박스 왼쪽 색 띠 — DM 의 공고 알림과 같은 파랑 */
 	static final int COLOR = 0x3B82F6;
 
-	record Row(UUID id, String title, String org, boolean verified, String kind, String game, String position,
-			String requiredTier, String employmentType, String level, String region, LocalDate deadline,
-			Instant createdAt) {
+	record Row(UUID id, String title, String org, boolean verified, boolean managed, String kind, String game,
+			String position, String requiredTier, String employmentType, String level, String region,
+			LocalDate deadline, Instant createdAt) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -90,8 +91,8 @@ public class PostingAnnounceJob {
 
 	private List<Row> due() {
 		return jdbc.query("""
-				SELECT p.id, p.title, o.name AS org, o.verified, p.kind, p.game, p.position, p.required_tier,
-				       p.employment_type, p.level, p.region, p.deadline, p.created_at
+				SELECT p.id, p.title, o.name AS org, o.verified, o.managed, p.kind, p.game, p.position,
+				       p.required_tier, p.employment_type, p.level, p.region, p.deadline, p.created_at
 				  FROM postings p JOIN orgs o ON o.id = p.org_id
 				 WHERE p.discord_posted_at IS NULL AND p.status = 'OPEN' AND p.hidden_at IS NULL
 				   AND p.created_at > now() - interval '1 day'
@@ -100,9 +101,9 @@ public class PostingAnnounceJob {
 			Date d = rs.getDate("deadline");
 			Timestamp at = rs.getTimestamp("created_at");
 			return new Row(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("org"),
-					rs.getBoolean("verified"), rs.getString("kind"), rs.getString("game"), rs.getString("position"),
-					rs.getString("required_tier"), rs.getString("employment_type"), rs.getString("level"),
-					rs.getString("region"), d == null ? null : d.toLocalDate(), at.toInstant());
+					rs.getBoolean("verified"), rs.getBoolean("managed"), rs.getString("kind"), rs.getString("game"),
+					rs.getString("position"), rs.getString("required_tier"), rs.getString("employment_type"),
+					rs.getString("level"), rs.getString("region"), d == null ? null : d.toLocalDate(), at.toInstant());
 		}, BATCH);
 	}
 
@@ -114,6 +115,9 @@ public class PostingAnnounceJob {
 		String link = webUrl + "/postings/" + r.id();
 		var body = new StringBuilder();
 		body.append("🏢 ").append(r.org()).append(r.verified() ? " ✓ 인증 구단" : "").append('\n');
+		if (r.managed()) {
+			body.append("📝 운영자 등록 — 지원은 공고의 팀 링크로").append('\n');
+		}
 		body.append(Game.valueOf(r.game()).label()).append(" · ").append("STAFF".equals(r.kind()) ? "스태프" : "선수")
 				.append(" · ").append(r.position()).append('\n');
 		body.append(r.employmentType()).append(" · ").append("PRO".equals(r.level()) ? "프로" : "아마추어").append(" · ")

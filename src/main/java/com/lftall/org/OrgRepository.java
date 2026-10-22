@@ -40,6 +40,7 @@ public class OrgRepository {
 		String sectionsJson;
 		String linksJson;
 		boolean verified;
+		boolean managed;   // 운영자가 대신 만든 구단 (주인 없음, #110)
 		Instant hiddenAt;
 	}
 
@@ -110,7 +111,17 @@ public class OrgRepository {
 		return sql.toString();
 	}
 
-	/** 폼 저장. 헤더 이름(users.display_name)도 구단명으로 맞춤 */
+	/** 대신 만든 구단 전부 (#110 관리자 목록) — 최근 만든 순 */
+	public List<OrgData> findManaged() {
+		return jdbc.query("SELECT * FROM orgs WHERE managed ORDER BY created_at DESC, id DESC", this::map);
+	}
+
+	/** 대신 만든 구단 빈 줄 (#110) — 이어서 update() 로 폼 값을 채움 */
+	public UUID insertManaged(String name) {
+		return jdbc.queryForObject("INSERT INTO orgs (name, managed) VALUES (?, true) RETURNING id", UUID.class, name);
+	}
+
+	/** 폼 저장. 헤더 이름(users.display_name)도 구단명으로 맞춤 (대신 만든 구단은 주인이 없어서 안 함) */
 	public void update(OrgData o) {
 		jdbc.update("""
 				UPDATE orgs SET
@@ -119,8 +130,10 @@ public class OrgRepository {
 				WHERE id = ?""",
 				o.name, String.join(",", o.games), o.level, o.region, o.founded, o.league,
 				o.intro, o.discord, o.email, o.logoUrl, o.linksJson, o.id);
-		jdbc.update("UPDATE users SET display_name = ? WHERE id = ? AND display_name <> ?", o.name, o.ownerUserId,
-				o.name);
+		if (o.ownerUserId != null) {
+			jdbc.update("UPDATE users SET display_name = ? WHERE id = ? AND display_name <> ?", o.name,
+					o.ownerUserId, o.name);
+		}
 	}
 
 	/** 이 회원이 이 용도로 올린 파일인지 (공개 파일은 storage_key, 비공개 파일은 id 로 찾음) */
@@ -182,6 +195,7 @@ public class OrgRepository {
 		o.sectionsJson = rs.getString("sections");
 		o.linksJson = rs.getString("links");
 		o.verified = rs.getBoolean("verified");
+		o.managed = rs.getBoolean("managed");
 		var hidden = rs.getObject("hidden_at", OffsetDateTime.class);
 		o.hiddenAt = hidden == null ? null : hidden.toInstant();
 		return o;

@@ -17,9 +17,12 @@ public final class PostingDtos {
 	private PostingDtos() {
 	}
 
-	/** JobPosting.org — Pick<Organization, "orgId" | "name" | "logoUrl" | "verified"> */
+	/**
+	 * JobPosting.org — Pick<Organization, "orgId" | "name" | "logoUrl" | "verified" | "managed">.
+	 * managed = 운영자가 대신 올린 공고의 구단 (#110), 아니면 빠짐
+	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record OrgBrief(String orgId, String name, String logoUrl, boolean verified) {
+	public record OrgBrief(String orgId, String name, String logoUrl, boolean verified, Boolean managed) {
 	}
 
 	/**
@@ -48,7 +51,10 @@ public final class PostingDtos {
 			Boolean hasNewApplicants) {
 	}
 
-	/** JobPostingDetail.org — Organization. discord · email(공고 연락처)은 비로그인이면 빠짐 */
+	/**
+	 * JobPostingDetail.org — Organization. discord · email(공고 연락처)은 비로그인이면 빠짐.
+	 * managed = 운영자가 대신 만든 구단 (#110), 아니면 빠짐
+	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record Organization(
 			String orgId,
@@ -61,7 +67,8 @@ public final class PostingDtos {
 			String roster,          // 구단 단계에서 채움
 			String titles,          // 구단 단계에서 채움
 			String discord,
-			String email) {
+			String email,
+			Boolean managed) {
 	}
 
 	/** 상세 설명 블록 — text · list · image */
@@ -79,6 +86,7 @@ public final class PostingDtos {
 	/**
 	 * GET /api/postings/{id} — JobPosting + org(Organization) · sections · views · otherPostings
 	 * + questions (지원서 질문, 없으면 빈 배열 — #102)
+	 * + 대신 올린 공고(org.managed)만 sourceUrl(팀이 올린 원문) · externalApplyUrl("지원하러 가기" 주소) (#110)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record JobPostingDetail(
@@ -99,7 +107,17 @@ public final class PostingDtos {
 			List<PostingSection> sections,
 			long views,
 			List<OtherPosting> otherPostings,
-			List<Question> questions) {
+			List<Question> questions,
+			String sourceUrl,
+			String externalApplyUrl) {
+	}
+
+	/** 대신 올린 공고 칸 (#110). permissionNote = 허락받은 곳 · 날짜 (관리자만 봄) */
+	public record ManagedExtra(String externalApplyUrl, String sourceUrl, String permissionNote) {
+	}
+
+	/** 관리자 수정 화면용 — 상세 + 허락 메모 (#110) */
+	public record ManagedPosting(JobPostingDetail posting, String permissionNote) {
 	}
 
 	/** Page<T> — src/lib/api.ts */

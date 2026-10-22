@@ -25,7 +25,7 @@ public class PostingAdminRepository {
 	public record Row(UUID id, String title, String org, boolean verified, String level, String game,
 			String position, String region, String status, Instant hiddenAt, String hiddenReason, LocalDate deadline,
 			Instant createdAt, boolean overdue, long views, long applies, UUID caseId, long openReports,
-			String reportReason, String sectionsJson, String contactDiscord, String contactEmail) {
+			String reportReason, String sectionsJson, String contactDiscord, String contactEmail, boolean managed) {
 	}
 
 	/** 이력 한 줄 (처리 기록). tone = audit_log.tone */
@@ -92,7 +92,7 @@ public class PostingAdminRepository {
 				       (SELECT string_agg(x.reason, ' · ' ORDER BY x.n DESC, x.first_at)
 				          FROM (SELECT r.reason, count(*) AS n, min(r.created_at) AS first_at
 				                  FROM reports r WHERE r.case_id = c.id GROUP BY r.reason) x) AS report_reason,
-				       p.sections, p.contact_discord, p.contact_email
+				       p.sections, p.contact_discord, p.contact_email, o.managed
 				  FROM picked JOIN postings p ON p.id = picked.id
 				  JOIN orgs o ON o.id = p.org_id
 				  LEFT JOIN report_cases c ON c.kind = 'POSTING' AND c.target_id = p.id AND c.status = 'OPEN'
@@ -165,7 +165,7 @@ public class PostingAdminRepository {
 				deadline == null ? null : deadline.toLocalDate(), instant(rs, "created_at"), rs.getBoolean("overdue"),
 				rs.getLong("views"), rs.getLong("applies"), rs.getObject("case_id", UUID.class),
 				rs.getLong("open_reports"), rs.getString("report_reason"), rs.getString("sections"),
-				rs.getString("contact_discord"), rs.getString("contact_email"));
+				rs.getString("contact_discord"), rs.getString("contact_email"), rs.getBoolean("managed"));
 	}
 
 	private static Instant instant(ResultSet rs, String col) throws SQLException {

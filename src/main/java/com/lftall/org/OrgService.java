@@ -44,6 +44,8 @@ import tools.jackson.databind.json.JsonMapper;
  * - 공개 프로필: 숨긴 구단은 본인 말고 404 · 비로그인이면 discord · email 뺌 · 인증 서류는 안 넣음
  * - 승인 · 반려(관리자)는 6단계
  * - 관리자 수정 (#100): 회원 관리에서 같은 칸 전부, 인증 신청 칸은 무시, 로고는 지우기만 (새 파일로 바꾸면 400)
+ * - 대신 만든 구단 (#110): 관리자가 만들고 고침. 같은 칸 검사, 연락처(discord · email)는 안 받음(공개 links 만),
+ *   로고는 그 관리자가 ORG_LOGO 로 올린 파일, 인증 신청 없음. 목록 · 프로필에 managed 표시, 인증 표시 없음
  */
 @Service
 public class OrgService {
@@ -86,7 +88,7 @@ public class OrgService {
 		var content = orgs.search(filter, page, size).stream().map(r -> {
 			OrgData o = r.org();
 			return new OrgListItem(o.id.toString(), o.name, Region.valueOf(o.region).label(), gameLabels(o), o.verified,
-					o.logoUrl, o.level, r.openPostings());
+					o.logoUrl, o.level, r.openPostings(), o.managed ? true : null);
 		}).toList();
 		return new Page<>(content, page, size, orgs.count(filter));
 	}
@@ -129,7 +131,7 @@ public class OrgService {
 				o.games.isEmpty() ? null : Game.valueOf(o.games.get(0)).label(), o.region, o.founded, o.league,
 				o.rosterSize, o.staffSize, o.intro, showContact ? o.discord : null, showContact ? o.email : null,
 				o.logoUrl, List.of(json.readValue(o.sectionsJson, OrgSection[].class)),
-				List.of(json.readValue(o.linksJson, OrgLink[].class)));
+				List.of(json.readValue(o.linksJson, OrgLink[].class)), o.managed ? true : null);
 	}
 
 	/** POST /api/orgs — ORG 가입 때 만든 내 구단 줄을 채움 */
@@ -165,9 +167,31 @@ public class OrgService {
 		return profile(orgs.findById(o.id).orElseThrow(), true);
 	}
 
+	/** 관리자: 대신 만든 구단 만들기 (#110). adminUserId = 로고를 올린 관리자 */
+	@Transactional
+	public String managedCreate(OrgForm form, UUID adminUserId) {
+		String name = need(form == null ? null : form.name(), 50, "구단명(name)");
+		OrgData o = orgs.findById(orgs.insertManaged(name)).orElseThrow();
+		return save(o, adminUserId, form, true);
+	}
+
+	/** 관리자: 대신 만든 구단 고치기 (#110). 대신 만든 구단이 아니면 404 */
+	@Transactional
+	public OrgProfile managedUpdate(UUID orgId, OrgForm form, UUID adminUserId) {
+		OrgData o = orgs.findById(orgId).filter(x -> x.managed).orElseThrow(ApiException::notFound);
+		save(o, adminUserId, form, true);
+		return profile(orgs.findById(o.id).orElseThrow(), true);
+	}
+
+	/** 관리자: 대신 만든 구단 전부 (#110) — 숨김 포함, 최근 만든 순 */
+	@Transactional(readOnly = true)
+	public List<OrgProfile> managedList() {
+		return orgs.findManaged().stream().map(o -> profile(o, true)).toList();
+	}
+
 	// ─────────── 안쪽 ───────────
 
-	/** byAdmin = 관리자 수정 (인증 신청 안 함, 로고는 지우기만) */
+	/** byAdmin = 관리자 수정 (인증 신청 안 함, 로고는 지우기만 — 대신 만든 구단은 관리자가 올린 로고도 됨) */
 	private String save(OrgData o, UUID userId, OrgForm f, boolean byAdmin) {
 		if (f == null) {
 			throw invalid("구단 정보를 보내 주세요");
@@ -183,16 +207,17 @@ public class OrgService {
 				.orElseThrow(() -> invalid("활동 지역(region)을 확인해 주세요")).name();
 		o.founded = max(f.founded(), 20, "founded");
 		o.intro = max(f.intro(), 2000, "intro");
-		o.discord = max(f.discord(), 100, "discord");
-		o.email = max(f.email(), 254, "email");
-		if (o.discord == null && o.email == null) {
+		// 대신 만든 구단은 연락처를 두지 않음 (공개 links 만, #110)
+		o.discord = o.managed ? null : max(f.discord(), 100, "discord");
+		o.email = o.managed ? null : max(f.email(), 254, "email");
+		if (o.discord == null && o.email == null && !o.managed) {
 			throw invalid("디스코드나 이메일 중 하나는 반드시 남겨주세요");
 		}
 		if (o.email != null && !o.email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
 			throw invalid("이메일 형식이 아닙니다");
 		}
 		o.linksJson = json.writeValueAsString(links(f.links()));
-		if (byAdmin && f.logoUrl() != null && !f.logoUrl().isBlank() && !f.logoUrl().strip().equals(o.logoUrl)) {
+		if (byAdmin && !o.managed && f.logoUrl() != null && !f.logoUrl().isBlank() && !f.logoUrl().strip().equals(o.logoUrl)) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "ADMIN_IMAGE_DELETE_ONLY", "관리자는 로고를 지우기만 할 수 있습니다");
 		}
 		o.logoUrl = logo(f.logoUrl(), o.logoUrl, userId);
