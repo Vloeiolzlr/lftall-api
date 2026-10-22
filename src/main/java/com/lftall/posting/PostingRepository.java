@@ -47,17 +47,21 @@ public class PostingRepository {
 		Instant closesAt;
 		String contactDiscord;
 		String contactEmail;
+		String externalApplyUrl;   // 대신 올린 공고 (#110) — "지원하러 가기" 주소
+		String sourceUrl;          // 팀이 올린 원문
+		String permissionNote;     // 허락받은 곳 · 날짜 (관리자만)
 		long views;
 		Instant hiddenAt;
 		Instant createdAt;
 		String orgName;
 		String orgLogoUrl;
 		boolean orgVerified;
+		boolean orgManaged;        // 운영자가 대신 만든 구단
 	}
 
 	/** 구단 한 줄 (상세의 org · 공고 주인 확인) */
 	record OrgData(UUID id, UUID ownerUserId, String name, List<String> games, String region, String logoUrl,
-			boolean verified, String founded, Instant hiddenAt) {
+			boolean verified, String founded, Instant hiddenAt, boolean managed) {
 	}
 
 	/** GET /api/postings 필터 — null 이면 그 조건 없음 */
@@ -72,6 +76,7 @@ public class PostingRepository {
 
 	private static final String SELECT = """
 			SELECT p.*, o.owner_user_id, o.name AS org_name, o.logo_url AS org_logo_url, o.verified AS org_verified,
+			       o.managed AS org_managed,
 			       CASE WHEN p.status = 'OPEN' AND (p.closes_at IS NULL OR p.closes_at > now())
 			            THEN 'OPEN' ELSE 'CLOSED' END AS live_status
 			FROM postings p JOIN orgs o ON o.id = p.org_id
@@ -103,24 +108,25 @@ public class PostingRepository {
 		return jdbc.queryForObject("""
 				INSERT INTO postings (org_id, kind, title, game, position, required_tier, employment_type, level, region,
 				                      description, sections, deadline, deadline_tz, closes_at, contact_discord, contact_email,
-				                      questions)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb)
+				                      questions, external_apply_url, source_url, permission_note)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)
 				RETURNING id""", UUID.class,
 				p.orgId, p.kind, p.title, p.game, p.position, p.requiredTier, p.employmentType, p.level, p.region,
 				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
-				p.contactEmail, p.questionsJson);
+				p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl, p.permissionNote);
 	}
 
-	/** 폼 값만 바꿈 (status · views · hidden 은 그대로) */
+	/** 폼 값만 바꿈 (status · views · hidden 은 그대로). 대신 올린 공고 칸 3개는 읽은 값 그대로 다시 씀 */
 	public void update(PostingData p) {
 		jdbc.update("""
 				UPDATE postings SET kind = ?, title = ?, game = ?, position = ?, required_tier = ?, employment_type = ?,
 				       level = ?, region = ?, description = ?, sections = ?::jsonb, deadline = ?, deadline_tz = ?,
-				       closes_at = ?, contact_discord = ?, contact_email = ?, questions = ?::jsonb
+				       closes_at = ?, contact_discord = ?, contact_email = ?, questions = ?::jsonb,
+				       external_apply_url = ?, source_url = ?, permission_note = ?
 				WHERE id = ?""",
 				p.kind, p.title, p.game, p.position, p.requiredTier, p.employmentType, p.level, p.region,
 				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
-				p.contactEmail, p.questionsJson, p.id);
+				p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl, p.permissionNote, p.id);
 	}
 
 	/** 지원 · 결과 알림 기록도 같이 지워짐 (FK ON DELETE CASCADE) */
@@ -305,19 +311,23 @@ public class PostingRepository {
 		p.closesAt = instant(rs, "closes_at");
 		p.contactDiscord = rs.getString("contact_discord");
 		p.contactEmail = rs.getString("contact_email");
+		p.externalApplyUrl = rs.getString("external_apply_url");
+		p.sourceUrl = rs.getString("source_url");
+		p.permissionNote = rs.getString("permission_note");
 		p.views = rs.getLong("views");
 		p.hiddenAt = instant(rs, "hidden_at");
 		p.createdAt = instant(rs, "created_at");
 		p.orgName = rs.getString("org_name");
 		p.orgLogoUrl = rs.getString("org_logo_url");
 		p.orgVerified = rs.getBoolean("org_verified");
+		p.orgManaged = rs.getBoolean("org_managed");
 		return p;
 	}
 
 	private OrgData mapOrg(ResultSet rs, int i) throws SQLException {
 		return new OrgData(rs.getObject("id", UUID.class), rs.getObject("owner_user_id", UUID.class),
 				rs.getString("name"), strings(rs, "games"), rs.getString("region"), rs.getString("logo_url"),
-				rs.getBoolean("verified"), rs.getString("founded"), instant(rs, "hidden_at"));
+				rs.getBoolean("verified"), rs.getString("founded"), instant(rs, "hidden_at"), rs.getBoolean("managed"));
 	}
 
 	private MatchTarget mapTarget(ResultSet rs, int i) throws SQLException {
