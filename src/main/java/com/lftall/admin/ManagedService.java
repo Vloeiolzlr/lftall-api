@@ -163,14 +163,14 @@ public class ManagedService {
 
 	@Transactional
 	public String createClan(Admin admin, ManagedClanForm form, String ip) {
-		String id = clans.managedCreate(form);
+		String id = clans.managedCreate(form, admin.userId());
 		audit.write(admin, clanEntry("대신 만들기", id, form.tag().strip(), form.name().strip(), null), ip);
 		return id;
 	}
 
 	@Transactional
 	public ClanProfile updateClan(Admin admin, UUID id, ManagedClanForm form, String ip) {
-		ClanProfile c = clans.managedUpdate(id, form);
+		ClanProfile c = clans.managedUpdate(id, form, admin.userId());
 		audit.write(admin, clanEntry("대신 만든 클랜 수정", c.clanId(), c.tag(), c.name(), null), ip);
 		return c;
 	}

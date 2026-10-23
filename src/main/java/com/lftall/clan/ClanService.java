@@ -46,6 +46,7 @@ import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.discord.DiscordLinkRepository;
+import com.lftall.upload.FileStorage;
 import com.lftall.war.WarRules;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -64,6 +65,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 운영자가 대신 만든 미가입 클랜 (#112): 관리자만 만들기 · 고치기 (managedCreate · managedUpdate). 클랜장 · 디스코드 확인 없이
  *   바로 목록에 보임 (managed: true, 인증 표시 없음), 게임 팀은 MANAGED (레이팅 0 · 리그 null · 랭킹 · 대전 제외),
  *   가입은 externalJoinUrl 로만. 태그는 찜하지 않음 (진짜 클랜이 같은 태그로 가입 가능)
+ * - 로고 (#118): 클랜장(등록 · 설정) · 대신 만든 클랜은 그 관리자가 CLAN_LOGO 로 올린 파일만 (400 INVALID_UPLOAD). 없으면 응답에서 빠짐
  */
 @Service
 public class ClanService {
@@ -79,9 +81,11 @@ public class ClanService {
 	private final DiscordLinkRepository invites;
 	private final ClanJoinService joins;
 	private final JsonMapper json;
+	private final FileStorage storage;
 
 	public ClanService(ClanRepository clans, DiscordServerChecker discord, DiscordLinkRepository invites,
-			ClanJoinService joins, JsonMapper json) {
+			ClanJoinService joins, JsonMapper json, FileStorage storage) {
+		this.storage = storage;
 		this.invites = invites;
 		this.clans = clans;
 		this.discord = discord;
@@ -123,6 +127,7 @@ public class ClanService {
 		}
 
 		UUID me = viewer.userId();
+		String logoUrl = logo(f.logoUrl(), null, me);
 		if (clans.isClanStaff(me)) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_CLAN_STAFF", "이미 클랜장이나 운영진인 클랜이 있습니다");
 		}
@@ -147,7 +152,7 @@ public class ClanService {
 
 		Player leader = clans.player(me).orElseThrow(ClanService::notPlayer);
 		try {
-			UUID clanId = clans.insertClan(tag, name, intro == null ? "" : intro, serverId, me);
+			UUID clanId = clans.insertClan(tag, name, intro == null ? "" : intro, serverId, me, logoUrl);
 			clans.insertMember(clanId, me, "LEADER");
 			var teams = new ArrayList<Map<String, Object>>();
 			for (DivisionForm d : divisions) {
@@ -217,7 +222,7 @@ public class ClanService {
 			int hours = (int) Math.max(0, Duration.between(c.activeAt(), now).toHours());
 			rows.add(new Row(new ListClan(c.id().toString(), c.tag(), c.name(), c.intro(),
 					memberCounts.getOrDefault(c.id(), 0), hours, teams.stream().map(this::listTeam).toList(),
-					c.managed() ? true : null), best));
+					c.managed() ? true : null, c.logoUrl()), best));
 		}
 
 		Comparator<Row> order = switch (strip(sort) == null ? "rating" : sort.strip()) {
@@ -279,7 +284,7 @@ public class ClanService {
 				orEmpty(c.about()), rating(main), 2, new Rank(0, 0), new Record(main.wins(), main.losses()), orEmpty(c.schedule()),
 				orEmpty(c.voice()), leaderName, myRole.isPresent() ? c.discordInvite() : null, recruiting, memberList,
 				divisions, matches, staff ? joins.pending(clanId) : null, myRequestPending, c.managed() ? true : null,
-				c.managed() ? c.externalJoinUrl() : null);
+				c.managed() ? c.externalJoinUrl() : null, c.logoUrl());
 	}
 
 	// ─────────── 대신 만든 클랜 (#112, 관리자만 — 권한 확인은 admin.ManagedController) ───────────
@@ -290,21 +295,23 @@ public class ClanService {
 		return clans.findManaged().stream().map(c -> get(c.id().toString(), null)).toList();
 	}
 
-	/** 대신 만든 클랜 만들기 → clanId. 클랜 등록 폼과 같은 검사 (이름 · 태그 · 소개 · 게임 팀) + 가입 링크 */
+	/** 대신 만든 클랜 만들기 → clanId. 클랜 등록 폼과 같은 검사 (이름 · 태그 · 소개 · 게임 팀) + 가입 링크 · 로고 */
 	@Transactional
-	public String managedCreate(ManagedClanForm f) {
+	public String managedCreate(ManagedClanForm f, UUID adminUserId) {
 		ManagedClanForm v = managedForm(f);
-		UUID id = clans.insertManagedClan(v.tag(), v.name(), v.intro(), v.externalJoinUrl());
+		UUID id = clans.insertManagedClan(v.tag(), v.name(), v.intro(), v.externalJoinUrl(),
+				logo(v.logoUrl(), null, adminUserId));
 		clans.replaceManagedTeams(id, gameServers(v.divisions()));
 		return id.toString();
 	}
 
-	/** 대신 만든 클랜 고치기 (보낸 값으로 통째로). 일반 클랜이면 404 */
+	/** 대신 만든 클랜 고치기 (보낸 값으로 통째로, 로고만 안 보내면 그대로). 일반 클랜이면 404 */
 	@Transactional
-	public ClanProfile managedUpdate(UUID clanId, ManagedClanForm f) {
+	public ClanProfile managedUpdate(UUID clanId, ManagedClanForm f, UUID adminUserId) {
 		ClanRow c = clans.findById(clanId).filter(ClanRow::managed).orElseThrow(ApiException::notFound);
 		ManagedClanForm v = managedForm(f);
-		clans.updateManagedClan(c.id(), v.tag(), v.name(), v.intro(), v.externalJoinUrl());
+		clans.updateManagedClan(c.id(), v.tag(), v.name(), v.intro(), v.externalJoinUrl(),
+				logo(v.logoUrl(), c.logoUrl(), adminUserId));
 		clans.replaceManagedTeams(c.id(), gameServers(v.divisions()));
 		return get(c.id().toString(), null);
 	}
@@ -332,7 +339,26 @@ public class ClanService {
 		if (!url.matches("(?i)^https?://\\S+$")) {
 			throw invalid("가입 링크(externalJoinUrl)는 http(s) 주소여야 합니다 (디스코드 초대 · 카카오톡 오픈채팅 등)");
 		}
-		return new ManagedClanForm(name, tag, intro == null ? "" : intro, divisions(f.divisions()), url);
+		return new ManagedClanForm(name, tag, intro == null ? "" : intro, divisions(f.divisions()), url, f.logoUrl());
+	}
+
+	/**
+	 * 로고 (#118): null(안 보냄)이면 그대로, "" 이면 지움, 바뀌었으면 이 회원이 CLAN_LOGO 로 올린 공개 파일인지 확인.
+	 * 클랜 설정(ClanManageService)도 씀
+	 */
+	String logo(String url, String current, UUID userId) {
+		if (url == null) {
+			return current;
+		}
+		String u = max(url, 500, "logoUrl");
+		if (u == null || u.equals(current)) {
+			return u;
+		}
+		String prefix = storage.publicUrl("");
+		if (!u.startsWith(prefix) || !clans.ownsPublicUpload(userId, "CLAN_LOGO", u.substring(prefix.length()))) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 로고만 쓸 수 있습니다");
+		}
+		return u;
 	}
 
 	private static List<String[]> gameServers(List<DivisionForm> divisions) {
