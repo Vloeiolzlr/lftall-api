@@ -110,7 +110,7 @@
 - 디스코드 클랜원 역할 회수 · 알림은 로그만 (발송은 5단계)
 - 클랜원 모집 글: `GET /api/clans/me/role` · `GET /api/clans/me/brief` · `POST|PATCH|DELETE /api/clans/{clanId}/recruits[/{recruitId}]` · `POST …/{recruitId}/close` · `GET /api/clans/{clanId}/recruits?status=ALL` (관리 탭 `MyRecruitRow[]`, API.md 에 없던 것 추가) · `GET /api/recruits` · `GET /api/recruits/{id}` · `POST|DELETE /api/recruits/{id}/join` — V10 (`deleted_at` · `closed_at` · 클랜당 OPEN 1개 인덱스) — 2026-10-12 결정 (#23)
 - 쓰기 · 수정 · 마감 · 삭제 · 관리 탭: 인증 클랜의 클랜장 · 운영진만 (403 `NOT_CLAN_STAFF`, 심사 중 클랜 404) · 게시 중(OPEN) 글은 클랜당 1개 (409 `RECRUIT_ALREADY_OPEN`) · 임시저장 제한 없음 · POST 201 `{ recruitId }`, PATCH `{ recruitId }`
-- 게시는 제목 4~40자 · 본문 600자 · 기타 게임 5개 · 20자 · 활동 / 조건은 정해진 값만 · 임시저장은 길이만 · 홍보 이미지는 내가 `RECRUIT_IMAGE` 로 올린 공개 파일만 (400 `INVALID_UPLOAD`, 안 바뀐 이미지는 다시 안 봄) + 원본 가로 · 세로 · GIF 안 받음 (프론트 `RECRUIT_IMAGE_TYPES` 는 7단계에서)
+- 게시는 제목 4~40자 · 본문 1000자 (#116 에서 600 → 1000) · 기타 게임 5개 · 20자 · 활동 / 조건은 정해진 값만 · 임시저장은 길이만 · 홍보 이미지는 내가 `RECRUIT_IMAGE` 로 올린 공개 파일만 (400 `INVALID_UPLOAD`, 안 바뀐 이미지는 다시 안 봄) + 원본 가로 · 세로 · GIF 안 받음 (프론트 `RECRUIT_IMAGE_TYPES` 는 7단계에서)
 - 마감일: `closesAt`(YYYY-MM-DD)을 글쓴이 시간대로 읽고 그날 끝까지 열림 · 오늘~31일 뒤 · 상시면 null · `close` 값은 화면용이라 안 봄 · 지나면 읽을 때 CLOSED + `clan.RecruitCloseJob` 5분마다 (`lftall.jobs.recruit-close-interval`)
 - 마감된 글 수정 · 재게시 409 `RECRUIT_CLOSED` · 게시 중 아닌 글 마감 409 `RECRUIT_NOT_OPEN` · 삭제 = 숨김(`deleted_at`, 어디서도 404) + 대기 가입 신청 `CLOSED` · 마감해도 대기 신청은 그대로 (48시간 만료)
 - 상세: 그 클랜 클랜장 · 운영진(owner)은 임시저장 · 마감 글도 봄, 나머지는 게시 중 · 안 숨긴 글만 (아니면 404) · 조회수는 owner 아닌 사람이 볼 때 +1 · `joinCount` 는 owner 만 (취소 뺀 받은 신청 수) · 이미지 칸은 없으면 빠짐 · `teams[].record` 는 `"18승 7패"` 대신 `{ w, l }` (응답 모양 바뀜, 프론트는 7단계) · `logo` 는 목업과 같은 경로
