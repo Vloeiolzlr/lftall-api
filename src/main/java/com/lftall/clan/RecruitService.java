@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -29,6 +30,7 @@ import com.lftall.clan.RecruitDtos.MyRecruitRow;
 import com.lftall.clan.RecruitDtos.RecruitClanBrief;
 import com.lftall.clan.RecruitDtos.RecruitDetail;
 import com.lftall.clan.RecruitDtos.RecruitForm;
+import com.lftall.clan.RecruitDtos.RecruitImage;
 import com.lftall.clan.RecruitDtos.RecruitJoinForm;
 import com.lftall.clan.RecruitDtos.RecruitListItem;
 import com.lftall.clan.RecruitRepository.ListFilter;
@@ -38,6 +40,8 @@ import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.notification.Notifier;
 import com.lftall.upload.FileStorage;
+
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 클랜원 모집 글 (2026-10-12 결정, #23)
@@ -68,6 +72,8 @@ public class RecruitService {
 	private static final int EXTRA_GAME_LENGTH = 20;
 	private static final int MESSAGE_MAX = 150;
 	private static final int CLOSES_MAX_DAYS = 31;
+	private static final int IMAGES_MAX = 5;
+	private static final int IMAGE_URL_MAX = 500;
 	private static final String PLACING = "배치 중";
 	private static final String MANAGED = "MANAGED";
 
@@ -77,10 +83,12 @@ public class RecruitService {
 	private final JoinRequestRepository joins;
 	private final FileStorage storage;
 	private final Notifier notifier;
+	private final JsonMapper json;
 
 	public RecruitService(RecruitRepository recruits, ClanRepository clans, ClanManageRepository manage,
-			JoinRequestRepository joins, FileStorage storage, Notifier notifier) {
+			JoinRequestRepository joins, FileStorage storage, Notifier notifier, JsonMapper json) {
 		this.recruits = recruits;
+		this.json = json;
 		this.notifier = notifier;
 		this.clans = clans;
 		this.manage = manage;
@@ -217,13 +225,16 @@ public class RecruitService {
 			.map(t -> new DetailTeam(Game.valueOf(t.game()).label(), t.server(), new Record(t.wins(), t.losses()),
 					league(t), logo(t.game())))
 			.toList();
+		List<RecruitImage> images = images(r.imagesJson());
+		RecruitImage first = images.isEmpty() ? null : images.getFirst();
 		int founded = c.foundedYear() != null ? c.foundedYear() : c.createdAt().atZone(ZoneOffset.UTC).getYear();
 		return new RecruitDetail(r.id().toString(), c.id().toString(), c.tag(), c.name(),
 				labels(teams.stream().map(TeamRow::game).toList()),
 				teams.stream().map(TeamRow::server).distinct().toList(), r.extraGames(), r.title(), r.activities(),
 				r.conditions(), r.closesOn(), r.postedAt() != null ? r.postedAt() : r.createdAt(),
 				"APPROVED".equals(c.status()) && !c.managed(), recruits.memberCount(c.id()), String.valueOf(founded),
-				detailTeams, r.body(), r.imageUrl(), r.imageWidth(), r.imageHeight(), views, owner,
+				detailTeams, r.body(), images, first == null ? null : first.url(),
+				first == null ? null : first.width(), first == null ? null : first.height(), views, owner,
 				owner ? recruits.joinCount(r.id()) : null, pending, c.managed() ? true : null,
 				c.managed() ? r.sourceUrl() : null, c.managed() ? c.externalJoinUrl() : null);
 	}
@@ -404,22 +415,7 @@ public class RecruitService {
 		List<String> activities = pick(f.activities(), ACTIVITIES, "활동(activities)");
 		List<String> conditions = pick(f.conditions(), CONDITIONS, "조건(conditions)");
 
-		// 이미지: 주소 · 원본 가로 · 세로는 같이. 바뀐 이미지만 "직접 올린 RECRUIT_IMAGE" 인지 확인
-		String imageUrl = blank(f.imageUrl()) ? null : f.imageUrl().strip();
-		Integer w = imageUrl == null ? null : f.imageWidth();
-		Integer h = imageUrl == null ? null : f.imageHeight();
-		if (imageUrl != null) {
-			if (w == null || h == null || w <= 0 || h <= 0) {
-				throw invalid("이미지 원본 크기(imageWidth · imageHeight)를 보내 주세요");
-			}
-			if (before == null || !imageUrl.equals(before.imageUrl())) {
-				String prefix = storage.publicUrl("");
-				if (!imageUrl.startsWith(prefix)
-						|| !recruits.ownsUpload(userId, imageUrl.substring(prefix.length()))) {
-					throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 이미지만 쓸 수 있습니다");
-				}
-			}
-		}
+		List<RecruitImage> images = images(f, userId, before);
 
 		// 마감일: 글쓴이 시간대로 그날 끝까지 (다음 날 0시 = closes_at)
 		LocalDate closesOn = null;
@@ -441,8 +437,51 @@ public class RecruitService {
 			}
 			closesAt = closesOn.plusDays(1).atStartOfDay(zone).toInstant();
 		}
-		return new RecruitData(title, List.copyOf(extra), activities, conditions, body, imageUrl, w, h, status,
-				closesOn, tz, closesAt);
+		return new RecruitData(title, List.copyOf(extra), activities, conditions, body,
+				json.writeValueAsString(images), images.isEmpty() ? null : images.getFirst(), status, closesOn, tz,
+				closesAt);
+	}
+
+	/**
+	 * 사진 0~5장 (#114). 주소 · 원본 가로 · 세로는 같이, 같은 사진 두 번은 안 됨.
+	 * 새로 넣은 사진만 "직접 올린 RECRUIT_IMAGE" 인지 확인. images 가 없으면 옛 웹 화면의 imageUrl 한 장
+	 */
+	private List<RecruitImage> images(RecruitForm f, UUID userId, RecruitRow before) {
+		List<RecruitImage> in = f.images() != null ? f.images()
+				: blank(f.imageUrl()) ? List.of()
+						: List.of(new RecruitImage(f.imageUrl(), f.imageWidth(), f.imageHeight()));
+		if (in.size() > IMAGES_MAX) {
+			throw invalid("사진(images)은 " + IMAGES_MAX + "장까지입니다");
+		}
+		Set<String> kept = new HashSet<>();
+		if (before != null) {
+			images(before.imagesJson()).forEach(i -> kept.add(i.url()));
+		}
+		String prefix = storage.publicUrl("");
+		var out = new ArrayList<RecruitImage>();
+		var seen = new HashSet<String>();
+		for (RecruitImage i : in) {
+			String url = i == null || blank(i.url()) ? null : i.url().strip();
+			if (url == null || url.length() > IMAGE_URL_MAX) {
+				throw invalid("사진 주소(images.url)를 확인해 주세요");
+			}
+			if (i.width() == null || i.height() == null || i.width() <= 0 || i.height() <= 0) {
+				throw invalid("사진 원본 크기(images.width · images.height)를 보내 주세요");
+			}
+			if (!seen.add(url)) {
+				throw invalid("같은 사진을 두 번 넣을 수 없습니다");
+			}
+			if (!kept.contains(url)
+					&& (!url.startsWith(prefix) || !recruits.ownsUpload(userId, url.substring(prefix.length())))) {
+				throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 이미지만 쓸 수 있습니다");
+			}
+			out.add(new RecruitImage(url, i.width(), i.height()));
+		}
+		return List.copyOf(out);
+	}
+
+	private List<RecruitImage> images(String imagesJson) {
+		return imagesJson == null ? List.of() : List.of(json.readValue(imagesJson, RecruitImage[].class));
 	}
 
 	/** 정해진 값 중에서만 (겹치면 한 번) */
