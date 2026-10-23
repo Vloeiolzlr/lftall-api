@@ -310,6 +310,7 @@
 - 미가입 클랜 모집 글 대신 올리기 (#112, 2026-10-22 결정 `/clan-proxy` 1~8 모두 추천안 + 상시 모집, 넘겨주기는 태그로): 운영자가 가입 안 한 클랜 · 모집 글을 대신 만듦 — 클랜에게 허락받은 경우만, 내려 달라면 바로 삭제. V27: `clans.leader_user_id` · `discord_server_id` NULL 허용 + `managed` (클랜장 없음 = managed) + `external_join_url`, 태그 · 디스코드 서버 유일 인덱스에서 managed 제외 (찜 안 함 → 진짜 클랜이 같은 태그로 가입 가능), 게임 팀 `MANAGED` 상태 (팀장 · 명단 · 레이팅 없음 → ACTIVE 만 보는 랭킹 · 클랜대전 · 대전 게시판에서 자동 제외), `clan_recruits.author_user_id` NULL 허용 + `source_url` · `permission_note`, 처리 기록 바로가기 `managed`. 관리자 API (SUPER · OPERATOR, 처리 기록 바로가기 managed): `GET · POST /api/admin/managed-clans`, `PATCH /api/admin/managed-clans/{id}` (`{ name, tag, intro, divisions, externalJoinUrl (http(s) 필수 — 디스코드 초대 · 카카오톡 오픈채팅) }`, 게임 팀은 통째로 바꿈), `POST /api/admin/managed-clans/{id}/recruits` · `GET · PATCH /api/admin/managed-recruits/{id}` (`{ recruit: RecruitForm, sourceUrl (https 선택), permissionNote (필수 500자, 관리자만) }`, 마감일 시간대 · 이미지는 그 관리자 회원 것), `POST /api/admin/managed-recruits/{id}/close` · `DELETE /api/admin/managed-recruits/{id}` (클랜장이 없어서 여기서), 숨김은 신고 처리. 응답(선택 칸만 추가): 클랜 목록 · 프로필 `managed`, 프로필 `externalJoinUrl` (인증 false · 레이팅 0 · 리그 null · 클랜원 없음 · 팀 leadId null), 모집 글 목록 · 상세 `managed`, 상세 `sourceUrl` · `externalJoinUrl` (팀 league null). 사이트 안 가입 신청(클랜 프로필 · 모집 글) 409 `EXTERNAL_JOIN_ONLY`. 신고는 숨김 · 기각만 (`NO_MEMBER_TO_SANCTION`), 신고 화면 meta "운영자 등록 · 미가입 클랜". 넘겨주기 `POST /api/admin/managed-clans/{id}/handover {clanTag, memo}` → `{clanId, moved, closed}`: 태그로 일반 클랜만 찾음 (`CLAN_NOT_FOUND` 404 · 심사 중 `CLAN_NOT_APPROVED` 409) → 모집 글을 그 클랜으로 옮기고 작성자 = 클랜장, 그 클랜에 게시 중 글이 있으면 옮기는 게시 중 글은 마감으로 (`closed`), 대신 만든 클랜 · 팀은 지움
 - 클랜원 모집 글 사진 여러 장 (#114, 2026-10-23 결정: 최대 5장 · 장당 10MB · 요청 · 응답 모양 변경 승인): V28 `clan_recruits.images` jsonb `[{ url, width, height }]` (올린 순서, 5장까지 CHECK, 기존 한 장은 첫 사진으로 옮김). `RecruitForm.images` · `RecruitDetail.images` (없으면 `[]`), 같은 사진 두 번 · 크기 없음 · 6장 400, 새로 넣은 사진만 직접 올린 RECRUIT_IMAGE 확인 (`INVALID_UPLOAD`). 옛 웹 화면용으로 `imageUrl · imageWidth · imageHeight` 도 받고(images 가 없을 때만 한 장) 돌려줌(첫 사진), 옛 칸에도 첫 사진을 같이 씀 — 웹을 바꾼 뒤 지워도 됨. 대신 올린 글(#112)도 같은 폼이라 그대로 적용. 안 쓰는 파일 정리는 `images` 안 사진도 남김
 - 클랜 로고 (#118, 2026-10-23 결정: 모든 클랜 · 응답 모양 변경 승인): V29 `clans.logo_url` + 업로드 용도 `CLAN_LOGO` (5MB, 이미지, 공개). 요청 `logoUrl` = `POST /api/clans` · `PATCH /api/clans/{id}` (클랜장만, 운영진 403 `NOT_CLAN_LEADER`) · 대신 만들기 `/api/admin/managed-clans` — 안 보내면(null) 그대로, `""` = 지움, 바뀌었으면 그 사람이 CLAN_LOGO 로 올린 공개 파일만 (400 `INVALID_UPLOAD`). 응답 `logoUrl` (없으면 빠짐) = `ListClan` · `ClanProfile` · `RecruitListItem` · `RecruitDetail`. 넘겨주기 때 받는 클랜에 로고가 없으면 대신 만든 클랜 로고를 이어받음. 안 쓰는 파일 정리는 `clans.logo_url` 도 남김
+- 공고 여러 포지션 (#121, 2026-10-23 결정: 응답 모양 변경 승인): V30 `postings.positions text[]` (기존 공고 = `[position]`, 옛 서버가 넣어도 채우는 트리거). 폼 요청 `positions` 1~10개 (중복 · "all" · 빈 값 버림, 각 30자, 빠지면 `position` 하나). 응답 `positions` = `JobPosting` · 상세 · `otherPostings`, `position` = 첫 포지션 (예전 화면 · 관리자 목록). 목록 `?position=` · 맞는 공고는 그중 하나라도 같으면. 지원 요청 `position`: 공고 포지션이 2개 이상이면 필수 · 공고에 있는 값만 (400 `INVALID_POSITION`), 하나면 그 포지션 → `applications.snapshot.appliedPosition` (새 칸 없음). 응답 `appliedPosition` = `MyApplication` · `ApplicationItem` (그 전 지원은 빠짐). 구단 새 지원자 알림 · 디스코드 새 공고 알림도 지원 포지션 · 전체 포지션으로
 
 ## 완료
 - [x] 0단계: 프로젝트 세팅 (#1)
@@ -376,6 +377,7 @@
 - [x] 클랜원 모집 글 사진 여러 장 (최대 5장) — V28 `clan_recruits.images`, `images` 배열 (옛 imageUrl 3칸 = 첫 사진), `RecruitFlowTest` (#114, 프론트 lftall-web 따로)
 - [x] 미가입 클랜 모집 글 대신 올리기 — V27 `clans.managed` · `MANAGED` 팀 · 모집 글 원문 · 허락 메모, `/api/admin/managed-clans` · `/api/admin/managed-recruits` · 태그로 넘겨주기, `EXTERNAL_JOIN_ONLY`, `ManagedClanFlowTest` (#112, 프론트 lftall-web 따로)
 - [x] 클랜 로고 (모든 클랜) — V29 `clans.logo_url` · `CLAN_LOGO`, 요청 · 응답 `logoUrl`, 넘겨주기 때 이어받기, `ClanLogoFlowTest` (#118, 프론트 lftall-web 따로)
+- [x] 공고 여러 포지션 — V30 `postings.positions`, 요청 · 응답 `positions`, 지원 `position` → `appliedPosition`, `INVALID_POSITION`, `PostingPositionsFlowTest` (#121, 프론트 lftall-web 따로)
 
 ## 진행 중
 - (없음)
@@ -389,5 +391,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-23
-- 한 일: #118 클랜 로고 — V29 `clans.logo_url` · 업로드 용도 `CLAN_LOGO`, 클랜 등록 · 설정(클랜장만) · 대신 만들기 요청 `logoUrl`, 클랜 목록 · 프로필 · 모집 글 목록 · 상세 응답 `logoUrl`, 넘겨주기 때 로고 이어받기, `ClanLogoFlowTest`
-- 남은 것: 배포 (V29 칸 추가 · CHECK 넓히기만이라 무중단 그대로), lftall-web 이슈 (클랜 설정 · 등록 · 대신 만들기 폼 로고 올리기, 클랜 목록 · 모집 글 목록 · 프로필 · 상세에 로고, 타입 `logoUrl`)
+- 한 일: #121 공고 여러 포지션 — V30 `postings.positions` + 트리거, 공고 폼 `positions` · 응답 `positions`, 목록 · 맞는 공고 positions 중 하나로 찾기, 지원 포지션 고르기(`INVALID_POSITION`) · `appliedPosition`, 새 지원자 알림 · 디스코드 새 공고 알림, `PostingPositionsFlowTest`
+- 남은 것: 배포 (V30 칸 추가 + 트리거라 무중단 그대로), lftall-web 이슈 (공고 폼 포지션 여러 개 고르기, 목록 카드 · 상세에 positions, 지원 폼 포지션 고르기, 지원자 목록 appliedPosition, 타입 `positions` · `appliedPosition`)
