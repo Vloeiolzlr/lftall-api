@@ -106,13 +106,24 @@ public class UnusedUploadPurgeJob {
 
 	/** before 보다 먼저 올라간, prefix 로 시작하는 기록 없는 파일 — 지운 수 (테스트는 자기 prefix 만) */
 	public int purgeStrays(Instant before, String prefix) {
+		return purgeStrays(before, prefix, BATCH);
+	}
+
+	/**
+	 * 버킷별로 기록 없는 파일을 limit 개 찾을 때까지 (또는 끝까지) 훑어서 지움.
+	 * 기록 확인 뒤에 개수를 자름 — 앞에서 자르면 기록 있는 파일로 꽉 차서 뒤쪽은 영영 못 봄 (#120)
+	 */
+	public int purgeStrays(Instant before, String prefix, int limit) {
 		int purged = 0;
 		for (boolean isPrivate : new boolean[] { false, true }) {
-			for (String key : storage.keysOlderThan(isPrivate, prefix, before, BATCH)) {
-				if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM uploads WHERE storage_key = ?)",
-						Boolean.class, key))) {
-					continue;
-				}
+			List<String> strays;
+			try (var keys = storage.keysOlderThan(isPrivate, prefix, before)) {
+				strays = keys.filter(key -> !Boolean.TRUE.equals(jdbc.queryForObject(
+						"SELECT EXISTS (SELECT 1 FROM uploads WHERE storage_key = ?)", Boolean.class, key)))
+						.limit(limit)
+						.toList();
+			}
+			for (String key : strays) {
 				try {
 					storage.delete(isPrivate, key);
 					purged++;

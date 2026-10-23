@@ -3,7 +3,7 @@ package com.lftall.upload;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,13 +76,14 @@ public class FileStorage {
 		s3.deleteObject(r -> r.bucket(bucket(isPrivate)).key(key));
 	}
 
-	/** 버킷 안 prefix 로 시작하는 파일 중 before 보다 먼저 올라간 것의 이름 (최대 limit 개) — 기록 없는 파일 정리용 (8-6) */
-	public List<String> keysOlderThan(boolean isPrivate, String prefix, Instant before, int limit) {
+	/**
+	 * 버킷 안 prefix 로 시작하는 파일 중 before 보다 먼저 올라간 것의 이름 — 기록 없는 파일 정리용 (8-6).
+	 * 목록은 필요한 만큼만 페이지(1000개)씩 받아 옴. 개수 제한은 부르는 쪽에서 (#120: 기록 확인 뒤에 잘라야 함)
+	 */
+	public Stream<String> keysOlderThan(boolean isPrivate, String prefix, Instant before) {
 		return s3.listObjectsV2Paginator(r -> r.bucket(bucket(isPrivate)).prefix(prefix)).contents().stream()
 				.filter(o -> o.lastModified().isBefore(before))
-				.map(o -> o.key())
-				.limit(limit)
-				.toList();
+				.map(o -> o.key());
 	}
 
 	/** 공개 파일 주소 */
