@@ -43,11 +43,11 @@ public class RecruitRepository {
 
 	/**
 	 * 목록 한 줄 — games 는 클랜 운영 중 팀 게임(코드, 만든 순서), servers 는 팀 서버(겹치면 한 번).
-	 * managed = 운영자가 대신 만든 클랜의 글 (#112)
+	 * managed = 운영자가 대신 만든 클랜의 글 (#112), logoUrl = 클랜 로고 (#118)
 	 */
 	record ListRow(UUID id, UUID clanId, String tag, String name, List<String> games, List<String> servers,
 			List<String> extraGames, String title, List<String> activities, List<String> conditions,
-			LocalDate closesOn, Instant postedAt, boolean managed) {
+			LocalDate closesOn, Instant postedAt, boolean managed, String logoUrl) {
 	}
 
 	/** 관리 탭 한 줄 */
@@ -83,7 +83,7 @@ public class RecruitRepository {
 	public List<ListRow> list(ListFilter f) {
 		var sql = new StringBuilder("""
 				SELECT r.id, r.clan_id, c.tag::text AS tag, c.name, r.extra_games, r.title, r.activities, r.conditions,
-				       r.closes_on, r.posted_at, c.managed,
+				       r.closes_on, r.posted_at, c.managed, c.logo_url,
 				       ARRAY(SELECT t.game FROM clan_teams t WHERE t.clan_id = c.id AND %s
 				             ORDER BY t.created_at, t.id) AS games,
 				       ARRAY(SELECT DISTINCT t.server FROM clan_teams t WHERE t.clan_id = c.id AND %s)
@@ -121,7 +121,7 @@ public class RecruitRepository {
 						rs.getString("tag"), rs.getString("name"), strings(rs, "games"), strings(rs, "servers"),
 						strings(rs, "extra_games"), rs.getString("title"), strings(rs, "activities"),
 						strings(rs, "conditions"), rs.getObject("closes_on", LocalDate.class), instant(rs, "posted_at"),
-						rs.getBoolean("managed")),
+						rs.getBoolean("managed"), rs.getString("logo_url")),
 				args.toArray());
 	}
 

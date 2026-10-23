@@ -65,7 +65,7 @@ public final class RecruitDtos {
 
 	/**
 	 * GET /api/recruits 한 줄 = RecruitListItem. closesAt 은 상시 모집이면 null (키는 남김).
-	 * managed = 운영자가 대신 올린 글 (#112, 아니면 빠짐)
+	 * managed = 운영자가 대신 올린 글 (#112, 아니면 빠짐), logoUrl = 클랜 로고 (#118, 없으면 빠짐)
 	 */
 	public record RecruitListItem(
 			String recruitId,
@@ -80,7 +80,8 @@ public final class RecruitDtos {
 			List<String> conditions,
 			LocalDate closesAt,
 			Instant postedAt,
-			@JsonInclude(JsonInclude.Include.NON_NULL) Boolean managed) {
+			@JsonInclude(JsonInclude.Include.NON_NULL) Boolean managed,
+			@JsonInclude(JsonInclude.Include.NON_NULL) String logoUrl) {
 	}
 
 	/**
@@ -88,7 +89,7 @@ public final class RecruitDtos {
 	 * images = 사진 0~5장, 올린 순서 (#114, 없으면 []). 이미지 3칸은 옛 웹 화면용 첫 사진 — 없으면 빠짐. joinCount 는 owner(그 클랜 클랜장 · 운영진)일 때만.
 	 * teams[].record 는 "18승 7패" 대신 { w, l } (2026-10-12 결정, BACKEND.md 10장).
 	 * 운영자가 대신 올린 글(#112)만 managed · sourceUrl(클랜이 올린 원문) · externalJoinUrl("가입하러 가기" 주소),
-	 * 그 클랜 팀은 league null · record 0/0
+	 * 그 클랜 팀은 league null · record 0/0. logoUrl = 클랜 로고 (#118, 없으면 빠짐)
 	 */
 	public record RecruitDetail(
 			String recruitId,
@@ -118,7 +119,8 @@ public final class RecruitDtos {
 			boolean myRequestPending,
 			@JsonInclude(JsonInclude.Include.NON_NULL) Boolean managed,
 			@JsonInclude(JsonInclude.Include.NON_NULL) String sourceUrl,
-			@JsonInclude(JsonInclude.Include.NON_NULL) String externalJoinUrl) {
+			@JsonInclude(JsonInclude.Include.NON_NULL) String externalJoinUrl,
+			@JsonInclude(JsonInclude.Include.NON_NULL) String logoUrl) {
 	}
 
 	/** 관리자 수정 화면용 — 상세 + 허락 메모 (#112) */

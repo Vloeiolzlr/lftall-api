@@ -194,7 +194,7 @@ public class RecruitService {
 		return recruits.list(filter).stream()
 			.map(r -> new RecruitListItem(r.id().toString(), r.clanId().toString(), r.tag(), r.name(),
 					labels(r.games()), r.servers(), r.extraGames(), r.title(), r.activities(), r.conditions(),
-					r.closesOn(), r.postedAt(), r.managed() ? true : null))
+					r.closesOn(), r.postedAt(), r.managed() ? true : null, r.logoUrl()))
 			.toList();
 	}
 
@@ -236,7 +236,7 @@ public class RecruitService {
 				detailTeams, r.body(), images, first == null ? null : first.url(),
 				first == null ? null : first.width(), first == null ? null : first.height(), views, owner,
 				owner ? recruits.joinCount(r.id()) : null, pending, c.managed() ? true : null,
-				c.managed() ? r.sourceUrl() : null, c.managed() ? c.externalJoinUrl() : null);
+				c.managed() ? r.sourceUrl() : null, c.managed() ? c.externalJoinUrl() : null, c.logoUrl());
 	}
 
 	// ─────────── 가입 신청 ───────────
