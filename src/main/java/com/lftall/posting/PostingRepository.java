@@ -33,7 +33,8 @@ public class PostingRepository {
 		String kind;
 		String title;
 		String game;
-		String position;
+		String position;            // = positions 의 첫 번째
+		List<String> positions;     // 모집 포지션 여러 개 (#121)
 		String requiredTier;
 		String employmentType;
 		String level;
@@ -106,12 +107,12 @@ public class PostingRepository {
 
 	public UUID insert(PostingData p) {
 		return jdbc.queryForObject("""
-				INSERT INTO postings (org_id, kind, title, game, position, required_tier, employment_type, level, region,
-				                      description, sections, deadline, deadline_tz, closes_at, contact_discord, contact_email,
-				                      questions, external_apply_url, source_url, permission_note)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)
+				INSERT INTO postings (org_id, kind, title, game, position, positions, required_tier, employment_type, level,
+				                      region, description, sections, deadline, deadline_tz, closes_at, contact_discord,
+				                      contact_email, questions, external_apply_url, source_url, permission_note)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)
 				RETURNING id""", UUID.class,
-				p.orgId, p.kind, p.title, p.game, p.position, p.requiredTier, p.employmentType, p.level, p.region,
+				p.orgId, p.kind, p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier, p.employmentType, p.level, p.region,
 				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
 				p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl, p.permissionNote);
 	}
@@ -119,14 +120,15 @@ public class PostingRepository {
 	/** 폼 값만 바꿈 (status · views · hidden 은 그대로). 대신 올린 공고 칸 3개는 읽은 값 그대로 다시 씀 */
 	public void update(PostingData p) {
 		jdbc.update("""
-				UPDATE postings SET kind = ?, title = ?, game = ?, position = ?, required_tier = ?, employment_type = ?,
-				       level = ?, region = ?, description = ?, sections = ?::jsonb, deadline = ?, deadline_tz = ?,
+				UPDATE postings SET kind = ?, title = ?, game = ?, position = ?, positions = ?, required_tier = ?,
+				       employment_type = ?, level = ?, region = ?, description = ?, sections = ?::jsonb, deadline = ?, deadline_tz = ?,
 				       closes_at = ?, contact_discord = ?, contact_email = ?, questions = ?::jsonb,
 				       external_apply_url = ?, source_url = ?, permission_note = ?
 				WHERE id = ?""",
-				p.kind, p.title, p.game, p.position, p.requiredTier, p.employmentType, p.level, p.region,
-				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
-				p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl, p.permissionNote, p.id);
+				p.kind, p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier,
+				p.employmentType, p.level, p.region, p.description, p.sectionsJson, p.deadline, p.deadlineTz,
+				ts(p.closesAt), p.contactDiscord, p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl,
+				p.permissionNote, p.id);
 	}
 
 	/** 지원 · 결과 알림 기록도 같이 지워짐 (FK ON DELETE CASCADE) */
@@ -212,16 +214,16 @@ public class PostingRepository {
 				.findFirst();
 	}
 
-	/** 모집 중 · 숨김 아님 · 게임 · 레벨 · 지역이 같고, 선수면 포지션 · 스태프면 직무가 같은 공고 */
+	/** 모집 중 · 숨김 아님 · 게임 · 레벨 · 지역이 같고, 선수면 포지션 · 스태프면 직무가 공고 포지션 중 하나인 공고 */
 	public List<PostingData> matches(MatchTarget t, int limit) {
 		var kinds = new ArrayList<String>();
 		var args = new ArrayList<Object>(List.of(t.game(), t.level(), t.region()));
 		if (t.roles().contains("PLAYER") && t.position() != null) {
-			kinds.add("(p.kind = 'PLAYER' AND p.position = ?)");
+			kinds.add("(p.kind = 'PLAYER' AND ? = ANY (p.positions))");
 			args.add(t.position());
 		}
 		if (t.roles().contains("STAFF") && t.staffPosition() != null) {
-			kinds.add("(p.kind = 'STAFF' AND p.position = ?)");
+			kinds.add("(p.kind = 'STAFF' AND ? = ANY (p.positions))");
 			args.add(t.staffPosition());
 		}
 		if (kinds.isEmpty()) {
@@ -253,7 +255,7 @@ public class PostingRepository {
 		if (f.kind() != null) add(sql, args, " AND p.kind = ?", f.kind());
 		if (f.level() != null) add(sql, args, " AND p.level = ?", f.level());
 		if (f.game() != null) add(sql, args, " AND p.game = ?", f.game());
-		if (f.position() != null) add(sql, args, " AND p.position = ?", f.position());
+		if (f.position() != null) add(sql, args, " AND p.positions @> ARRAY[?]::text[]", f.position());
 		if (f.region() != null) add(sql, args, " AND p.region = ?", f.region());
 		if (!f.types().isEmpty()) {
 			sql.append(" AND p.employment_type IN (").append(String.join(", ", f.types().stream().map(t -> "?").toList()))
@@ -298,6 +300,7 @@ public class PostingRepository {
 		p.title = rs.getString("title");
 		p.game = rs.getString("game");
 		p.position = rs.getString("position");
+		p.positions = strings(rs, "positions");
 		p.requiredTier = rs.getString("required_tier");
 		p.employmentType = rs.getString("employment_type");
 		p.level = rs.getString("level");
