@@ -376,6 +376,7 @@
 - [x] 클랜원 모집 글 사진 여러 장 (최대 5장) — V28 `clan_recruits.images`, `images` 배열 (옛 imageUrl 3칸 = 첫 사진), `RecruitFlowTest` (#114, 프론트 lftall-web 따로)
 - [x] 미가입 클랜 모집 글 대신 올리기 — V27 `clans.managed` · `MANAGED` 팀 · 모집 글 원문 · 허락 메모, `/api/admin/managed-clans` · `/api/admin/managed-recruits` · 태그로 넘겨주기, `EXTERNAL_JOIN_ONLY`, `ManagedClanFlowTest` (#112, 프론트 lftall-web 따로)
 - [x] 클랜 로고 (모든 클랜) — V29 `clans.logo_url` · `CLAN_LOGO`, 요청 · 응답 `logoUrl`, 넘겨주기 때 이어받기, `ClanLogoFlowTest` (#118, 프론트 lftall-web 따로)
+- [x] 기록 없는 파일 정리 버그 — 버킷을 끝까지 훑고 기록 확인 뒤에 500개로 자름 (`FileStorage.keysOlderThan` Stream), `UnusedUploadPurgeTest` (#120)
 
 ## 진행 중
 - (없음)
@@ -389,5 +390,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-10-23
-- 한 일: #118 클랜 로고 — V29 `clans.logo_url` · 업로드 용도 `CLAN_LOGO`, 클랜 등록 · 설정(클랜장만) · 대신 만들기 요청 `logoUrl`, 클랜 목록 · 프로필 · 모집 글 목록 · 상세 응답 `logoUrl`, 넘겨주기 때 로고 이어받기, `ClanLogoFlowTest`
-- 남은 것: 배포 (V29 칸 추가 · CHECK 넓히기만이라 무중단 그대로), lftall-web 이슈 (클랜 설정 · 등록 · 대신 만들기 폼 로고 올리기, 클랜 목록 · 모집 글 목록 · 프로필 · 상세에 로고, 타입 `logoUrl`)
+- 한 일: #120 기록 없는 파일 정리 버그 — `FileStorage.keysOlderThan` 이 개수 제한 없이 Stream 으로 (목록 페이지는 필요한 만큼만), `UnusedUploadPurgeJob.purgeStrays` 가 uploads 기록 확인 뒤에 500개로 자름 (예전엔 앞 500개만 보고 기록 있는 파일로 꽉 차면 뒤쪽을 못 봄), 테스트 "기록 있는 파일이 한도보다 많아도 뒤쪽 기록 없는 파일 삭제"
+- 남은 것: 배포 (DB 변화 없음, 무중단 그대로)
