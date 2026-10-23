@@ -44,6 +44,7 @@ public class UnusedUploadPurgeJob {
 			new String[] { "postings", "sections::text" },
 			new String[] { "applications", "snapshot::text" },
 			new String[] { "clan_recruits", "image_url" },
+			new String[] { "clan_recruits", "images::text" },
 			new String[] { "clan_reviews", "teams::text" },
 			new String[] { "requests", "payload::text" },
 			new String[] { "clan_war_evidence", "screenshots::text" },
