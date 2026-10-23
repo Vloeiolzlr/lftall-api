@@ -219,6 +219,7 @@ public class ManagedService {
 			throw new ApiException(HttpStatus.CONFLICT, "CLAN_NOT_APPROVED", "그 클랜이 심사를 통과한 뒤에 넘겨줄 수 있습니다");
 		}
 		int[] n = repo.moveRecruits(from.id(), to.id(), to.leaderUserId());
+		repo.inheritLogo(from.id(), to.id());
 		repo.deleteClan(from.id());
 		String memo = body.memo() == null || body.memo().isBlank() ? null : body.memo().strip();
 		audit.write(admin, new Entry("넘겨주기", Category.CONTENT, Tone.approve, "CLAN", to.id().toString(),
