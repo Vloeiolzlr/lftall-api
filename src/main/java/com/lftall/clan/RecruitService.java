@@ -51,7 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   지나면 읽을 때 CLOSED 로 보이고 RecruitCloseJob 이 DB 도 맞춤
  * - 마감된 글은 수정 · 재게시 불가 (409 RECRUIT_CLOSED). 삭제는 숨김(deleted_at) + 대기 가입 신청 CLOSED.
  *   마감해도 대기 신청은 그대로 (48시간 만료)
- * - 게시는 제목 4~40자, 본문 600자, 기타 게임 5개 · 20자. 임시저장은 길이만 검사
+ * - 게시는 제목 4~40자, 본문 1000자 (#116 전엔 600자), 기타 게임 5개 · 20자. 임시저장은 길이만 검사
  * - 상세는 게시 중인 글만 공개, 그 클랜 클랜장 · 운영진(owner)은 임시저장 · 마감 글도 봄
  * - 가입 신청: 선수 · 디스코드 연결 필수 (409 DISCORD_NOT_LINKED), 이미 그 클랜 클랜원이면 409 ALREADY_CLAN_MEMBER,
  *   글마다 대기 신청 1개 (409 JOIN_REQUEST_PENDING), interestGames 는 그 클랜 팀 게임 중에서, 한마디 0~150자.
@@ -67,7 +67,7 @@ public class RecruitService {
 	static final List<String> CONDITIONS = List.of("voice", "adult", "twice");
 	private static final int TITLE_MIN = 4;
 	private static final int TITLE_MAX = 40;
-	private static final int BODY_MAX = 600;
+	private static final int BODY_MAX = 1000;
 	private static final int EXTRA_GAMES_MAX = 5;
 	private static final int EXTRA_GAME_LENGTH = 20;
 	private static final int MESSAGE_MAX = 150;

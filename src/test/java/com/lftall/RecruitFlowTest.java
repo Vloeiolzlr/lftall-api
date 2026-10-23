@@ -207,7 +207,7 @@ class RecruitFlowTest {
 		mvc.perform(get("/api/clans/me/brief").cookie(member)).andExpect(status().isNotFound());
 		mvc.perform(get("/api/clans/me/brief")).andExpect(status().isUnauthorized());
 
-		// 형식: 게시 제목 4자 미만 · 마감일 지난 날 · 32일 뒤 · 모르는 활동 · 조건 · 기타 게임 6개 · status · 남의 이미지
+		// 형식: 게시 제목 4자 미만 · 마감일 지난 날 · 32일 뒤 · 모르는 활동 · 조건 · 기타 게임 6개 · 본문 1001자 · status · 남의 이미지
 		String today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString();
 		save(leader, clanId, null, form("Hi", "OPEN", null)).andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
@@ -222,6 +222,12 @@ class RecruitFlowTest {
 		save(leader, clanId, null, """
 				{"title":"Recruit title","extraGames":["a","b","c","d","e","f"],"status":"DRAFT"}""")
 				.andExpect(status().isBadRequest());
+		save(leader, clanId, null, """
+				{"title":"Recruit title","body":"%s","status":"DRAFT"}""".formatted("a".repeat(1001)))
+				.andExpect(status().isBadRequest());
+		save(leader, clanId, null, """
+				{"title":"Recruit title","body":"%s","status":"DRAFT"}""".formatted("a".repeat(1000)))
+				.andExpect(status().isCreated());
 		save(leader, clanId, null, """
 				{"title":"Recruit title","status":"CLOSED"}""").andExpect(status().isBadRequest());
 		save(leader, clanId, null, """
