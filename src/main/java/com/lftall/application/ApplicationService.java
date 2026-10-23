@@ -47,6 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   파일 답은 비공개 지원서 파일 — 올린 본인 · 그 지원을 받은 구단만 열 수 있음 (관리자도 못 봄).
  *   취소하면 답을 바로 지우고, 공고 마감 90일 뒤에도 지움 (ApplyAnswerPurgeJob)
  * - 운영자가 대신 올린 공고(주인 없는 구단, #110)는 사이트 안 지원을 받지 않음 → 409 EXTERNAL_APPLY_ONLY
+ * - 지원 포지션 (#121): 공고 포지션이 여러 개면 그중 하나를 골라야 함 (400 INVALID_POSITION), 하나면 그 포지션.
+ *   snapshot.appliedPosition 에 저장 (그 전 지원은 없음)
  */
 @Service
 public class ApplicationService {
@@ -55,9 +57,9 @@ public class ApplicationService {
 	private static final int MAX_MESSAGE = 1000;
 	private static final int MAX_MEMO = 300;
 
-	/** applications.snapshot 모양. 값은 DB 모양(OW2 · KR) — 응답에서 표시값으로 바꿈 */
+	/** applications.snapshot 모양. 값은 DB 모양(OW2 · KR) — 응답에서 표시값으로 바꿈. appliedPosition = 지원 포지션 (#121) */
 	public record Snapshot(String playerId, String nickname, String level, String game, String position,
-			String currentTier, String region) {
+			String currentTier, String region, String appliedPosition) {
 	}
 
 	private final ApplicationRepository applications;
@@ -89,7 +91,8 @@ public class ApplicationService {
 		if (applications.findActive(posting.id(), viewer.userId()).isPresent()) {
 			throw alreadyApplied();
 		}
-		Snapshot snapshot = snapshot(applications.findProfile(viewer.userId()).orElse(null), posting.kind());
+		Snapshot snapshot = snapshot(applications.findProfile(viewer.userId()).orElse(null), posting.kind(),
+				appliedPosition(posting, body));
 		String text = body == null || body.message() == null ? "" : body.message().strip();
 		if (text.length() > MAX_MESSAGE) {
 			throw invalid("지원 메시지는 " + MAX_MESSAGE + "자까지입니다");
@@ -110,7 +113,9 @@ public class ApplicationService {
 	@Transactional(readOnly = true)
 	public MyApplication mine(String postingId, AuthSession viewer) {
 		AppRow row = applications.findActive(uuid(postingId), viewer.userId()).orElseThrow(ApiException::notFound);
-		return new MyApplication(row.id().toString(), row.appliedAt(), row.message(), storedAnswers(row));
+		Snapshot s = json.readValue(row.snapshotJson(), Snapshot.class);
+		return new MyApplication(row.id().toString(), row.appliedAt(), row.message(), storedAnswers(row),
+				s.appliedPosition());
 	}
 
 	/** GET /api/applications/files/{id} — 지원서 파일을 여는 5분짜리 서명 URL. 볼 수 없으면 404 */
@@ -182,6 +187,19 @@ public class ApplicationService {
 
 	// ─────────── 안쪽 ───────────
 
+	/** 지원 포지션 — 공고 포지션이 하나면 그것, 여러 개면 보낸 값이 그중 하나여야 함 */
+	private static String appliedPosition(PostingRef posting, ApplyRequest body) {
+		String v = body == null || body.position() == null ? null : body.position().strip();
+		if (posting.positions().size() == 1 && (v == null || v.isEmpty())) {
+			return posting.positions().getFirst();
+		}
+		if (v == null || !posting.positions().contains(v)) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_POSITION",
+					"지원할 포지션을 공고 포지션(" + String.join(", ", posting.positions()) + ") 중에서 골라 주세요");
+		}
+		return v;
+	}
+
 	/** 지원서 답 검사 → 저장할 JSON. 질문 없는 공고면 null (답 · 동의는 무시) */
 	private String answers(PostingRef posting, ApplyRequest body, AuthSession viewer) {
 		List<Question> questions = List.of(json.readValue(posting.questionsJson(), Question[].class));
@@ -220,7 +238,7 @@ public class ApplicationService {
 	}
 
 	/** 프로필 → 스냅샷. 선수 목록에 나올 만큼 안 채웠거나 공고 종류의 역할이 없으면 PROFILE_INCOMPLETE */
-	private static Snapshot snapshot(ProfileRef p, String postingKind) {
+	private static Snapshot snapshot(ProfileRef p, String postingKind, String appliedPosition) {
 		boolean staff = "STAFF".equals(postingKind);
 		boolean ok = p != null && p.game() != null && p.region() != null && p.level() != null
 				&& (!p.roles().contains("PLAYER") || (p.position() != null && p.currentTier() != null))
@@ -230,7 +248,8 @@ public class ApplicationService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "PROFILE_INCOMPLETE", "프로필을 먼저 채워 주세요");
 		}
 		return new Snapshot(p.id().toString(), p.nickname(), p.level(), p.game(),
-				staff ? p.staffPosition() : p.position(), staff ? p.staffCareer() : p.currentTier(), p.region());
+				staff ? p.staffPosition() : p.position(), staff ? p.staffCareer() : p.currentTier(), p.region(),
+				appliedPosition);
 	}
 
 	private ApplicationItem toItem(ListRow r, List<Notice> notices) {
@@ -239,7 +258,8 @@ public class ApplicationService {
 		return new ApplicationItem(a.id().toString(), s.playerId(), s.nickname(), s.level(),
 				s.game() == null ? null : Game.valueOf(s.game()).label(), s.position(), s.currentTier(),
 				s.region() == null ? null : Region.valueOf(s.region()).label(), a.appliedAt(), a.message(),
-				r.email(), r.discord(), a.status(), a.memo(), notices, storedAnswers(a), a.answersPurgedAt());
+				r.email(), r.discord(), a.status(), a.memo(), notices, storedAnswers(a), a.answersPurgedAt(),
+				s.appliedPosition());
 	}
 
 	private static UUID uuid(String id) {
