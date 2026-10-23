@@ -146,7 +146,8 @@ public class NotifierRepository {
 	public Optional<ApplicationCtx> application(UUID id) {
 		return jdbc.query("""
 				SELECT a.id, p.id AS posting_id, p.title, o.owner_user_id, o.name AS org_name, a.player_user_id,
-				       a.snapshot ->> 'nickname' AS nickname, a.snapshot ->> 'position' AS position,
+				       a.snapshot ->> 'nickname' AS nickname,
+				       coalesce(a.snapshot ->> 'appliedPosition', a.snapshot ->> 'position') AS position,
 				       a.snapshot ->> 'currentTier' AS tier, p.contact_email
 				FROM applications a JOIN postings p ON p.id = a.posting_id JOIN orgs o ON o.id = p.org_id
 				WHERE a.id = ?""",

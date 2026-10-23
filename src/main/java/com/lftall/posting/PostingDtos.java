@@ -29,6 +29,7 @@ public final class PostingDtos {
 	 * JobPosting (목록 카드). deadline 은 날짜만("2026-10-31"), 상시모집이면 빠짐.
 	 * views · applicantCount · hasNewApplicants 는 내 공고(/api/orgs/me/postings)에서만 들어감 (구단 관리 화면이 씀).
 	 * applicantCount = 취소 안 한 지원 수, hasNewApplicants = 그중 24시간 안에 들어온 지원이 있음.
+	 * positions = 모집 포지션 전부 (#121), position = 그 첫 번째 (예전 화면용)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record JobPosting(
@@ -38,6 +39,7 @@ public final class PostingDtos {
 			String gameTitle,       // "오버워치 2"
 			String kind,            // PLAYER · STAFF
 			String position,
+			List<String> positions,
 			String requiredTier,    // 선수는 요구 티어, 스태프는 요구 경력
 			String employmentType,  // 정규 · 계약 · 트라이아웃
 			String level,           // PRO · AMATEUR
@@ -79,8 +81,8 @@ public final class PostingDtos {
 
 	/** JobPostingDetail.otherPostings 한 줄 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record OtherPosting(String postingId, String title, String position, String employmentType,
-			LocalDate deadline, String status) {
+	public record OtherPosting(String postingId, String title, String position, List<String> positions,
+			String employmentType, LocalDate deadline, String status) {
 	}
 
 	/**
@@ -96,6 +98,7 @@ public final class PostingDtos {
 			String gameTitle,
 			String kind,
 			String position,
+			List<String> positions,
 			String requiredTier,
 			String employmentType,
 			String level,
@@ -133,6 +136,7 @@ public final class PostingDtos {
 	 * game · region 은 표시값("오버워치 2" · "한국")과 코드(OW2 · KR) 둘 다 받음.
 	 * position · tier 의 "all" 은 고르지 않음. always 면 deadline 무시(상시모집).
 	 * questions = 지원서 질문 (#102). 빠지면(null) 수정할 때 원래 질문 그대로
+	 * positions = 모집 포지션 여러 개 (#121). 빠지면(null) [position] — 예전 화면
 	 */
 	public record PostingForm(
 			String title,
@@ -140,6 +144,7 @@ public final class PostingDtos {
 			@JsonAlias("gameTitle") String game,
 			String kind,
 			String position,
+			List<String> positions,
 			String tier,
 			String career,
 			String employmentType,

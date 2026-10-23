@@ -54,6 +54,8 @@ import tools.jackson.databind.json.JsonMapper;
  * - 지원서 질문(questions)은 ApplyQuestions 규칙으로 검사해서 저장, 상세에 그대로 (#102)
  * - 대신 올린 공고 (#110): 관리자만 대신 만든 구단(managed)에 등록 · 수정. 같은 폼 검사 + 지원 링크(필수, https · mailto)
  *   · 원문 링크(선택, https) · 허락 메모(필수, 관리자만). 연락처는 없어도 됨. 상세에 org.managed · 두 링크
+ * - 여러 포지션 (#121): positions 1~10개 · 중복 없이 · 각 30자. position 칸은 첫 포지션.
+ *   목록 ?position= · 맞는 공고는 그중 하나라도 같으면
  */
 @Service
 public class PostingService {
@@ -67,6 +69,7 @@ public class PostingService {
 	private static final Duration NEW_APPLICANT_WINDOW = Duration.ofHours(24);
 	private static final ApplicantStats NO_APPLICANTS = new ApplicantStats(0, false);
 	private static final int MATCHES = 20;
+	private static final int MAX_POSITIONS = 10;
 
 	private final PostingRepository postings;
 	private final FileStorage storage;
@@ -201,11 +204,11 @@ public class PostingService {
 				showContact ? p.contactDiscord : null, showContact ? p.contactEmail : null,
 				org.managed() ? true : null);
 		List<OtherPosting> others = postings.others(p.orgId, p.id, OTHER_POSTINGS).stream()
-				.map(o -> new OtherPosting(o.id.toString(), o.title, o.position, o.employmentType, o.deadline,
-						o.status))
+				.map(o -> new OtherPosting(o.id.toString(), o.title, o.position, o.positions, o.employmentType,
+						o.deadline, o.status))
 				.toList();
 		return new JobPostingDetail(p.id.toString(), orgOut, p.title, Game.valueOf(p.game).label(), p.kind,
-				p.position, p.requiredTier, p.employmentType, p.level, Region.valueOf(p.region).label(),
+				p.position, p.positions, p.requiredTier, p.employmentType, p.level, Region.valueOf(p.region).label(),
 				p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others,
 				questions(p.questionsJson), org.managed() ? p.sourceUrl : null,
 				org.managed() ? p.externalApplyUrl : null);
@@ -309,8 +312,8 @@ public class PostingService {
 		p.level = level(need(f.level(), 10, "레벨(level)"));
 		p.game = game(choice(f.game(), "게임(game)"));
 		p.kind = f.kind() == null ? "PLAYER" : kind(f.kind());
-		p.position = need(choice(f.position(), "STAFF".equals(p.kind) ? "직무(position)" : "포지션(position)"), 30,
-				"position");
+		p.positions = positions(f, "STAFF".equals(p.kind) ? "직무" : "포지션");
+		p.position = p.positions.getFirst();
 		// 선수 공고는 요구 티어, 스태프 공고는 요구 경력이 requiredTier 자리에
 		p.requiredTier = "STAFF".equals(p.kind) ? max(f.career(), 30, "career")
 				: "all".equals(strip(f.tier())) ? null : max(f.tier(), 30, "tier");
@@ -339,6 +342,27 @@ public class PostingService {
 		// 목록 카드 설명 = 첫 문단 블록 앞 200자
 		p.description = sections.stream().filter(s -> "text".equals(s.kind())).findFirst()
 				.map(s -> s.body().length() > 200 ? s.body().substring(0, 200) : s.body()).orElse("");
+	}
+
+	/** positions(여러 개) — 빠지면 예전 화면처럼 position 하나. "all" · 빈 값은 버리고, 순서는 보낸 대로 */
+	private static List<String> positions(PostingForm f, String label) {
+		if (f.positions() == null) {
+			return List.of(need(choice(f.position(), label + "(position)"), 30, "position"));
+		}
+		List<String> out = new ArrayList<>();
+		for (String v : f.positions()) {
+			String t = max(v, 30, "positions");
+			if (t != null && !"all".equals(t) && !out.contains(t)) {
+				out.add(t);
+			}
+		}
+		if (out.isEmpty()) {
+			throw invalid(label + "(positions) 을 하나 이상 선택하세요");
+		}
+		if (out.size() > MAX_POSITIONS) {
+			throw invalid(label + "(positions) 는 " + MAX_POSITIONS + "개까지입니다");
+		}
+		return List.copyOf(out);
 	}
 
 	/** always 거나 비었으면 상시모집. 마감일 자정 = 다음 날 0시(올린 사람 시간대) → closes_at */
@@ -440,7 +464,7 @@ public class PostingService {
 	private static JobPosting toJobPosting(PostingData p, boolean withViews) {
 		return new JobPosting(p.id.toString(),
 				new OrgBrief(p.orgId.toString(), p.orgName, p.orgLogoUrl, p.orgVerified, p.orgManaged ? true : null),
-				p.title, Game.valueOf(p.game).label(), p.kind, p.position, p.requiredTier, p.employmentType,
+				p.title, Game.valueOf(p.game).label(), p.kind, p.position, p.positions, p.requiredTier, p.employmentType,
 				p.level, Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt,
 				withViews ? p.views : null, null, null);
 	}
@@ -448,7 +472,7 @@ public class PostingService {
 	/** 내 공고 목록에만 붙는 지원 집계 */
 	private static JobPosting withApplicants(JobPosting j, ApplicantStats s) {
 		return new JobPosting(j.postingId(), j.org(), j.title(), j.gameTitle(), j.kind(), j.position(),
-				j.requiredTier(), j.employmentType(), j.level(), j.region(), j.description(), j.status(),
+				j.positions(), j.requiredTier(), j.employmentType(), j.level(), j.region(), j.description(), j.status(),
 				j.deadline(), j.createdAt(), j.views(), s.count(), s.hasNew());
 	}
 

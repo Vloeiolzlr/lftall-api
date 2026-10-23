@@ -18,10 +18,11 @@ public final class ApplicationDtos {
 	}
 
 	/**
-	 * POST /api/postings/{id}/applications 요청 { message, answers?, consent? }.
+	 * POST /api/postings/{id}/applications 요청 { message, answers?, consent?, position? }.
 	 * 공고에 질문이 있으면 answers 와 consent: true(구단에 답변 제공 동의)가 필요 (#102)
+	 * position = 지원 포지션 (#121). 공고 포지션이 2개 이상이면 필수, 하나면 빼도 그 포지션
 	 */
-	public record ApplyRequest(String message, List<Answer> answers, Boolean consent) {
+	public record ApplyRequest(String message, List<Answer> answers, Boolean consent, String position) {
 	}
 
 	/** POST 응답 { applicationId, appliedAt } */
@@ -31,9 +32,11 @@ public final class ApplicationDtos {
 	/**
 	 * GET /api/postings/{id}/applications/me — MyApplication (status 는 타입에 없어서 안 보냄).
 	 * answers = 내가 낸 지원서 답 (질문 없는 공고였거나 지웠으면 빠짐)
+	 * appliedPosition = 지원 포지션 (#121, 그 전 지원은 빠짐)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record MyApplication(String applicationId, Instant appliedAt, String message, List<StoredAnswer> answers) {
+	public record MyApplication(String applicationId, Instant appliedAt, String message, List<StoredAnswer> answers,
+			String appliedPosition) {
 	}
 
 	/** ApplicationNotice { kind: PASS | FAIL, at } — 선수에게 보낸 결과 알림 한 건 */
@@ -45,6 +48,7 @@ public final class ApplicationDtos {
 	 * 닉네임 ~ 지역은 지원 시점 스냅샷, email · discord 는 지금 값. discord(미연결) · memo(없음)는 빠짐.
 	 * answers = 지원서 답 (질문 순서, 질문 글은 지원 당시 것 · 파일은 /api/applications/files/{id} 주소).
 	 * 공고 마감 90일 뒤 답을 지우면 answers 는 빠지고 answersPurgedAt 이 들어감 (#102)
+	 * appliedPosition = 지원 포지션 (#121, 그 전 지원은 빠짐). position 은 선수 프로필의 주 포지션
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record ApplicationItem(
@@ -64,7 +68,8 @@ public final class ApplicationDtos {
 			String memo,
 			List<Notice> notices,
 			List<StoredAnswer> answers,
-			Instant answersPurgedAt) {
+			Instant answersPurgedAt,
+			String appliedPosition) {
 	}
 
 	/** PATCH 요청 { status } */
