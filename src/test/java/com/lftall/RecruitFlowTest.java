@@ -4,14 +4,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
+
+import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +27,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -251,7 +259,84 @@ class RecruitFlowTest {
 		save(pendingLeader, pendingClan, null, form("Recruit title", "DRAFT", null)).andExpect(status().isNotFound());
 	}
 
+	// #114 사진 0~5장: 순서대로 저장 · 보기, 옛 imageUrl 3칸 = 첫 사진, 6장 · 같은 사진 두 번 · 남의 업로드는 400
+	@Test
+	void 모집_글_사진_여러_장() throws Exception {
+		Cookie leader = signupPlayer("recruit-image-leader@lftall.gg", "RecruitImageLeader");
+		String clanId = approvedClan(leader, "Recruit Image Clan", "RIC", "1129384756102937005");
+		Cookie stranger = signupPlayer("recruit-image-stranger@lftall.gg", "RecruitImageStranger");
+		var urls = new ArrayList<String>();
+		for (int i = 0; i < 6; i++) {
+			urls.add(upload(leader));
+		}
+
+		// 5장 게시 → 상세에 올린 순서대로, 옛 3칸은 첫 사진
+		String id = JsonPath.read(save(leader, clanId, null, withImages(urls.subList(0, 5)))
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.recruitId");
+		mvc.perform(get("/api/recruits/" + id).cookie(stranger))
+				.andExpect(jsonPath("$.images.length()").value(5))
+				.andExpect(jsonPath("$.images[0].url").value(urls.get(0)))
+				.andExpect(jsonPath("$.images[4].url").value(urls.get(4)))
+				.andExpect(jsonPath("$.images[4].width").value(800))
+				.andExpect(jsonPath("$.images[4].height").value(450))
+				.andExpect(jsonPath("$.imageUrl").value(urls.get(0)))
+				.andExpect(jsonPath("$.imageWidth").value(800));
+		assertThat(jdbc.queryForObject("SELECT image_url FROM clan_recruits WHERE id = ?::uuid", String.class, id))
+			.isEqualTo(urls.get(0));
+
+		// 순서 바꾸고 2장만 남기기
+		save(leader, clanId, id, withImages(List.of(urls.get(2), urls.get(0)))).andExpect(status().isOk());
+		mvc.perform(get("/api/recruits/" + id).cookie(leader))
+				.andExpect(jsonPath("$.images.length()").value(2))
+				.andExpect(jsonPath("$.images[0].url").value(urls.get(2)))
+				.andExpect(jsonPath("$.imageUrl").value(urls.get(2)));
+
+		// 6장 · 같은 사진 두 번 · 크기 없음 · 남이 올린 사진 → 400
+		save(leader, clanId, id, withImages(urls)).andExpect(status().isBadRequest());
+		save(leader, clanId, id, withImages(List.of(urls.get(1), urls.get(1)))).andExpect(status().isBadRequest());
+		save(leader, clanId, id, form("Image clan recruiting", "OPEN", null).replace("\"status\"",
+				"\"images\":[{\"url\":\"" + urls.get(1) + "\"}],\"status\"")).andExpect(status().isBadRequest());
+		save(leader, clanId, id, withImages(List.of(upload(stranger)))).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_UPLOAD"));
+
+		// 옛 웹 화면: images 없이 imageUrl 한 장 → images 1장
+		save(leader, clanId, id, form("Image clan recruiting", "OPEN", null).replace("\"status\"",
+				"\"imageUrl\":\"" + urls.get(3) + "\",\"imageWidth\":10,\"imageHeight\":20,\"status\""))
+				.andExpect(status().isOk());
+		mvc.perform(get("/api/recruits/" + id).cookie(leader))
+				.andExpect(jsonPath("$.images.length()").value(1))
+				.andExpect(jsonPath("$.images[0].url").value(urls.get(3)))
+				.andExpect(jsonPath("$.images[0].height").value(20));
+
+		// 사진 빼기 → images [] · 옛 3칸 없음
+		save(leader, clanId, id, withImages(List.of())).andExpect(status().isOk());
+		mvc.perform(get("/api/recruits/" + id).cookie(leader))
+				.andExpect(jsonPath("$.images.length()").value(0))
+				.andExpect(jsonPath("$.imageUrl").doesNotExist());
+	}
+
 	// ─────────── 도우미 ───────────
+
+	/** 게시 폼 + 사진 (모두 800 × 450) */
+	private static String withImages(List<String> urls) {
+		String images = urls.stream()
+			.map(u -> "{\"url\":\"" + u + "\",\"width\":800,\"height\":450}")
+			.collect(Collectors.joining(","));
+		return form("Image clan recruiting", "OPEN", null).replace("\"status\"",
+				"\"images\":[" + images + "],\"status\"");
+	}
+
+	/** 홍보 사진 올리기 (RECRUIT_IMAGE) → 주소 */
+	private String upload(Cookie who) throws Exception {
+		var out = new ByteArrayOutputStream();
+		ImageIO.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "png", out);
+		String body = mvc.perform(multipart("/api/uploads")
+				.file(new MockMultipartFile("file", "recruit.png", "image/png", out.toByteArray()))
+				.param("purpose", "RECRUIT_IMAGE").cookie(who))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.url");
+	}
 
 	private static String form(String title, String status, String closesAt) {
 		return """

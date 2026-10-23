@@ -20,7 +20,8 @@ public final class RecruitDtos {
 
 	/**
 	 * POST /api/clans/{clanId}/recruits · PATCH …/{recruitId} 요청 = RecruitFormValues & { status, closesAt }.
-	 * status 는 DRAFT(임시저장) · OPEN(게시). close("7" · "14" · "30" · "ALWAYS")는 화면용이라 서버는 closesAt 만 봄
+	 * status 는 DRAFT(임시저장) · OPEN(게시). close("7" · "14" · "30" · "ALWAYS")는 화면용이라 서버는 closesAt 만 봄.
+	 * images = 사진 0~5장 (#114). imageUrl · imageWidth · imageHeight 는 옛 웹 화면용 — images 가 없을 때만 한 장으로 봄
 	 */
 	public record RecruitForm(
 			String title,
@@ -30,10 +31,15 @@ public final class RecruitDtos {
 			String body,
 			String close,
 			String closesAt,
+			List<RecruitImage> images,
 			String imageUrl,
 			Integer imageWidth,
 			Integer imageHeight,
 			String status) {
+	}
+
+	/** 모집 글 사진 한 장 — 주소 + 원본 가로 · 세로 (px) */
+	public record RecruitImage(String url, Integer width, Integer height) {
 	}
 
 	/** POST /api/recruits/{id}/join 요청 — interestGames 는 그 클랜 팀 게임 중에서 (0개도 됨), message 0~150자 */
@@ -79,7 +85,7 @@ public final class RecruitDtos {
 
 	/**
 	 * GET /api/recruits/{id} = RecruitDetail (RecruitListItem + 상세).
-	 * 이미지 3칸은 없으면 빠짐, joinCount 는 owner(그 클랜 클랜장 · 운영진)일 때만.
+	 * images = 사진 0~5장, 올린 순서 (#114, 없으면 []). 이미지 3칸은 옛 웹 화면용 첫 사진 — 없으면 빠짐. joinCount 는 owner(그 클랜 클랜장 · 운영진)일 때만.
 	 * teams[].record 는 "18승 7패" 대신 { w, l } (2026-10-12 결정, BACKEND.md 10장).
 	 * 운영자가 대신 올린 글(#112)만 managed · sourceUrl(클랜이 올린 원문) · externalJoinUrl("가입하러 가기" 주소),
 	 * 그 클랜 팀은 league null · record 0/0
@@ -102,6 +108,7 @@ public final class RecruitDtos {
 			String founded,
 			List<DetailTeam> teams,
 			String body,
+			List<RecruitImage> images,
 			@JsonInclude(JsonInclude.Include.NON_NULL) String imageUrl,
 			@JsonInclude(JsonInclude.Include.NON_NULL) Integer imageWidth,
 			@JsonInclude(JsonInclude.Include.NON_NULL) Integer imageHeight,

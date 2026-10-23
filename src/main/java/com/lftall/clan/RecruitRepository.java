@@ -15,10 +15,13 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.clan.RecruitDtos.RecruitImage;
+
 /**
  * 클랜원 모집 글 = clan_recruits 표. 지운 글(deleted_at)은 어디서도 안 읽음.
  * status 는 "지금 모집 중인가" 로 읽음: 마감일 자정(closes_at)이 지났으면 DB 값이 OPEN 이어도 CLOSED (공고와 같음).
- * 게시 중(OPEN) 글은 클랜당 1개 — uq_clan_recruits_open (V10)
+ * 게시 중(OPEN) 글은 클랜당 1개 — uq_clan_recruits_open (V10).
+ * 사진은 images(jsonb, V28)에 JSON 문자열로. 옛 image_url · image_width · image_height 에는 첫 사진을 같이 씀 (옛 서버 · 안 쓰는 파일 정리용)
  */
 @Repository
 public class RecruitRepository {
@@ -27,15 +30,15 @@ public class RecruitRepository {
 	 * 모집 글 1개 (status 는 마감일을 반영한 값). sourceUrl · permissionNote 는 운영자가 대신 올린 글만 (#112)
 	 */
 	record RecruitRow(UUID id, UUID clanId, String title, List<String> extraGames, List<String> activities,
-			List<String> conditions, String body, String imageUrl, Integer imageWidth, Integer imageHeight,
+			List<String> conditions, String body, String imagesJson,
 			String status, LocalDate closesOn, long views, boolean hidden, Instant postedAt, Instant createdAt,
 			String sourceUrl, String permissionNote) {
 	}
 
-	/** 저장할 값 (서비스가 검사 · 정리한 뒤) */
+	/** 저장할 값 (서비스가 검사 · 정리한 뒤). first = 첫 사진 (없으면 null) — 옛 이미지 3칸에 씀 */
 	record RecruitData(String title, List<String> extraGames, List<String> activities, List<String> conditions,
-			String body, String imageUrl, Integer imageWidth, Integer imageHeight, String status, LocalDate closesOn,
-			String closesTz, Instant closesAt) {
+			String body, String imagesJson, RecruitImage first, String status, LocalDate closesOn, String closesTz,
+			Instant closesAt) {
 	}
 
 	/**
@@ -188,24 +191,24 @@ public class RecruitRepository {
 	public UUID insert(UUID clanId, UUID authorUserId, RecruitData d) {
 		return jdbc.queryForObject("""
 				INSERT INTO clan_recruits (clan_id, author_user_id, title, extra_games, activities, conditions, body,
-				                           image_url, image_width, image_height, status, closes_on, closes_tz, closes_at,
-				                           posted_at)
-				VALUES (?, ?, ?, ?::text[], ?::text[], ?::text[], ?, ?, ?, ?, ?, ?, ?, ?,
+				                           images, image_url, image_width, image_height, status, closes_on, closes_tz,
+				                           closes_at, posted_at)
+				VALUES (?, ?, ?, ?::text[], ?::text[], ?::text[], ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?,
 				        CASE WHEN ? = 'OPEN' THEN now() END)
 				RETURNING id""", UUID.class, clanId, authorUserId, d.title(), array(d.extraGames()),
-				array(d.activities()), array(d.conditions()), d.body(), d.imageUrl(), d.imageWidth(), d.imageHeight(),
-				d.status(), d.closesOn(), d.closesTz(), timestamp(d.closesAt()), d.status());
+				array(d.activities()), array(d.conditions()), d.body(), d.imagesJson(), url(d.first()),
+				width(d.first()), height(d.first()), d.status(), d.closesOn(), d.closesTz(), timestamp(d.closesAt()), d.status());
 	}
 
 	/** 폼 값 바꾸기. 처음 게시하면 posted_at = 지금 (views · hidden 은 그대로) */
 	public void update(UUID id, RecruitData d) {
 		jdbc.update("""
 				UPDATE clan_recruits SET title = ?, extra_games = ?::text[], activities = ?::text[],
-				       conditions = ?::text[], body = ?, image_url = ?, image_width = ?, image_height = ?, status = ?,
-				       closes_on = ?, closes_tz = ?, closes_at = ?,
+				       conditions = ?::text[], body = ?, images = ?::jsonb, image_url = ?, image_width = ?,
+				       image_height = ?, status = ?, closes_on = ?, closes_tz = ?, closes_at = ?,
 				       posted_at = CASE WHEN ? = 'OPEN' THEN coalesce(posted_at, now()) ELSE posted_at END
 				WHERE id = ?""", d.title(), array(d.extraGames()), array(d.activities()), array(d.conditions()),
-				d.body(), d.imageUrl(), d.imageWidth(), d.imageHeight(), d.status(), d.closesOn(), d.closesTz(),
+				d.body(), d.imagesJson(), url(d.first()), width(d.first()), height(d.first()), d.status(), d.closesOn(), d.closesTz(),
 				timestamp(d.closesAt()), d.status(), id);
 	}
 
@@ -254,9 +257,7 @@ public class RecruitRepository {
 	private RecruitRow row(ResultSet rs, int i) throws SQLException {
 		return new RecruitRow(rs.getObject("id", UUID.class), rs.getObject("clan_id", UUID.class),
 				rs.getString("title"), strings(rs, "extra_games"), strings(rs, "activities"),
-				strings(rs, "conditions"), rs.getString("body"), rs.getString("image_url"),
-				rs.getObject("image_width", Integer.class), rs.getObject("image_height", Integer.class),
-				rs.getString("live_status"), rs.getObject("closes_on", LocalDate.class), rs.getLong("views"),
+				strings(rs, "conditions"), rs.getString("body"), rs.getString("images"), rs.getString("live_status"), rs.getObject("closes_on", LocalDate.class), rs.getLong("views"),
 				rs.getObject("hidden_at") != null, instant(rs, "posted_at"), instant(rs, "created_at"),
 				rs.getString("source_url"), rs.getString("permission_note"));
 	}
@@ -273,6 +274,18 @@ public class RecruitRepository {
 
 	private static String[] array(List<String> values) {
 		return values.toArray(String[]::new);
+	}
+
+	private static String url(RecruitImage i) {
+		return i == null ? null : i.url();
+	}
+
+	private static Integer width(RecruitImage i) {
+		return i == null ? null : i.width();
+	}
+
+	private static Integer height(RecruitImage i) {
+		return i == null ? null : i.height();
 	}
 
 	private static OffsetDateTime timestamp(Instant at) {
