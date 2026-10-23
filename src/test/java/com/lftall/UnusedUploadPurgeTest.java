@@ -97,12 +97,31 @@ class UnusedUploadPurgeTest {
 		String recordedKey = recorded.substring(recorded.indexOf("avatar/"));
 
 		assertThat(job.purgeStrays(Instant.now().plusSeconds(60), prefix)).isEqualTo(2);
-		assertThat(storage.keysOlderThan(false, prefix, Instant.now().plusSeconds(60), 10)).isEmpty();
-		assertThat(storage.keysOlderThan(true, prefix, Instant.now().plusSeconds(60), 10)).isEmpty();
+		assertThat(storage.keysOlderThan(false, prefix, Instant.now().plusSeconds(60))).isEmpty();
+		assertThat(storage.keysOlderThan(true, prefix, Instant.now().plusSeconds(60))).isEmpty();
 		// 기록 있는 파일은 기간이 지나도 남음
 		assertThat(job.purgeStrays(Instant.now().plusSeconds(60), recordedKey)).isZero();
 		assertThat(fileStatus(recorded)).isEqualTo(200);
-		assertThat(storage.keysOlderThan(false, recordedKey, Instant.now().plusSeconds(60), 10)).containsExactly(recordedKey);
+		assertThat(storage.keysOlderThan(false, recordedKey, Instant.now().plusSeconds(60))).containsExactly(recordedKey);
+	}
+
+	@Test
+	void 기록_있는_파일이_한도보다_많아도_뒤쪽_기록_없는_파일을_삭제() throws Exception {
+		signupPlayer("purge-l@lftall.gg", "PurgeL");
+		UUID owner = jdbc.queryForObject("SELECT id FROM users WHERE email = 'purge-l@lftall.gg'", UUID.class);
+		// 이름 순으로 기록 있는 파일 3개가 앞, 기록 없는 파일이 맨 뒤. 한도 2 로 돌림 (#120: 예전엔 앞 2개만 보고 끝)
+		String prefix = "limit-" + UUID.randomUUID() + "/";
+		for (String name : new String[] { "a.png", "b.png", "c.png" }) {
+			storage.put(false, prefix + name, new byte[] { 1 }, "image/png");
+			jdbc.update("""
+					INSERT INTO uploads (owner_user_id, purpose, storage_key, content_type, size_bytes)
+					VALUES (?, 'AVATAR', ?, 'image/png', 1)""", owner, prefix + name);
+		}
+		storage.put(false, prefix + "z.png", new byte[] { 1 }, "image/png");
+
+		assertThat(job.purgeStrays(Instant.now().plusSeconds(60), prefix, 2)).isEqualTo(1);
+		assertThat(storage.keysOlderThan(false, prefix, Instant.now().plusSeconds(60)))
+				.containsExactly(prefix + "a.png", prefix + "b.png", prefix + "c.png");
 	}
 
 	private void setAvatar(Cookie me, String url) throws Exception {
