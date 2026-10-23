@@ -21,7 +21,8 @@ import org.springframework.stereotype.Repository;
 public class ApplicationRepository {
 
 	/** 지원할 · 지원자를 볼 공고. status 는 지금 상태 (마감일 지남 → CLOSED) */
-	record PostingRef(UUID id, String kind, UUID ownerUserId, String status, boolean hidden, String questionsJson) {
+	record PostingRef(UUID id, String kind, UUID ownerUserId, String status, boolean hidden, String questionsJson,
+			List<String> positions) {
 	}
 
 	/** 지원하는 선수 프로필 (스냅샷 재료). 값은 DB 모양(OW2 · KR) */
@@ -50,7 +51,7 @@ public class ApplicationRepository {
 
 	public Optional<PostingRef> findPosting(UUID postingId) {
 		return jdbc.query("""
-				SELECT p.id, p.kind, o.owner_user_id, p.questions,
+				SELECT p.id, p.kind, o.owner_user_id, p.questions, p.positions,
 				       CASE WHEN p.status = 'OPEN' AND (p.closes_at IS NULL OR p.closes_at > now())
 				            THEN 'OPEN' ELSE 'CLOSED' END AS live_status,
 				       (p.hidden_at IS NOT NULL OR o.hidden_at IS NOT NULL) AS hidden
@@ -58,7 +59,8 @@ public class ApplicationRepository {
 				WHERE p.id = ?""",
 				(rs, i) -> new PostingRef(rs.getObject("id", UUID.class), rs.getString("kind"),
 						rs.getObject("owner_user_id", UUID.class), rs.getString("live_status"),
-						rs.getBoolean("hidden"), rs.getString("questions")),
+						rs.getBoolean("hidden"), rs.getString("questions"),
+						Arrays.asList((String[]) rs.getArray("positions").getArray())),
 				postingId).stream().findFirst();
 	}
 

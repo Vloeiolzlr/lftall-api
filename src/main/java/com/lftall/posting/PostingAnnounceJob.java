@@ -91,8 +91,8 @@ public class PostingAnnounceJob {
 
 	private List<Row> due() {
 		return jdbc.query("""
-				SELECT p.id, p.title, o.name AS org, o.verified, o.managed, p.kind, p.game, p.position,
-				       p.required_tier, p.employment_type, p.level, p.region, p.deadline, p.created_at
+				SELECT p.id, p.title, o.name AS org, o.verified, o.managed, p.kind, p.game,
+				       array_to_string(p.positions, ' · ') AS position, p.required_tier, p.employment_type, p.level, p.region, p.deadline, p.created_at
 				  FROM postings p JOIN orgs o ON o.id = p.org_id
 				 WHERE p.discord_posted_at IS NULL AND p.status = 'OPEN' AND p.hidden_at IS NULL
 				   AND p.created_at > now() - interval '1 day'
