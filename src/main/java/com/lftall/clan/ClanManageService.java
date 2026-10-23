@@ -94,9 +94,10 @@ public class ClanManageService {
 		if (s == null) {
 			throw invalid("바꿀 설정을 보내 주세요");
 		}
-		boolean leaderFields = s.name() != null || s.tag() != null || s.intro() != null || s.schedule() != null;
+		boolean leaderFields = s.name() != null || s.tag() != null || s.intro() != null || s.schedule() != null
+				|| s.logoUrl() != null;
 		if (leaderFields && !"LEADER".equals(role)) {
-			throw notLeader("이름 · 태그 · 소개 · 정기 활동은 클랜장만 바꿀 수 있습니다");
+			throw notLeader("이름 · 태그 · 소개 · 정기 활동 · 로고는 클랜장만 바꿀 수 있습니다");
 		}
 
 		// 이름 · 태그 (합쳐서 30일에 1번)
@@ -125,6 +126,9 @@ public class ClanManageService {
 		}
 		if (s.schedule() != null) {
 			manage.updateSchedule(clan.id(), max(s.schedule(), 200, "정기 활동(schedule)"));
+		}
+		if (s.logoUrl() != null) { // #118
+			clans.updateLogo(clan.id(), profiles.logo(s.logoUrl(), clan.logoUrl(), viewer.userId()));
 		}
 
 		// 모집 (운영진도)

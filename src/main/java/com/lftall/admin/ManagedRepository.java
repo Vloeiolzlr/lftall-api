@@ -159,6 +159,13 @@ public class ManagedRepository {
 				tag).stream().findFirst();
 	}
 
+	/** 넘겨받는 클랜에 로고가 없으면 대신 만든 클랜 로고를 이어받음 (#118) */
+	public void inheritLogo(UUID fromClanId, UUID toClanId) {
+		jdbc.update("""
+				UPDATE clans SET logo_url = (SELECT logo_url FROM clans WHERE id = ?)
+				 WHERE id = ? AND logo_url IS NULL""", fromClanId, toClanId);
+	}
+
 	/**
 	 * 대신 올린 모집 글을 모두 넘겨받을 클랜으로 옮김 (작성자 = 그 클랜장). 그 클랜에 게시 중 글이 이미 있으면
 	 * 옮기는 게시 중 글은 마감으로 (클랜당 게시 중 1개 — uq_clan_recruits_open). 원문 링크 · 허락 메모는 기록으로 남김.

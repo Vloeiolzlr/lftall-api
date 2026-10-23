@@ -25,7 +25,7 @@ public class ClanRepository {
 	record ClanRow(UUID id, String tag, String name, String intro, String about, Integer foundedYear,
 			String schedule, String voice, String discordServerId, String discordInvite, UUID leaderUserId,
 			String status, String recruitResponse, Instant activeAt, Instant createdAt, boolean managed,
-			String externalJoinUrl) {
+			String externalJoinUrl, String logoUrl) {
 	}
 
 	/** 게임 팀. leadPlayerId = 팀장의 선수 프로필 id (대신 만든 클랜 팀은 null), status = PENDING · ACTIVE · MANAGED */
@@ -53,7 +53,7 @@ public class ClanRepository {
 			c.id, c.tag::text AS tag, c.name, c.intro, c.about, c.founded_year, c.schedule, c.voice,
 			c.discord_server_id, c.discord_invite, c.leader_user_id, c.status, c.recruit_response,
 			coalesce(c.last_active_at, c.verified_at, c.created_at) AS active_at, c.created_at, c.managed,
-			c.external_join_url""";
+			c.external_join_url, c.logo_url""";
 
 	private static final String TEAM_SELECT = """
 			SELECT t.*, p.id AS lead_player_id FROM clan_teams t
@@ -235,11 +235,25 @@ public class ClanRepository {
 	// ─────────── 쓰기 (등록 · 가입) ───────────
 
 	/** 클랜 1줄 (PENDING). 태그 · 디스코드 중복은 uq_clans_tag · uq_clans_discord 에 걸림 (DuplicateKeyException) */
-	public UUID insertClan(String tag, String name, String intro, String discordServerId, UUID leaderUserId) {
+	public UUID insertClan(String tag, String name, String intro, String discordServerId, UUID leaderUserId,
+			String logoUrl) {
 		return jdbc.queryForObject("""
-				INSERT INTO clans (tag, name, intro, discord_server_id, leader_user_id)
-				VALUES (?, ?, ?, ?, ?) RETURNING id""", UUID.class, tag, name, intro, discordServerId,
-				leaderUserId);
+				INSERT INTO clans (tag, name, intro, discord_server_id, leader_user_id, logo_url)
+				VALUES (?, ?, ?, ?, ?, ?) RETURNING id""", UUID.class, tag, name, intro, discordServerId,
+				leaderUserId, logoUrl);
+	}
+
+	/** 로고 바꾸기 (#118) — null = 지움 */
+	public void updateLogo(UUID clanId, String logoUrl) {
+		jdbc.update("UPDATE clans SET logo_url = ? WHERE id = ?", logoUrl, clanId);
+	}
+
+	/** 이 회원이 이 용도로 올린 공개 파일인지 (로고 확인) */
+	public boolean ownsPublicUpload(UUID userId, String purpose, String storageKey) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM uploads
+				               WHERE owner_user_id = ? AND purpose = ? AND storage_key = ? AND NOT is_private)""",
+				Boolean.class, userId, purpose, storageKey));
 	}
 
 	public void insertMember(UUID clanId, UUID userId, String role) {
@@ -297,16 +311,18 @@ public class ClanRepository {
 	// ─────────── 대신 만든 클랜 (#112) ───────────
 
 	/** 대신 만든 클랜 1줄 — 클랜장 · 디스코드 서버 없이 바로 APPROVED (인증 표시는 verified_at 이 없어서 안 붙음) */
-	public UUID insertManagedClan(String tag, String name, String intro, String externalJoinUrl) {
+	public UUID insertManagedClan(String tag, String name, String intro, String externalJoinUrl, String logoUrl) {
 		return jdbc.queryForObject("""
-				INSERT INTO clans (tag, name, intro, managed, external_join_url, status)
-				VALUES (?, ?, ?, true, ?, 'APPROVED') RETURNING id""", UUID.class, tag, name, intro, externalJoinUrl);
+				INSERT INTO clans (tag, name, intro, managed, external_join_url, logo_url, status)
+				VALUES (?, ?, ?, true, ?, ?, 'APPROVED') RETURNING id""", UUID.class, tag, name, intro, externalJoinUrl,
+				logoUrl);
 	}
 
-	public void updateManagedClan(UUID clanId, String tag, String name, String intro, String externalJoinUrl) {
+	public void updateManagedClan(UUID clanId, String tag, String name, String intro, String externalJoinUrl,
+			String logoUrl) {
 		jdbc.update("""
-				UPDATE clans SET tag = ?, name = ?, intro = ?, external_join_url = ?
-				WHERE id = ? AND managed""", tag, name, intro, externalJoinUrl, clanId);
+				UPDATE clans SET tag = ?, name = ?, intro = ?, external_join_url = ?, logo_url = ?
+				WHERE id = ? AND managed""", tag, name, intro, externalJoinUrl, logoUrl, clanId);
 	}
 
 	/** 게임 팀을 통째로 바꿈 — MANAGED 팀은 명단 · 대전이 없어서 지우고 다시 넣어도 됨 */
@@ -333,7 +349,7 @@ public class ClanRepository {
 				rs.getString("schedule"), rs.getString("voice"), rs.getString("discord_server_id"),
 				rs.getString("discord_invite"), rs.getObject("leader_user_id", UUID.class), rs.getString("status"),
 				rs.getString("recruit_response"), instant(rs, "active_at"), instant(rs, "created_at"),
-				rs.getBoolean("managed"), rs.getString("external_join_url"));
+				rs.getBoolean("managed"), rs.getString("external_join_url"), rs.getString("logo_url"));
 	}
 
 	private TeamRow team(ResultSet rs, int i) throws SQLException {

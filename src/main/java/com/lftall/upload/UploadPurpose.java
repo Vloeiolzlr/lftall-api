@@ -11,6 +11,7 @@ public enum UploadPurpose {
 	AVATAR(5, FileType.IMAGES, false), // 프로필 사진
 	HIGHLIGHT(10, FileType.IMAGES, false), // 하이라이트 썸네일
 	ORG_LOGO(5, FileType.IMAGES, false), // 구단 로고
+	CLAN_LOGO(5, FileType.IMAGES, false), // 클랜 로고 (#118)
 	VERIFY_DOC(10, FileType.DOCS, true), // 구단 인증 서류 — 비공개, 관리자만
 	POSTING_IMAGE(10, FileType.IMAGES, false), // 공고 이미지 블록
 	RECRUIT_IMAGE(10, FileType.IMAGES, false), // 클랜 홍보 이미지 (비율 자유)
