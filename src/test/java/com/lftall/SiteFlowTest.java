@@ -264,6 +264,51 @@ class SiteFlowTest {
 
 	// ─────────── 도우미 ───────────
 
+	@Test
+	void 공지_새글수_읽음은_계정기준() throws Exception {
+		Cookie home = signupPlayer("site-read@lftall.gg", "SiteReader");
+
+		// 로그인 없이는 401
+		mvc.perform(get("/api/notices/unread")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/api/notices/seen")).andExpect(status().isUnauthorized());
+
+		// 공지사항을 열면 0 (다른 테스트가 올린 공지가 있어도)
+		mvc.perform(post("/api/notices/seen").cookie(home)).andExpect(status().isNoContent());
+		unread(home, 0);
+
+		// 새 공지 게시 → 1 (처리 기록을 세는 다른 테스트가 있어서 DB 에 바로 넣음)
+		jdbc.update("INSERT INTO notices (kind, title, status, published_at) VALUES ('UPDATE', 'Read check', 'PUBLISHED', now())");
+		unread(home, 1);
+
+		// 다른 기기(새 세션)로 로그인해도 같은 1, 거기서 열면 집에서도 0
+		Cookie pcRoom = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"site-read@lftall.gg\",\"password\":\"Passw0rd!23\"}"))
+				.andExpect(status().isOk()).andReturn().getResponse().getCookie("lftall_session");
+		assertThat(pcRoom.getValue()).isNotEqualTo(home.getValue());
+		unread(pcRoom, 1);
+		mvc.perform(post("/api/notices/seen").cookie(pcRoom)).andExpect(status().isNoContent());
+		unread(home, 0);
+
+		// 아직 안 연 회원: 3일 이내 공지만 셈 — 5일 전 게시로 바꾸면 빠짐
+		Cookie fresh = signupPlayer("site-read2@lftall.gg", "SiteReader2");
+		int before = count(fresh);
+		assertThat(before).isPositive();
+		jdbc.update("UPDATE notices SET published_at = now() - interval '5 days' WHERE title = 'Read check'");
+		unread(fresh, before - 1);
+
+		// 공지 목록 개수를 보는 다른 테스트를 위해 지움
+		jdbc.update("DELETE FROM notices WHERE title = 'Read check'");
+	}
+
+	private int count(Cookie user) throws Exception {
+		return JsonPath.read(mvc.perform(get("/api/notices/unread").cookie(user)).andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString(), "$.count");
+	}
+
+	private void unread(Cookie user, int expected) throws Exception {
+		assertThat(count(user)).isEqualTo(expected);
+	}
+
 	private ResultActions save(Cookie admin, String slot, List<String> items) throws Exception {
 		return mvc.perform(put("/api/admin/banners/" + slot).cookie(admin).contentType(MediaType.APPLICATION_JSON)
 				.content("{\"items\":[" + String.join(",", items) + "]}"));
