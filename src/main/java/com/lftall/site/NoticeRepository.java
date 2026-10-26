@@ -140,6 +140,20 @@ public class NoticeRepository {
 				NoticeRepository::row, id).stream().findFirst();
 	}
 
+	/** 새 글 수 — since(한국 날짜 3일 전 0시) 이후 게시 + 이 회원이 공지사항을 마지막으로 연 뒤 게시 (#124) */
+	public int unread(UUID userId, Instant since) {
+		Integer n = jdbc.queryForObject("""
+				SELECT count(*) FROM notices
+				WHERE status = 'PUBLISHED' AND COALESCE(published_at, updated_at) >= ?
+				  AND COALESCE(published_at, updated_at) > COALESCE((SELECT notices_seen_at FROM users WHERE id = ?), '-infinity')""",
+				Integer.class, ts(since), userId);
+		return n == null ? 0 : n;
+	}
+
+	public void markSeen(UUID userId, Instant at) {
+		jdbc.update("UPDATE users SET notices_seen_at = ? WHERE id = ?", ts(at), userId);
+	}
+
 	public Optional<Row> pinned() {
 		return jdbc.query("SELECT " + COLUMNS + " FROM notices WHERE status = 'PUBLISHED' AND pinned",
 				NoticeRepository::row).stream().findFirst();

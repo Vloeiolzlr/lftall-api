@@ -3,19 +3,27 @@ package com.lftall.site;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
 import com.lftall.site.SiteDtos.Notice;
+import com.lftall.site.SiteDtos.NoticeUnread;
 import com.lftall.site.SiteDtos.PublicBanner;
 
 /**
  * 로그인 없이 보는 배너 · 공지 (6-7, #49). GET /api/** 는 SecurityConfig 가 모두 허용
  * - GET /api/banners?slot=hero|band|list → 지금 노출 중인 배너 (노출 순서)
  * - GET /api/notices?kind= · /api/notices/{id} · /api/notices/pinned → 게시 중인 공지만 (없으면 404 → 프론트가 null)
+ * - GET /api/notices/unread → { count } 안 본 새 글 수 · POST /api/notices/seen → 204 공지사항을 열었음 (#124, 로그인 필요)
  */
 @RestController
 public class SiteController {
@@ -42,6 +50,20 @@ public class SiteController {
 	@GetMapping("/api/notices/pinned")
 	public Notice pinned() {
 		return notices.pinned();
+	}
+
+	// GET /api/** 는 열려 있어서 로그인은 여기서 확인 (없으면 401)
+	@GetMapping("/api/notices/unread")
+	@PreAuthorize("isAuthenticated()")
+	public NoticeUnread unread(@AuthenticationPrincipal AuthSession me) {
+		return new NoticeUnread(notices.unread(me.userId()));
+	}
+
+	@PostMapping("/api/notices/seen")
+	@PreAuthorize("isAuthenticated()")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void seen(@AuthenticationPrincipal AuthSession me) {
+		notices.seen(me.userId());
 	}
 
 	@GetMapping("/api/notices/{id}")

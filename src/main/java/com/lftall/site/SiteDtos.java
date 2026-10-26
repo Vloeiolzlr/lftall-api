@@ -114,6 +114,10 @@ public final class SiteDtos {
 
 	/** GET /api/notices · /api/notices/{id} · /api/notices/pinned. publishedAt = 한국 날짜, summary · info 는 없으면 빠짐 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
+	/** GET /api/notices/unread (#124) */
+	public record NoticeUnread(int count) {
+	}
+
 	public record Notice(String noticeId, String kind, String title, String summary, String body, List<InfoRow> info,
 			boolean pinned, String publishedAt, Instant updatedAt) {
 	}
