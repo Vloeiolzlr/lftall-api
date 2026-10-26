@@ -1,6 +1,7 @@
 package com.lftall.site;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -39,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 내리기: 게시 중 · 예약만 (409 NOTICE_NOT_LIVE), 띠 해제. 삭제: 임시저장 · 종료만 (409 NOTICE_LIVE)
  * - summary 는 null, info 는 [] 그대로 (관리자 화면에 칸이 없음)
  * - 처리 기록 SITE (공지 임시저장 · 게시 · 예약 · 수정 · 내리기 · 삭제), 바로가기 notices
+ * - 새 글 수 (#124): 게시일(한국 날짜)이 오늘부터 3일 이내이고, 회원이 공지사항을 마지막으로 연 뒤 게시된 공지. 열면 지금 시각으로 기록
  */
 @Service
 public class NoticeService {
@@ -225,6 +227,19 @@ public class NoticeService {
 	@Transactional(readOnly = true)
 	public Notice published(UUID id) {
 		return repo.published(id).map(this::notice).orElseThrow(ApiException::notFound);
+	}
+
+	/** 안 본 새 글 수 — 프론트 isNewNotice 와 같은 "게시 3일 이내" (한국 날짜 기준) */
+	@Transactional(readOnly = true)
+	public int unread(UUID userId) {
+		Instant since = LocalDate.now(BannerService.ZONE).minusDays(3).atStartOfDay(BannerService.ZONE).toInstant();
+		return repo.unread(userId, since);
+	}
+
+	/** 공지사항을 열었음 — 그때까지 게시된 공지는 새 글에서 빠짐 */
+	@Transactional
+	public void seen(UUID userId) {
+		repo.markSeen(userId, Instant.now());
 	}
 
 	/** 상단 띠 공지 — 없으면 404 (프론트가 null 로 바꿈) */
