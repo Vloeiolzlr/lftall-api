@@ -78,13 +78,14 @@ public class ReportRepository {
 					.stream().findFirst();
 			case PROFILE -> jdbc.query("""
 					SELECT p.user_id, p.nickname::text AS nickname, p.bio, p.game, p.position, p.level,
-					       p.hidden_at IS NULL AS visible, u.created_at
-					  FROM player_profiles p JOIN users u ON u.id = p.user_id
+					       p.hidden_at IS NULL AS visible, COALESCE(u.created_at, p.created_at) AS created_at, p.managed
+					  FROM player_profiles p LEFT JOIN users u ON u.id = p.user_id
 					 WHERE p.id = ?""", (rs, i) -> {
 				String game = game(rs.getString("game"));
 				String nick = rs.getString("nickname");
 				return new Target(kind, id, uuid(rs, 1), null, rs.getBoolean("visible"),
-						game == null ? nick : nick + " · " + game, nick, "선수 회원",
+						game == null ? nick : nick + " · " + game, nick,
+						rs.getBoolean("managed") ? "운영자 등록 · 미가입 선수" : "선수 회원",
 						tags(game, rs.getString("position"), level(rs.getString("level"))), rs.getString("bio"),
 						instant(rs, "created_at"), null);
 			}, id).stream().findFirst();

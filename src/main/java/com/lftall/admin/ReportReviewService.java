@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   경고는 3 · 6 · 9 … 회째에 자동 7일 정지 (경고 수는 안 줄임), 정지는 이미 더 길게 정지 중이면 긴 쪽 유지
  * - 주인: 관리자 안내문 그대로 (NOTICE, 스위치 무시 사이트 + DM + 이메일). 신고자: 결과만 (REPORT, 스위치대로)
  * - 처리 기록 남김 (바로가기 reports). 이미 처리된 묶음 → 409 ALREADY_DECIDED
- * - 운영자가 대신 만든 구단(#110)의 공고 · 구단: 숨김만 (경고 · 정지는 409 NO_MEMBER_TO_SANCTION), 주인 알림 없음
+ * - 운영자가 대신 만든 구단(#110)의 공고 · 구단 · 클랜(#112) · 선수(#126): 숨김만 (경고 · 정지는 409 NO_MEMBER_TO_SANCTION), 주인 알림 없음
  */
 @Service
 public class ReportReviewService {
@@ -95,9 +95,9 @@ public class ReportReviewService {
 		}
 		CaseRow c = open(caseId);
 		Target t = repo.target(c.kind(), c.targetId()).orElseThrow(ApiException::notFound);
-		if (t.ownerUserId() == null && !"HIDE".equals(action)) { // 대신 만든 구단 (#110) · 클랜 (#112) — 제재할 회원이 없음
+		if (t.ownerUserId() == null && !"HIDE".equals(action)) { // 대신 만든 구단 (#110) · 클랜 (#112) · 선수 (#126) — 제재할 회원이 없음
 			throw new ApiException(HttpStatus.CONFLICT, "NO_MEMBER_TO_SANCTION",
-					"운영자가 대신 올린 팀이라 경고 · 정지할 회원이 없습니다. 숨김으로 처리해 주세요");
+					"운영자가 대신 올린 팀 · 선수라 경고 · 정지할 회원이 없습니다. 숨김으로 처리해 주세요");
 		}
 		String reason = repo.topReason(c.id());
 		String message = body.ownerMessage().trim();
