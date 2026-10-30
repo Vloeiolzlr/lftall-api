@@ -1,5 +1,7 @@
 package com.lftall.player;
 
+import java.time.Year;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,6 +20,7 @@ import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
+import com.lftall.player.PlayerDtos.ManagedPlayer;
 import com.lftall.player.PlayerDtos.PlayerAward;
 import com.lftall.player.PlayerDtos.PlayerLink;
 import com.lftall.player.PlayerDtos.PlayerProfile;
@@ -37,12 +40,17 @@ import tools.jackson.databind.json.JsonMapper;
  * - discord(연결한 디스코드 아이디): 비로그인 → 뺌 · 로그인 → 영입 제안 받기가 켜졌을 때만 · 본인 → 항상
  * - 수정은 본인(PLAYER)만, 보낸 필드만 바꿈. 사진 url 은 내가 그 용도로 올린 파일이어야 함
  * - 관리자 수정 (#100): 회원 관리에서 같은 칸 전부. 사진 · 하이라이트 썸네일은 지우기만 (새 파일로 바꾸면 400)
+ * - 대신 등록 (#126, 2026-10-29 결정 — /player-proxy 1~10 모두 A): 운영자가 본인 허락을 받고 회원 없이 만든 프로필 (managed).
+ *   같은 칸 + 연락처(contact, 로그인한 사람에게만 — discord 와 같은 규칙) + 허락 메모(필수, 관리자만).
+ *   만 14세 이상 확인 필수, 태어난 해로 14세 미만이 분명하면 400 UNDER_14. 사진은 그 관리자가 올린 파일.
+ *   닉네임 중복 검사에서 빠짐 (본인이 같은 닉네임으로 가입 가능). 넘겨주기 = 가입 때 생긴 빈 프로필 대신 이 프로필을 그 회원에게 붙임
  */
 @Service
 public class PlayerService {
 
 	private static final int MAX_ITEMS = 30; // 팀 이력 · 성적 · 링크 · 다른 포지션 티어 각각
 	private static final int LIST_LIMIT = 500; // 선수 찾기 목록 최대 인원 (화면에서 거름)
+	private static final int MIN_AGE = 14; // 대신 등록할 수 있는 나이 (14세 미만은 법정대리인 동의 필요)
 
 	private final PlayerRepository players;
 	private final FileStorage storage;
@@ -89,14 +97,16 @@ public class PlayerService {
 		for (PlayerData p : players.findListed(LIST_LIMIT)) {
 			String game = Game.valueOf(p.game).label();
 			String region = Region.valueOf(p.region).label();
+			Boolean managed = p.managed ? Boolean.TRUE : null;
 			if (p.roles.contains("PLAYER")) {
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "PLAYER", p.level, game, p.position,
-						p.currentTier, region, p.career == null ? "" : p.career, p.picks, p.openToOffers, p.avatarUrl));
+						p.currentTier, region, p.career == null ? "" : p.career, p.picks, p.openToOffers, p.avatarUrl,
+						managed));
 			}
 			if (p.roles.contains("STAFF")) {
 				String career = p.staffCareer == null ? "" : p.staffCareer;
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "STAFF", p.level, game, p.staffPosition,
-						career, region, career, p.staffNote, p.openToOffers, p.avatarUrl));
+						career, region, career, p.staffNote, p.openToOffers, p.avatarUrl, managed));
 			}
 		}
 		return out;
@@ -121,7 +131,7 @@ public class PlayerService {
 	@Transactional
 	public PlayerProfile update(String id, AuthSession viewer, Map<String, Object> body) {
 		PlayerData p = findOwned(id, viewer);
-		save(p, body, false);
+		save(p, body, p.userId);
 		return toProfile(players.findById(p.id).orElseThrow(), viewer, true);
 	}
 
@@ -135,12 +145,98 @@ public class PlayerService {
 	@Transactional
 	public PlayerProfile adminUpdate(UUID userId, Map<String, Object> body) {
 		PlayerData p = players.findByUserId(userId).orElseThrow(ApiException::notFound);
-		save(p, body, true);
+		save(p, body, null);
 		return toProfile(players.findById(p.id).orElseThrow(), null, true);
 	}
 
-	/** 보낸 키만 바꾸고 저장. byAdmin = 관리자 수정 (사진은 지우기만) */
-	private void save(PlayerData p, Map<String, Object> body, boolean byAdmin) {
+	// ─────────── 대신 등록 (#126) ───────────
+
+	/** 관리자 목록 — 대신 등록한 프로필 전부 (최근 만든 순) */
+	@Transactional(readOnly = true)
+	public List<ManagedPlayer> managedList() {
+		return players.findManaged().stream().map(this::managed).toList();
+	}
+
+	@Transactional(readOnly = true)
+	public ManagedPlayer managedGet(UUID id) {
+		return players.findById(id).filter(p -> p.managed).map(this::managed).orElseThrow(ApiException::notFound);
+	}
+
+	/** 만들기. body = PlayerProfile 과 같은 키 + contact · permissionNote · ageConfirmed. adminUserId = 사진 올린 사람 */
+	@Transactional
+	public ManagedPlayer managedCreate(Map<String, Object> body, UUID adminUserId) {
+		if (!Boolean.TRUE.equals(body.get("ageConfirmed"))) {
+			throw invalid("만 14세 이상인지 확인해 주세요 (ageConfirmed)");
+		}
+		String nick = text(body, "nickname", 30);
+		if (nick == null) {
+			throw invalid("닉네임을 입력해 주세요");
+		}
+		String note = permissionNote(body);
+		String contact = text(body, "contact", 200);
+		PlayerData p = players.findById(players.insertManaged(nick, note)).orElseThrow();
+		save(p, body, adminUserId);
+		players.setManagedExtra(p.id, contact, note);
+		return managedGet(p.id);
+	}
+
+	/** 고치기. 보낸 키만 바꿈 (contact · permissionNote 도). 허락 메모는 비울 수 없음 */
+	@Transactional
+	public ManagedPlayer managedUpdate(UUID id, Map<String, Object> body, UUID adminUserId) {
+		PlayerData p = players.lockManaged(id).orElseThrow(ApiException::notFound);
+		String note = body.containsKey("permissionNote") ? permissionNote(body) : p.permissionNote;
+		String contact = body.containsKey("contact") ? text(body, "contact", 200) : p.contact;
+		save(p, body, adminUserId);
+		players.setManagedExtra(p.id, contact, note);
+		return managedGet(p.id);
+	}
+
+	/** 완전 삭제 (본인 요청). 올린 사진은 미사용 파일 정리가 지움 → 지운 닉네임 */
+	@Transactional
+	public String managedDelete(UUID id) {
+		PlayerData p = players.lockManaged(id).orElseThrow(ApiException::notFound);
+		players.deleteManaged(p.id);
+		return p.nickname;
+	}
+
+	/**
+	 * 넘겨주기: 그 회원이 가입 때 생긴 프로필을 아직 한 번도 저장 안 했으면, 그 줄을 지우고 이 프로필을 붙임 (playerId 그대로).
+	 * 이미 저장했으면 409 PROFILE_ALREADY_SAVED (덮어쓰기 방지), 닉네임이 다른 회원과 겹치면 409 NICKNAME_TAKEN → 닉네임
+	 */
+	@Transactional
+	public String managedHandover(UUID id, UUID userId) {
+		PlayerData p = players.lockManaged(id).orElseThrow(ApiException::notFound);
+		PlayerData old = players.findByUserId(userId).orElse(null);
+		if (old != null && old.firstSavedAt != null) {
+			throw new ApiException(HttpStatus.CONFLICT, "PROFILE_ALREADY_SAVED",
+					"그 회원이 이미 프로필을 저장해서 넘겨줄 수 없습니다");
+		}
+		try {
+			players.attach(p.id, userId, old == null ? null : old.id);
+		}
+		catch (DuplicateKeyException e) {
+			throw nicknameTaken();
+		}
+		return p.nickname;
+	}
+
+	private ManagedPlayer managed(PlayerData p) {
+		return new ManagedPlayer(toProfile(p, null, true), p.permissionNote, p.createdAt);
+	}
+
+	private static String permissionNote(Map<String, Object> body) {
+		String note = text(body, "permissionNote", 500);
+		if (note == null) {
+			throw invalid("허락받은 곳 · 날짜를 허락 메모(permissionNote)에 적어 주세요");
+		}
+		return note;
+	}
+
+	/**
+	 * 보낸 키만 바꾸고 저장. uploader = 새 사진을 올렸어야 하는 사람 (본인 · 대신 등록한 관리자),
+	 * null = 관리자 회원 수정 (사진은 지우기만)
+	 */
+	private void save(PlayerData p, Map<String, Object> body, UUID uploader) {
 		if (body.containsKey("nickname")) {
 			String nick = text(body, "nickname", 30);
 			if (nick == null) {
@@ -185,11 +281,10 @@ public class PlayerService {
 		if (body.containsKey("awards")) p.awards = items(body, "awards", PlayerAward[].class);
 		if (body.containsKey("links")) p.links = items(body, "links", PlayerLink[].class);
 		if (body.containsKey("avatarUrl")) {
-			p.avatarUrl = uploadUrl(body, "avatarUrl", "AVATAR", p.avatarUrl, p.userId, byAdmin);
+			p.avatarUrl = uploadUrl(body, "avatarUrl", "AVATAR", p.avatarUrl, uploader);
 		}
 		if (body.containsKey("highlightThumbUrl")) {
-			p.highlightThumbUrl = uploadUrl(body, "highlightThumbUrl", "HIGHLIGHT", p.highlightThumbUrl, p.userId,
-					byAdmin);
+			p.highlightThumbUrl = uploadUrl(body, "highlightThumbUrl", "HIGHLIGHT", p.highlightThumbUrl, uploader);
 		}
 		if (body.containsKey("openToOffers")) {
 			if (!(body.get("openToOffers") instanceof Boolean on)) {
@@ -197,8 +292,11 @@ public class PlayerService {
 			}
 			p.openToOffers = on;
 		}
-		// playerId · views · updatedAt · isNew · clan · discord 는 보내도 무시
+		// playerId · views · updatedAt · isNew · clan · discord · managed 는 보내도 무시 (contact · permissionNote 는 대신 등록에서)
 
+		if (p.managed && p.birthYear != null && Year.now(ZoneOffset.UTC).getValue() - p.birthYear < MIN_AGE) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "UNDER_14", "만 14세 미만은 대신 등록할 수 없습니다");
+		}
 		check(p);
 		p.listed = isComplete(p);
 		try {
@@ -247,8 +345,9 @@ public class PlayerService {
 	}
 
 	private PlayerProfile toProfile(PlayerData p, AuthSession viewer, boolean owner) {
+		boolean canSeeContact = owner || (viewer != null && p.openToOffers);
 		String discord = null;
-		if (owner || (viewer != null && p.openToOffers)) {
+		if (canSeeContact && p.userId != null) {
 			discord = players.discordHandle(p.userId).orElse(null);
 		}
 		return new PlayerProfile(p.id.toString(), p.nickname, p.realName, p.birthYear,
@@ -258,7 +357,9 @@ public class PlayerService {
 				p.level, p.region == null ? null : Region.valueOf(p.region).label(), p.career, p.bio,
 				p.teamHistory, p.awards, p.links, p.avatarUrl, p.highlightThumbUrl,
 				p.openToOffers, discord, p.views, p.updatedAt,
-				p.firstSavedAt == null ? Boolean.TRUE : null, players.clanBadge(p.userId, p.game).orElse(null));
+				p.firstSavedAt == null ? Boolean.TRUE : null,
+				p.userId == null ? null : players.clanBadge(p.userId, p.game).orElse(null),
+				p.managed ? Boolean.TRUE : null, p.managed && canSeeContact ? p.contact : null);
 	}
 
 	/** 선수 찾기에 나오는 조건: 게임 · 지역 · 레벨 + 선수면 포지션 · 티어, 스태프면 직무 */
@@ -297,18 +398,17 @@ public class PlayerService {
 		}
 	}
 
-	/** 사진 url: 그대로면 통과, 바뀌었으면 내가 이 용도로 올린 공개 파일인지 확인. 관리자는 지우기만 */
-	private String uploadUrl(Map<String, Object> body, String key, String purpose, String current, UUID userId,
-			boolean byAdmin) {
+	/** 사진 url: 그대로면 통과, 바뀌었으면 uploader 가 이 용도로 올린 공개 파일인지 확인. uploader 없음(관리자 회원 수정) = 지우기만 */
+	private String uploadUrl(Map<String, Object> body, String key, String purpose, String current, UUID uploader) {
 		String url = text(body, key, 500);
 		if (url == null || url.equals(current)) {
 			return url;
 		}
-		if (byAdmin) {
+		if (uploader == null) {
 			throw adminImageDeleteOnly();
 		}
 		String prefix = storage.publicUrl("");
-		boolean ok = url.startsWith(prefix) && players.ownsUpload(userId, purpose, url.substring(prefix.length()));
+		boolean ok = url.startsWith(prefix) && players.ownsUpload(uploader, purpose, url.substring(prefix.length()));
 		if (!ok) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 사진만 쓸 수 있습니다");
 		}
