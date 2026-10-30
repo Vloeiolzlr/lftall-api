@@ -24,6 +24,8 @@ import com.lftall.admin.ManagedDtos.ManagedPostingBody;
 import com.lftall.admin.ManagedDtos.ManagedPostingRow;
 import com.lftall.admin.ManagedDtos.ManagedRecruitBody;
 import com.lftall.admin.ManagedDtos.ManagedRecruitRow;
+import com.lftall.admin.ManagedDtos.PlayerHandedOver;
+import com.lftall.admin.ManagedDtos.PlayerHandoverBody;
 import com.lftall.admin.ManagedRepository.ManagedClanRef;
 import com.lftall.admin.ManagedRepository.ManagedOrgRef;
 import com.lftall.admin.ManagedRepository.OrgAccount;
@@ -40,6 +42,8 @@ import com.lftall.org.OrgDtos;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.org.OrgService;
+import com.lftall.player.PlayerDtos.ManagedPlayer;
+import com.lftall.player.PlayerService;
 import com.lftall.posting.PostingDtos.ManagedExtra;
 import com.lftall.posting.PostingDtos.ManagedPosting;
 import com.lftall.posting.PostingDtos.Saved;
@@ -61,6 +65,13 @@ import com.lftall.posting.PostingService;
  * - 넘겨주기: 클랜이 평소처럼 등록 · 승인된 뒤 요청 → 태그로 그 클랜을 찾아 모집 글을 옮기고(작성자 = 클랜장) 대신 만든 클랜은 지움.
  *   그 클랜에 게시 중 글이 있으면 옮기는 게시 중 글은 마감으로. 없음 404 CLAN_NOT_FOUND, 심사 중 409 CLAN_NOT_APPROVED
  * - 모두 처리 기록 (바로가기 managed)
+ *
+ * 선수 대신 등록 (#126, 2026-10-29 결정 — /player-proxy 1~10 모두 A). 칸 · 검사는 PlayerService
+ * - 본인 허락을 받은 경우만 (허락 메모 필수, 관리자만 봄). 본인이 요청하면 바로 완전 삭제
+ * - 넘겨주기: 선수가 가입한 뒤 요청 → 그 이메일의 선수 계정에 이 프로필을 붙임 (playerId 그대로).
+ *   회원 없음 404 ACCOUNT_NOT_FOUND, 선수 계정 아님 409 NOT_PLAYER_ACCOUNT, 활동 중 아님 409 ACCOUNT_NOT_ACTIVE,
+ *   이미 프로필 저장 409 PROFILE_ALREADY_SAVED, 닉네임 겹침 409 NICKNAME_TAKEN
+ * - 모두 처리 기록 (바로가기 managed)
  */
 @Service
 public class ManagedService {
@@ -70,15 +81,17 @@ public class ManagedService {
 	private final PostingService postings;
 	private final ClanService clans;
 	private final RecruitService recruits;
+	private final PlayerService players;
 	private final AuditLog audit;
 
 	public ManagedService(ManagedRepository repo, OrgService orgs, PostingService postings, ClanService clans,
-			RecruitService recruits, AuditLog audit) {
+			RecruitService recruits, PlayerService players, AuditLog audit) {
 		this.repo = repo;
 		this.orgs = orgs;
 		this.postings = postings;
 		this.clans = clans;
 		this.recruits = recruits;
+		this.players = players;
 		this.audit = audit;
 	}
 
@@ -228,7 +241,65 @@ public class ManagedService {
 		return new ClanHandedOver(to.id().toString(), n[0], n[1]);
 	}
 
+	// ─────────── 선수 (#126) ───────────
+
+	@Transactional(readOnly = true)
+	public List<ManagedPlayer> players() {
+		return players.managedList();
+	}
+
+	@Transactional(readOnly = true)
+	public ManagedPlayer player(UUID id) {
+		return players.managedGet(id);
+	}
+
+	@Transactional
+	public ManagedPlayer createPlayer(Admin admin, Map<String, Object> body, String ip) {
+		ManagedPlayer m = players.managedCreate(body, admin.userId());
+		audit.write(admin, playerEntry("대신 등록", m.player().playerId(), m.player().nickname(),
+				m.permissionNote()), ip);
+		return m;
+	}
+
+	@Transactional
+	public ManagedPlayer updatePlayer(Admin admin, UUID id, Map<String, Object> body, String ip) {
+		ManagedPlayer m = players.managedUpdate(id, body, admin.userId());
+		audit.write(admin, playerEntry("대신 등록한 선수 수정", m.player().playerId(), m.player().nickname(),
+				body.containsKey("permissionNote") ? m.permissionNote() : null), ip);
+		return m;
+	}
+
+	@Transactional
+	public void deletePlayer(Admin admin, UUID id, String ip) {
+		String nickname = players.managedDelete(id);
+		audit.write(admin, new Entry("대신 등록한 선수 삭제", Category.IRREVERSIBLE, Tone.reject, "PROFILE",
+				id.toString(), "선수 · " + nickname + " (미가입)", null, "managed"), ip);
+	}
+
+	@Transactional
+	public PlayerHandedOver handoverPlayer(Admin admin, UUID id, PlayerHandoverBody body, String ip) {
+		OrgAccount to = repo.findAccount(body.email().strip()).orElseThrow(() -> new ApiException(
+				HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "그 이메일로 가입한 회원이 없습니다"));
+		if (!"PLAYER".equals(to.role())) {
+			throw new ApiException(HttpStatus.CONFLICT, "NOT_PLAYER_ACCOUNT", "선수 계정에만 넘겨줄 수 있습니다");
+		}
+		if (!"ACTIVE".equals(to.status())) {
+			throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_NOT_ACTIVE", "활동 중인 선수 계정에만 넘겨줄 수 있습니다");
+		}
+		String nickname = players.managedHandover(id, to.userId());
+		String memo = body.memo() == null || body.memo().isBlank() ? null : body.memo().strip();
+		audit.write(admin, new Entry("넘겨주기", Category.CONTENT, Tone.approve, "PROFILE", id.toString(),
+				"선수 · " + nickname + " → 회원", memo, "managed"), ip);
+		return new PlayerHandedOver(id.toString());
+	}
+
 	// ─────────── 안쪽 ───────────
+
+	/** 처리 기록 — "선수 · Faker (미가입)", 메모 = 허락 메모 */
+	private static Entry playerEntry(String action, String playerId, String nickname, String note) {
+		return new Entry(action, Category.CONTENT, Tone.approve, "PROFILE", playerId,
+				"선수 · " + nickname + " (미가입)", note, "managed");
+	}
 
 	private static ManagedRecruitBody form(ManagedRecruitBody body) {
 		if (body == null || body.recruit() == null) {

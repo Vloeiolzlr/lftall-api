@@ -53,6 +53,7 @@ class BoardFlowTest {
 	@BeforeEach
 	void clean() {
 		jdbc.update("DELETE FROM requests WHERE board_post_id IS NOT NULL");
+		jdbc.update("DELETE FROM clan_wars WHERE board_post_id IS NOT NULL"); // 다른 테스트가 글에서 만든 대전
 		jdbc.update("DELETE FROM board_posts");
 	}
 

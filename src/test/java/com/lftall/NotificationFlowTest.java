@@ -1,6 +1,7 @@
 package com.lftall;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.anyOf;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
@@ -77,7 +78,7 @@ class NotificationFlowTest {
 		for (String e : List.of("noti-a@lftall.gg", "noti-b@lftall.gg", "noti-c@lftall.gg")) {
 			linkDiscord(e);
 		}
-		// 신청한 쪽은 미국 서부 시간대 → 문구의 경기 시각도 그 시간대로
+		// 신청한 쪽은 미국 서부 시간대 → 문구의 경기 시각도 그 시간대로 (서머타임이면 PDT, 아니면 PST)
 		jdbc.update("UPDATE users SET timezone = 'America/Los_Angeles' WHERE email = 'noti-b@lftall.gg'");
 
 		mvc.perform(get("/api/notifications")).andExpect(status().isUnauthorized());
@@ -122,7 +123,7 @@ class NotificationFlowTest {
 				.andExpect(jsonPath("$[?(@.kind == 'RESULT')].cta").value(contains("디스코드 보기")))
 				.andExpect(jsonPath("$[?(@.kind == 'WAR')].title").value(contains("[NTA] Noti Alpha와 클랜대전이 확정됐어요")))
 				.andExpect(jsonPath("$[?(@.kind == 'WAR')].href").value(contains("/clans/war")))
-				.andExpect(jsonPath("$[?(@.kind == 'WAR')].body").value(contains(containsString("PDT"))));
+				.andExpect(jsonPath("$[?(@.kind == 'WAR')].body").value(contains(anyOf(containsString("PDT"), containsString("PST")))));
 		mvc.perform(get("/api/notifications").cookie(c))
 				.andExpect(jsonPath("$", hasSize(1)))
 				.andExpect(jsonPath("$[0].kind").value("RESULT"))

@@ -1,6 +1,7 @@
 package com.lftall.admin;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -23,6 +24,8 @@ import com.lftall.admin.ManagedDtos.ManagedClan;
 import com.lftall.admin.ManagedDtos.ManagedOrg;
 import com.lftall.admin.ManagedDtos.ManagedPostingBody;
 import com.lftall.admin.ManagedDtos.ManagedRecruitBody;
+import com.lftall.admin.ManagedDtos.PlayerHandedOver;
+import com.lftall.admin.ManagedDtos.PlayerHandoverBody;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.clan.ClanDtos;
 import com.lftall.clan.ClanDtos.ClanProfile;
@@ -33,6 +36,7 @@ import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgDtos;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
+import com.lftall.player.PlayerDtos.ManagedPlayer;
 import com.lftall.posting.PostingDtos.ManagedPosting;
 import com.lftall.posting.PostingDtos.Saved;
 
@@ -43,6 +47,7 @@ import jakarta.validation.Valid;
  * 미가입 팀 공고 대신 올리기 (#110) — 모든 관리자. 비관리자는 404 (SecurityConfig · AdminService.current).
  * 숨김 · 해제 · 마감 · 삭제는 기존 공고 관리 주소 (/api/admin/postings/{id}/...) 를 그대로 씀.
  * 미가입 클랜 모집 글 대신 올리기 (#112) — /managed-clans · /managed-recruits. 모집 글 마감 · 삭제는 여기서, 숨김은 신고 처리
+ * 선수 대신 등록 (#126) — /managed-players. 숨김은 신고 처리, 삭제는 완전 삭제
  */
 @RestController
 @RequestMapping("/api/admin")
@@ -162,6 +167,48 @@ public class ManagedController {
 	public void deleteRecruit(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			HttpServletRequest req) {
 		managed.deleteRecruit(admins.current(me), uuid(id), req.getRemoteAddr());
+	}
+
+	// ─────────── 선수 (#126) ───────────
+
+	@GetMapping("/managed-players")
+	public List<ManagedPlayer> players(@AuthenticationPrincipal AuthSession me) {
+		admins.current(me);
+		return managed.players();
+	}
+
+	/** 201 ManagedPlayer. body = PlayerProfile 과 같은 키 + contact · permissionNote · ageConfirmed */
+	@PostMapping("/managed-players")
+	@ResponseStatus(HttpStatus.CREATED)
+	public ManagedPlayer createPlayer(@AuthenticationPrincipal AuthSession me, @RequestBody Map<String, Object> body,
+			HttpServletRequest req) {
+		return managed.createPlayer(admins.current(me), body, req.getRemoteAddr());
+	}
+
+	@GetMapping("/managed-players/{id}")
+	public ManagedPlayer player(@AuthenticationPrincipal AuthSession me, @PathVariable String id) {
+		admins.current(me);
+		return managed.player(uuid(id));
+	}
+
+	/** 보낸 키만 바꿈 (null 을 보내면 지움, 허락 메모는 못 지움) */
+	@PatchMapping("/managed-players/{id}")
+	public ManagedPlayer updatePlayer(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@RequestBody Map<String, Object> body, HttpServletRequest req) {
+		return managed.updatePlayer(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	@DeleteMapping("/managed-players/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void deletePlayer(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			HttpServletRequest req) {
+		managed.deletePlayer(admins.current(me), uuid(id), req.getRemoteAddr());
+	}
+
+	@PostMapping("/managed-players/{id}/handover")
+	public PlayerHandedOver handoverPlayer(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody PlayerHandoverBody body, HttpServletRequest req) {
+		return managed.handoverPlayer(admins.current(me), uuid(id), body, req.getRemoteAddr());
 	}
 
 	private static UUID uuid(String id) {

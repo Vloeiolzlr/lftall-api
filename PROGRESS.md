@@ -311,6 +311,7 @@
 - 클랜원 모집 글 사진 여러 장 (#114, 2026-10-23 결정: 최대 5장 · 장당 10MB · 요청 · 응답 모양 변경 승인): V28 `clan_recruits.images` jsonb `[{ url, width, height }]` (올린 순서, 5장까지 CHECK, 기존 한 장은 첫 사진으로 옮김). `RecruitForm.images` · `RecruitDetail.images` (없으면 `[]`), 같은 사진 두 번 · 크기 없음 · 6장 400, 새로 넣은 사진만 직접 올린 RECRUIT_IMAGE 확인 (`INVALID_UPLOAD`). 옛 웹 화면용으로 `imageUrl · imageWidth · imageHeight` 도 받고(images 가 없을 때만 한 장) 돌려줌(첫 사진), 옛 칸에도 첫 사진을 같이 씀 — 웹을 바꾼 뒤 지워도 됨. 대신 올린 글(#112)도 같은 폼이라 그대로 적용. 안 쓰는 파일 정리는 `images` 안 사진도 남김
 - 클랜 로고 (#118, 2026-10-23 결정: 모든 클랜 · 응답 모양 변경 승인): V29 `clans.logo_url` + 업로드 용도 `CLAN_LOGO` (5MB, 이미지, 공개). 요청 `logoUrl` = `POST /api/clans` · `PATCH /api/clans/{id}` (클랜장만, 운영진 403 `NOT_CLAN_LEADER`) · 대신 만들기 `/api/admin/managed-clans` — 안 보내면(null) 그대로, `""` = 지움, 바뀌었으면 그 사람이 CLAN_LOGO 로 올린 공개 파일만 (400 `INVALID_UPLOAD`). 응답 `logoUrl` (없으면 빠짐) = `ListClan` · `ClanProfile` · `RecruitListItem` · `RecruitDetail`. 넘겨주기 때 받는 클랜에 로고가 없으면 대신 만든 클랜 로고를 이어받음. 안 쓰는 파일 정리는 `clans.logo_url` 도 남김
 - 공지 읽음 (#124, 2026-10-26 결정: 브라우저가 아니라 계정 기준, Redis 없이 DB): V31 `users.notices_seen_at`. `GET /api/notices/unread` → `{ count }` = 게시 중 + 게시일(한국 날짜)이 오늘부터 3일 이내 + 마지막으로 본 뒤 게시, `POST /api/notices/seen` → 204 (지금 시각). 둘 다 로그인 필요 (401). 웹 메뉴 "새 글 N" 이 씀 (그전엔 웹 #91 localStorage)
+- 선수 대신 등록 (#126, 2026-10-29 결정 `/player-proxy` 1~10 모두 추천안, 검색 노출은 따로 안내 안 함): 운영자가 선수 본인 허락을 받고 계정 없는 선수 프로필을 만듦 — 보여 주기만 (지원 · 클랜 가입 · 알림 없음), 본인이 요청하면 바로 완전 삭제, 만 14세 미만은 안 함, 배지 없음. V32: `player_profiles.user_id` NULL 허용 + `managed` (회원 없음 = managed) · `contact` (200자) · `permission_note` (500자, managed 면 필수), 닉네임 유일 제약을 managed 아닌 프로필끼리만으로 바꿈 (부분 유일 인덱스 — 제약을 넓히기만 해서 무중단 그대로). 닉네임 중복 검사(가입 · 수정 · OAuth)에서 managed 는 안 셈 → 본인이 같은 닉네임으로 가입 가능, managed 를 회원이 쓰는 닉네임으로 만들면 409 `NICKNAME_TAKEN`. 관리자 API (SUPER · OPERATOR, 처리 기록 바로가기 managed, 대상 PROFILE): `GET · POST /api/admin/managed-players` → `ManagedPlayer { player: PlayerProfile, permissionNote, createdAt }`, `GET · PATCH · DELETE /api/admin/managed-players/{id}` — 요청은 선수 PATCH 와 같은 키 + `contact` · `permissionNote` (못 지움) + 만들 때 `ageConfirmed: true` 필수, 태어난 해로 14세 미만이 분명하면 400 `UNDER_14`, 사진은 그 관리자가 올린 AVATAR · HIGHLIGHT, 삭제는 완전 삭제 (처리 기록 IRREVERSIBLE, 사진은 안 쓰는 파일 정리가 지움). 넘겨주기 `POST /api/admin/managed-players/{id}/handover {email, memo}` → `{playerId}`: 활동 중인 선수 계정만 (`ACCOUNT_NOT_FOUND` 404 · `NOT_PLAYER_ACCOUNT` · `ACCOUNT_NOT_ACTIVE` 409), 그 회원이 프로필을 이미 저장했으면 409 `PROFILE_ALREADY_SAVED` (덮어쓰기 방지) → 가입 때 생긴 빈 프로필을 지우고 이 프로필을 붙임 (playerId · 주소 · 조회수 그대로, contact · 허락 메모 비움). 응답(선택 칸만 추가): `PlayerProfile.managed` · `contact` (managed 만, discord 와 같은 규칙 — 로그인 + 영입 제안 받기 켜짐 · 관리자), `PlayerSummary.managed`. 선수 찾기 목록 · sitemap 은 일반 프로필과 같이. 신고는 숨김 · 기각만 (`NO_MEMBER_TO_SANCTION`), 신고 화면 meta "운영자 등록 · 미가입 선수"
 
 ## 완료
 - [x] 0단계: 프로젝트 세팅 (#1)
@@ -379,6 +380,7 @@
 - [x] 클랜 로고 (모든 클랜) — V29 `clans.logo_url` · `CLAN_LOGO`, 요청 · 응답 `logoUrl`, 넘겨주기 때 이어받기, `ClanLogoFlowTest` (#118, 프론트 lftall-web 따로)
 - [x] 기록 없는 파일 정리 버그 — 버킷을 끝까지 훑고 기록 확인 뒤에 500개로 자름 (`FileStorage.keysOlderThan` Stream), `UnusedUploadPurgeTest` (#120)
 - [x] 공지 읽음을 계정에 저장 — V31 `users.notices_seen_at`, `GET /api/notices/unread` · `POST /api/notices/seen` (`SiteController` · `NoticeService` · `NoticeRepository`), 테스트 "공지 새 글 수 · 읽음은 계정 기준" (#124)
+- [x] 선수 대신 등록 — V32 `player_profiles.managed` · `contact` · `permission_note` · 닉네임 부분 유일, `/api/admin/managed-players` (만들기 · 고치기 · 완전 삭제 · 이메일로 넘겨주기), 응답 `managed` · `contact`, 신고는 숨김만, `ManagedPlayerFlowTest` + 날짜 따라 깨지던 `NotificationFlowTest`(PDT/PST) · `BoardFlowTest` 정리 고침 (#126, 프론트 lftall-web 따로)
 
 ## 진행 중
 - (없음)
@@ -391,6 +393,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-26
-- 한 일: #124 공지 읽음을 계정에 저장 — V31 `users.notices_seen_at`, 안 본 새 글 수 `GET /api/notices/unread` · 읽음 기록 `POST /api/notices/seen` (로그인 필요), 세션 2개(다른 기기)로 확인하는 테스트
-- 남은 것: 배포 (V31 칸 추가만, 무중단 그대로) → 웹 메뉴 "새 글 N" 을 새 API 로 (lftall-web 이슈)
+- 날짜: 2026-10-30
+- 한 일: #126 선수 대신 등록 — V32, 관리자 API `/api/admin/managed-players` · 넘겨주기 (playerId 유지), 응답 `managed` · `contact`, 신고는 숨김만, 테스트 2개 + 서머타임 · 테스트 정리 고침
+- 남은 것: 배포 (V32 제약 넓히기만, 무중단 그대로) → 웹 이슈 (관리자 대신 등록 화면 · 넘겨주기 · 상세 연락처 · types.ts `managed` · `contact` · 개인정보처리방침 문구 + 시행일 공지)

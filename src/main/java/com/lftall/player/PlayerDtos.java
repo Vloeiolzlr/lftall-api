@@ -48,7 +48,9 @@ public final class PlayerDtos {
 			long views,
 			Instant updatedAt,
 			@JsonProperty("isNew") Boolean isNew,   // 한 번도 저장 안 했으면 true, 아니면 빠짐
-			Clan clan) {                           // 소속 클랜 배지 (인증 클랜만, 없으면 빠짐)
+			Clan clan,                             // 소속 클랜 배지 (인증 클랜만, 없으면 빠짐)
+			Boolean managed,                       // 운영자가 대신 등록 (#126) 이면 true, 아니면 빠짐
+			String contact) {                      // managed 만: 연락 링크 · 아이디 (로그인한 사람에게만)
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
@@ -88,7 +90,15 @@ public final class PlayerDtos {
 			String career,
 			String picks,              // 비어 있으면 빠짐
 			boolean openToOffers,
-			String avatarUrl) {        // 없으면 빠짐
+			String avatarUrl,          // 없으면 빠짐
+			Boolean managed) {         // 운영자가 대신 등록 (#126) 이면 true, 아니면 빠짐
+	}
+
+	/**
+	 * GET /api/admin/managed-players 한 건 (#126) = 프로필(본인이 보는 모양, managed · contact 포함) + 허락 메모 + 만든 시각.
+	 * 요청은 PlayerProfile 과 같은 키 + contact · permissionNote (+ 만들 때 ageConfirmed)
+	 */
+	public record ManagedPlayer(PlayerProfile player, String permissionNote, Instant createdAt) {
 	}
 
 	/** PATCH /api/players/{id}/offers */
