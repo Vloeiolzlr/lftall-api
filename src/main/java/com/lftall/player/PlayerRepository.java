@@ -61,6 +61,10 @@ public class PlayerRepository {
 		Instant hiddenAt;
 		Instant firstSavedAt;
 		Instant updatedAt;
+		boolean managed;          // 운영자가 대신 등록 (#126) — userId 없음
+		String contact;           // managed 만: 연락 링크 · 아이디
+		String permissionNote;    // managed 만: 허락 메모 (관리자만)
+		Instant createdAt;
 	}
 
 	private final JdbcTemplate jdbc;
@@ -76,13 +80,13 @@ public class PlayerRepository {
 	}
 
 	/**
-	 * 선수 찾기 목록: 필수 항목을 채웠고(listed) · 신고로 안 숨겨졌고 · 영입 제안 받기가 켜졌고 · 활동 중(ACTIVE)인 회원.
-	 * 최근 수정순 최대 limit 명 (필터는 화면에서, 2026-10-13 결정)
+	 * 선수 찾기 목록: 필수 항목을 채웠고(listed) · 신고로 안 숨겨졌고 · 영입 제안 받기가 켜졌고 · 활동 중(ACTIVE)인 회원
+	 * 또는 대신 등록한 프로필(managed). 최근 수정순 최대 limit 명 (필터는 화면에서, 2026-10-13 결정)
 	 */
 	public List<PlayerData> findListed(int limit) {
 		return jdbc.query("""
-				SELECT p.* FROM player_profiles p JOIN users u ON u.id = p.user_id
-				WHERE p.listed AND p.hidden_at IS NULL AND p.open_to_offers AND u.status = 'ACTIVE'
+				SELECT p.* FROM player_profiles p LEFT JOIN users u ON u.id = p.user_id
+				WHERE p.listed AND p.hidden_at IS NULL AND p.open_to_offers AND (p.managed OR u.status = 'ACTIVE')
 				ORDER BY p.updated_at DESC, p.id
 				LIMIT ?""", this::map, limit);
 	}
@@ -100,11 +104,57 @@ public class PlayerRepository {
 		return id;
 	}
 
-	/** 닉네임은 대소문자 구분 없이 하나 (citext) */
+	/** 닉네임은 대소문자 구분 없이 하나 (citext). 대신 등록한 프로필은 안 셈 (V32 — 본인이 같은 닉네임으로 가입할 수 있게) */
 	public boolean nicknameTaken(String nickname, UUID exceptId) {
-		return Boolean.TRUE.equals(jdbc.queryForObject(
-				"SELECT EXISTS (SELECT 1 FROM player_profiles WHERE nickname = ? AND id IS DISTINCT FROM ?)",
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM player_profiles
+				               WHERE nickname = ? AND NOT managed AND id IS DISTINCT FROM ?)""",
 				Boolean.class, nickname, exceptId));
+	}
+
+	// ─────────── 대신 등록 (#126) ───────────
+
+	/** 대신 등록한 프로필 전부 (최근 만든 순) */
+	public List<PlayerData> findManaged() {
+		return jdbc.query("SELECT * FROM player_profiles WHERE managed ORDER BY created_at DESC, id", this::map);
+	}
+
+	/** 대신 등록한 프로필 하나 (잠금 — 넘겨주기 · 삭제가 겹치지 않게) */
+	public Optional<PlayerData> lockManaged(UUID id) {
+		return jdbc.query("SELECT * FROM player_profiles WHERE id = ? AND managed FOR UPDATE", this::map, id)
+				.stream().findFirst();
+	}
+
+	/** 빈 줄 만들기 → 바로 update() 로 채움. 처음부터 저장된 것으로 봄 (isNew 안 나옴) */
+	public UUID insertManaged(String nickname, String permissionNote) {
+		return jdbc.queryForObject("""
+				INSERT INTO player_profiles (user_id, managed, nickname, permission_note, first_saved_at)
+				VALUES (NULL, true, ?, ?, now()) RETURNING id""", UUID.class, nickname, permissionNote);
+	}
+
+	public void setManagedExtra(UUID id, String contact, String permissionNote) {
+		jdbc.update("UPDATE player_profiles SET contact = ?, permission_note = ? WHERE id = ? AND managed",
+				contact, permissionNote, id);
+	}
+
+	public void deleteManaged(UUID id) {
+		jdbc.update("DELETE FROM player_profiles WHERE id = ? AND managed", id);
+	}
+
+	/**
+	 * 넘겨주기: 그 회원의 (가입 때 생긴) 프로필을 지우고, 대신 등록한 프로필을 그 회원 것으로 바꿈.
+	 * 연락처 · 허락 메모는 비우고 헤더 이름도 닉네임으로. 닉네임이 다른 회원과 겹치면 DuplicateKeyException
+	 */
+	public void attach(UUID managedId, UUID userId, UUID oldProfileId) {
+		if (oldProfileId != null) {
+			jdbc.update("DELETE FROM player_profiles WHERE id = ? AND user_id = ?", oldProfileId, userId);
+		}
+		jdbc.update("""
+				UPDATE player_profiles SET user_id = ?, managed = false, contact = NULL, permission_note = NULL
+				WHERE id = ? AND managed""", userId, managedId);
+		jdbc.update("""
+				UPDATE users SET display_name = p.nickname FROM player_profiles p
+				WHERE p.id = ? AND users.id = p.user_id""", managedId);
 	}
 
 	/** PATCH 저장. 처음 저장이면 first_saved_at 을 찍고, 헤더 이름(users.display_name)도 닉네임으로 맞춤 */
@@ -126,7 +176,9 @@ public class PlayerRepository {
 				json.writeValueAsString(p.teamHistory), json.writeValueAsString(p.awards),
 				json.writeValueAsString(p.links),
 				p.avatarUrl, p.highlightThumbUrl, p.openToOffers, p.listed, p.id);
-		jdbc.update("UPDATE users SET display_name = ? WHERE id = ?", p.nickname, p.userId);
+		if (p.userId != null) { // 대신 등록한 프로필은 회원이 없음
+			jdbc.update("UPDATE users SET display_name = ? WHERE id = ?", p.nickname, p.userId);
+		}
 	}
 
 	public void setOpenToOffers(UUID id, boolean on) {
@@ -203,6 +255,10 @@ public class PlayerRepository {
 		p.hiddenAt = instant(rs, "hidden_at");
 		p.firstSavedAt = instant(rs, "first_saved_at");
 		p.updatedAt = instant(rs, "updated_at");
+		p.managed = rs.getBoolean("managed");
+		p.contact = rs.getString("contact");
+		p.permissionNote = rs.getString("permission_note");
+		p.createdAt = instant(rs, "created_at");
 		return p;
 	}
 
