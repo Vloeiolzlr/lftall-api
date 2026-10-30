@@ -15,7 +15,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * 미가입 팀 공고 대신 올리기 (#110) · 미가입 클랜 모집 글 대신 올리기 (#112) 요청 · 응답. 구단 폼은 org.OrgDtos.OrgForm, 공고 폼은 posting.PostingDtos.PostingForm
+ * 미가입 팀 공고 대신 올리기 (#110) · 미가입 클랜 모집 글 대신 올리기 (#112) · 선수 대신 등록 (#126) 요청 · 응답. 구단 폼은 org.OrgDtos.OrgForm, 공고 폼은 posting.PostingDtos.PostingForm
  * 그대로 쓰고, 대신 올린 공고 칸(지원 링크 · 원문 링크 · 허락 메모)만 바깥에 둠. 시각은 ISO 8601 (BACKEND.md 10장)
  */
 public final class ManagedDtos {
@@ -91,6 +91,20 @@ public final class ManagedDtos {
 
 	/** 클랜 넘겨주기 응답 — clanId = 넘겨받은 클랜, moved = 옮긴 모집 글 수, closed = 그 클랜에 게시 중 글이 있어서 마감으로 옮긴 수 */
 	public record ClanHandedOver(String clanId, int moved, int closed) {
+	}
+
+	// ─────────── 선수 (#126) ───────────
+	// 목록 · 상세 = player.PlayerDtos.ManagedPlayer, 만들기 · 고치기 요청 = PlayerProfile 과 같은 키 (Map)
+
+	/** POST /api/admin/managed-players/{id}/handover — email = 넘겨받을 선수 계정 이메일, memo = 요청 경로 등 (선택) */
+	public record PlayerHandoverBody(
+			@NotBlank(message = "넘겨받을 선수 계정 이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다")
+			@Size(max = 254, message = "이메일은 254자까지입니다") String email,
+			@Size(max = 500, message = "메모는 500자까지입니다") String memo) {
+	}
+
+	/** 선수 넘겨주기 응답 — playerId 는 그대로 (주소가 안 바뀜) */
+	public record PlayerHandedOver(String playerId) {
 	}
 
 }
