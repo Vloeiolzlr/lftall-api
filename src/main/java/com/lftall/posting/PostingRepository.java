@@ -72,7 +72,7 @@ public class PostingRepository {
 
 	/** 맞는 공고(matches)를 찾을 선수 조건 */
 	record MatchTarget(UUID userId, String game, String level, String region, List<String> roles, String position,
-			String staffPosition, Instant hiddenAt) {
+			String subPositions, String staffPosition, Instant hiddenAt) {
 	}
 
 	private static final String SELECT = """
@@ -214,13 +214,22 @@ public class PostingRepository {
 				.findFirst();
 	}
 
-	/** 모집 중 · 숨김 아님 · 게임 · 레벨 · 지역이 같고, 선수면 포지션 · 스태프면 직무가 공고 포지션 중 하나인 공고 */
+	/**
+	 * 모집 중 · 숨김 아님 · 게임 · 레벨 · 지역이 같고, 선수면 주 포지션 · 가능 포지션(#128) 중 하나가,
+	 * 스태프면 직무가 공고 포지션 중 하나인 공고
+	 */
 	public List<PostingData> matches(MatchTarget t, int limit) {
 		var kinds = new ArrayList<String>();
 		var args = new ArrayList<Object>(List.of(t.game(), t.level(), t.region()));
 		if (t.roles().contains("PLAYER") && t.position() != null) {
-			kinds.add("(p.kind = 'PLAYER' AND ? = ANY (p.positions))");
-			args.add(t.position());
+			var mine = new ArrayList<String>(List.of(t.position()));
+			if (t.subPositions() != null) {
+				for (String s : t.subPositions().split(" · ")) {
+					mine.add(s);
+				}
+			}
+			kinds.add("(p.kind = 'PLAYER' AND p.positions && string_to_array(?, E'\\n'))");
+			args.add(String.join("\n", mine));
 		}
 		if (t.roles().contains("STAFF") && t.staffPosition() != null) {
 			kinds.add("(p.kind = 'STAFF' AND ? = ANY (p.positions))");
@@ -336,7 +345,7 @@ public class PostingRepository {
 	private MatchTarget mapTarget(ResultSet rs, int i) throws SQLException {
 		return new MatchTarget(rs.getObject("user_id", UUID.class), rs.getString("game"), rs.getString("level"),
 				rs.getString("region"), strings(rs, "roles"), rs.getString("position"),
-				rs.getString("staff_position"), instant(rs, "hidden_at"));
+				rs.getString("sub_positions"), rs.getString("staff_position"), instant(rs, "hidden_at"));
 	}
 
 }
