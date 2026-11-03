@@ -100,13 +100,13 @@ public class PlayerService {
 			Boolean managed = p.managed ? Boolean.TRUE : null;
 			if (p.roles.contains("PLAYER")) {
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "PLAYER", p.level, game, p.position,
-						p.currentTier, region, p.career == null ? "" : p.career, p.picks, p.openToOffers, p.avatarUrl,
+						p.subPositions, p.currentTier, region, p.career == null ? "" : p.career, p.picks, p.openToOffers, p.avatarUrl,
 						managed));
 			}
 			if (p.roles.contains("STAFF")) {
 				String career = p.staffCareer == null ? "" : p.staffCareer;
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "STAFF", p.level, game, p.staffPosition,
-						career, region, career, p.staffNote, p.openToOffers, p.avatarUrl, managed));
+						null, career, region, career, p.staffNote, p.openToOffers, p.avatarUrl, managed));
 			}
 		}
 		return out;
@@ -292,6 +292,7 @@ public class PlayerService {
 			}
 			p.openToOffers = on;
 		}
+		p.subPositions = subPositions(p.position, p.subPositions);
 		// playerId · views · updatedAt · isNew · clan · discord · managed 는 보내도 무시 (contact · permissionNote 는 대신 등록에서)
 
 		if (p.managed && p.birthYear != null && Year.now(ZoneOffset.UTC).getValue() - p.birthYear < MIN_AGE) {
@@ -413,6 +414,24 @@ public class PlayerService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 사진만 쓸 수 있습니다");
 		}
 		return url;
+	}
+
+	/**
+	 * 가능 포지션(겸용, #128) 정리 — "감시자, 전략가" · "감시자·전략가" 도 받아서 "감시자 · 전략가" 로 저장.
+	 * 빈 칸 · 겹친 값 · 주 포지션과 같은 값은 뺍니다. 남는 게 없으면 null.
+	 */
+	static String subPositions(String position, String raw) {
+		if (raw == null) {
+			return null;
+		}
+		var out = new java.util.LinkedHashSet<String>();
+		for (String s : raw.split("[·,]")) {
+			String t = s.strip();
+			if (!t.isEmpty() && !t.equals(position)) {
+				out.add(t);
+			}
+		}
+		return out.isEmpty() ? null : String.join(" · ", out);
 	}
 
 	private static String text(Map<String, Object> body, String key, int maxLength) {

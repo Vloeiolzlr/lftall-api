@@ -381,6 +381,7 @@
 - [x] 기록 없는 파일 정리 버그 — 버킷을 끝까지 훑고 기록 확인 뒤에 500개로 자름 (`FileStorage.keysOlderThan` Stream), `UnusedUploadPurgeTest` (#120)
 - [x] 공지 읽음을 계정에 저장 — V31 `users.notices_seen_at`, `GET /api/notices/unread` · `POST /api/notices/seen` (`SiteController` · `NoticeService` · `NoticeRepository`), 테스트 "공지 새 글 수 · 읽음은 계정 기준" (#124)
 - [x] 선수 대신 등록 — V32 `player_profiles.managed` · `contact` · `permission_note` · 닉네임 부분 유일, `/api/admin/managed-players` (만들기 · 고치기 · 완전 삭제 · 이메일로 넘겨주기), 응답 `managed` · `contact`, 신고는 숨김만, `ManagedPlayerFlowTest` + 날짜 따라 깨지던 `NotificationFlowTest`(PDT/PST) · `BoardFlowTest` 정리 고침 (#126, 프론트 lftall-web 따로)
+- [x] 선수 가능 포지션(겸용) 여러 개 — `subPositions` 를 "감시자 · 전략가" 로 정리해 저장 (쉼표 · 겹침 · 주 포지션 빼기), 목록 `PlayerSummary.subPositions`, 맞는 공고는 주 · 가능 포지션 중 하나, `SubPositionsFlowTest` (#128, 프론트 lftall-web 따로)
 
 ## 진행 중
 - (없음)
@@ -393,6 +394,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-10-30
-- 한 일: #126 선수 대신 등록 — V32, 관리자 API `/api/admin/managed-players` · 넘겨주기 (playerId 유지), 응답 `managed` · `contact`, 신고는 숨김만, 테스트 2개 + 서머타임 · 테스트 정리 고침
-- 남은 것: 배포 (V32 제약 넓히기만, 무중단 그대로) → 웹 이슈 (관리자 대신 등록 화면 · 넘겨주기 · 상세 연락처 · types.ts `managed` · `contact` · 개인정보처리방침 문구 + 시행일 공지)
+- 날짜: 2026-11-03
+- 한 일: #128 선수 가능 포지션 여러 개 — PATCH 때 subPositions 정리, 목록 응답에 subPositions(선택), 맞는 공고에 가능 포지션 반영, 테스트 2개. DB 변경 없음
+- 남은 것: 배포 → 웹 이슈 (프로필 수정 가능 포지션 체크 · 선수 찾기 필터가 겸용도 잡기 · 프로필 표시 · types.ts PlayerSummary.subPositions)

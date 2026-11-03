@@ -85,6 +85,7 @@ public final class PlayerDtos {
 			String level,
 			String gameTitle,
 			String position,
+			String subPositions,       // 가능 포지션 "감시자 · 전략가" (#128) — 선수 줄만, 없으면 빠짐
 			String tier,
 			String region,
 			String career,
