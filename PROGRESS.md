@@ -47,6 +47,7 @@
 - 업로드: `POST /api/uploads` multipart `file` + **`purpose`**(필수, `AVATAR`·`HIGHLIGHT`·`ORG_LOGO`·`VERIFY_DOC`·`POSTING_IMAGE`·`RECRUIT_IMAGE`·`WAR_SHOT`) → 201 `{ url }` · 프론트 `uploadFile` 은 7단계(연결)에서 purpose 인자 추가 — 2026-10-11 결정
 - 업로드 제한: 이미지는 PNG·JPG·WEBP 만(GIF 안 받음) · 형식은 파일 앞부분(매직 바이트)으로 판단 · AVATAR · ORG_LOGO 5MB, 나머지 10MB · 인증 서류는 PDF·PNG·JPG·WEBP
 - 업로드 저장소: 로컬 RustFS(`compose.yaml`, MinIO 이미지 배포 끝나서 대신) · 운영 S3/R2 는 나중에 (환경 변수만) · 버킷 `lftall-public`(누구나 읽기) · `lftall-private`
+- 테스트 RustFS: 직접 만든 라이브러리 [testcontainers-rustfs](https://github.com/Vloeiolzlr/testcontainers-rustfs) 의 `RustFSContainer` (JitPack `com.github.Vloeiolzlr:testcontainers-rustfs:v0.1.0`, JitPack 저장소는 이 그룹만 받게 제한) · 주소 · 키는 `getS3Url()` · `getAccessKey()` · `getSecretKey()` (#130)
 - 인증 서류 url = `{API_URL}/api/admin/uploads/{id}` → 관리자만 302 서명 URL(5분), 아니면 404 · 배너 업로드 `POST /api/admin/uploads` 는 6단계
 - 업로드는 로그인한 누구나 가능 · 역할 · 소유자 확인은 그 주소를 저장하는 API(프로필 · 구단 · 공고)에서 `uploads.owner_user_id` 로
 - 업로드 에러 code: `INVALID_PURPOSE` · `FILE_REQUIRED` · `FILE_TOO_LARGE` · `UNSUPPORTED_FILE_TYPE` · `INVALID_FILE`(400)
@@ -383,6 +384,7 @@
 - [x] 선수 대신 등록 — V32 `player_profiles.managed` · `contact` · `permission_note` · 닉네임 부분 유일, `/api/admin/managed-players` (만들기 · 고치기 · 완전 삭제 · 이메일로 넘겨주기), 응답 `managed` · `contact`, 신고는 숨김만, `ManagedPlayerFlowTest` + 날짜 따라 깨지던 `NotificationFlowTest`(PDT/PST) · `BoardFlowTest` 정리 고침 (#126, 프론트 lftall-web 따로)
 - [x] 선수 가능 포지션(겸용) 여러 개 — `subPositions` 를 "감시자 · 전략가" 로 정리해 저장 (쉼표 · 겹침 · 주 포지션 빼기), 목록 `PlayerSummary.subPositions`, 맞는 공고는 주 · 가능 포지션 중 하나, `SubPositionsFlowTest` (#128, 프론트 lftall-web 따로)
 
+- [x] 테스트용 RustFS 를 직접 만든 testcontainers-rustfs 라이브러리로 — `TestcontainersConfiguration` 의 GenericContainer · 포트 · 환경 변수 이름 제거, 준비 대기(`/health/ready`)는 라이브러리가 맡음 (#130)
 ## 진행 중
 - (없음)
 
@@ -394,6 +396,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-11-03
-- 한 일: #128 선수 가능 포지션 여러 개 — PATCH 때 subPositions 정리, 목록 응답에 subPositions(선택), 맞는 공고에 가능 포지션 반영, 테스트 2개. DB 변경 없음
-- 남은 것: 배포 → 웹 이슈 (프로필 수정 가능 포지션 체크 · 선수 찾기 필터가 겸용도 잡기 · 프로필 표시 · types.ts PlayerSummary.subPositions)
+- 날짜: 2026-11-11
+- 한 일: #130 테스트용 RustFS 를 직접 만든 라이브러리 testcontainers-rustfs v0.1.0 (JitPack) 으로 바꿈. build.gradle.kts 에 JitPack 저장소 (그룹 제한) + 의존성, TestcontainersConfiguration 정리. 운영 코드 · DB 변경 없음, 기존 테스트 전부 통과
+- 남은 것: 없음 (라이브러리 새 버전이 나오면 build.gradle.kts 의 v0.1.0 만 올리기)
