@@ -4,9 +4,10 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
-import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+
+import io.github.vloeiolzlr.testcontainers.rustfs.RustFSContainer;
 
 @TestConfiguration(proxyBeanMethods = false)
 class TestcontainersConfiguration {
@@ -17,22 +18,20 @@ class TestcontainersConfiguration {
 		return new PostgreSQLContainer(DockerImageName.parse("postgres:18"));
 	}
 
-	// 파일 저장소 (compose.yaml 과 같은 RustFS)
+	// 파일 저장소 (compose.yaml 과 같은 RustFS). 포트 · 준비 대기 · 아이디 환경 변수는 라이브러리가 맡음 (#130)
 	@Bean
-	GenericContainer<?> rustfsContainer() {
-		return new GenericContainer<>(DockerImageName.parse("rustfs/rustfs:1.0.1"))
-				.withEnv("RUSTFS_ACCESS_KEY", "lftall")
-				.withEnv("RUSTFS_SECRET_KEY", "lftall-local-secret")
-				.withExposedPorts(9000);
+	RustFSContainer rustfsContainer() {
+		return new RustFSContainer("rustfs/rustfs:1.0.1");
 	}
 
-	// application.yaml 의 저장소 주소(localhost:9000) 대신 테스트 컨테이너 주소
+	// application.yaml 의 저장소 주소 · 키(localhost:9000, lftall) 대신 테스트 컨테이너 값
 	@Bean
-	DynamicPropertyRegistrar storageProperties(GenericContainer<?> rustfsContainer) {
+	DynamicPropertyRegistrar storageProperties(RustFSContainer rustfs) {
 		return registry -> {
-			String endpoint = "http://" + rustfsContainer.getHost() + ":" + rustfsContainer.getMappedPort(9000);
-			registry.add("lftall.storage.endpoint", () -> endpoint);
-			registry.add("lftall.storage.public-base-url", () -> endpoint + "/lftall-public");
+			registry.add("lftall.storage.endpoint", rustfs::getS3Url);
+			registry.add("lftall.storage.access-key", rustfs::getAccessKey);
+			registry.add("lftall.storage.secret-key", rustfs::getSecretKey);
+			registry.add("lftall.storage.public-base-url", () -> rustfs.getS3Url() + "/lftall-public");
 			registry.add("lftall.storage.create-buckets", () -> "true");
 		};
 	}
