@@ -15,6 +15,10 @@ java {
 
 repositories {
 	mavenCentral()
+	// 직접 만든 테스트 라이브러리 testcontainers-rustfs (#130). JitPack 에서는 이것만 받게 제한
+	maven("https://jitpack.io") {
+		content { includeGroup("com.github.Vloeiolzlr") }
+	}
 }
 
 dependencies {
@@ -42,6 +46,7 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
 	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-postgresql")
+	testImplementation("com.github.Vloeiolzlr:testcontainers-rustfs:v0.1.0") // 테스트용 파일 저장소 (RustFS)
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
