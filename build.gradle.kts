@@ -35,6 +35,7 @@ dependencies {
 	implementation("software.amazon.awssdk:s3") // S3 호환 저장소 (RustFS · AWS S3 · R2)
 	implementation("net.javacrumbs.shedlock:shedlock-spring:7.10.1") // 예약 작업이 서버 여러 대에서 한 번만 돌게
 	implementation("net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.10.1") // 잠금은 V1 의 shedlock 표에
+	implementation("org.jsoup:jsoup:1.21.2") // 글 편집기 HTML 에서 허용한 태그만 남기기 (#136)
 	runtimeOnly("org.postgresql:postgresql")
 	testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
