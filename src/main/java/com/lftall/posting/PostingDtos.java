@@ -30,6 +30,7 @@ public final class PostingDtos {
 	 * views · applicantCount · hasNewApplicants 는 내 공고(/api/orgs/me/postings)에서만 들어감 (구단 관리 화면이 씀).
 	 * applicantCount = 취소 안 한 지원 수, hasNewApplicants = 그중 24시간 안에 들어온 지원이 있음.
 	 * positions = 모집 포지션 전부 (#121), position = 그 첫 번째 (예전 화면용)
+	 * employmentDetail = 고용 형태 '기타' 의 직접 입력 내용, 아니면 빠짐
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record JobPosting(
@@ -41,7 +42,8 @@ public final class PostingDtos {
 			String position,
 			List<String> positions,
 			String requiredTier,    // 선수는 요구 티어, 스태프는 요구 경력
-			String employmentType,  // 정규 · 계약 · 트라이아웃
+			String employmentType,  // 정규 · 계약 · 트라이아웃 · 기타
+			String employmentDetail, // 기타일 때 직접 쓴 내용, 아니면 빠짐
 			String level,           // PRO · AMATEUR
 			String region,          // "한국"
 			String description,
@@ -101,6 +103,7 @@ public final class PostingDtos {
 			List<String> positions,
 			String requiredTier,
 			String employmentType,
+			String employmentDetail,
 			String level,
 			String region,
 			String description,
@@ -137,6 +140,7 @@ public final class PostingDtos {
 	 * position · tier 의 "all" 은 고르지 않음. always 면 deadline 무시(상시모집).
 	 * questions = 지원서 질문 (#102). 빠지면(null) 수정할 때 원래 질문 그대로
 	 * positions = 모집 포지션 여러 개 (#121). 빠지면(null) [position] — 예전 화면
+	 * employmentDetail = 고용 형태가 '기타' 일 때 직접 쓴 내용 (필수, 200자까지). 다른 고용 형태면 무시
 	 */
 	public record PostingForm(
 			String title,
@@ -148,6 +152,7 @@ public final class PostingDtos {
 			String tier,
 			String career,
 			String employmentType,
+			String employmentDetail,
 			String region,
 			String deadline,
 			Boolean always,

@@ -60,7 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class PostingService {
 
-	private static final Set<String> EMPLOYMENT_TYPES = Set.of("정규", "계약", "트라이아웃");
+	private static final Set<String> EMPLOYMENT_TYPES = Set.of("정규", "계약", "트라이아웃", "기타");
 	private static final int MAX_BLOCKS = 20;
 	private static final int MAX_ITEMS = 30;
 	private static final int MAX_PAGE_SIZE = 50;
@@ -161,7 +161,7 @@ public class PostingService {
 		List<String> types = blank(type) ? List.of()
 				: Arrays.stream(type.split(",")).map(String::strip).filter(t -> !t.isEmpty()).distinct().toList();
 		if (!EMPLOYMENT_TYPES.containsAll(types)) {
-			throw invalid("type 은 정규 · 계약 · 트라이아웃 입니다");
+			throw invalid("type 은 정규 · 계약 · 트라이아웃 · 기타 입니다");
 		}
 		String query = blank(q) ? null : q.strip();
 		if (query != null && query.length() > 100) {
@@ -208,8 +208,8 @@ public class PostingService {
 						o.deadline, o.status))
 				.toList();
 		return new JobPostingDetail(p.id.toString(), orgOut, p.title, Game.valueOf(p.game).label(), p.kind,
-				p.position, p.positions, p.requiredTier, p.employmentType, p.level, Region.valueOf(p.region).label(),
-				p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others,
+				p.position, p.positions, p.requiredTier, p.employmentType, p.employmentDetail, p.level,
+				Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others,
 				questions(p.questionsJson), org.managed() ? p.sourceUrl : null,
 				org.managed() ? p.externalApplyUrl : null);
 	}
@@ -319,8 +319,12 @@ public class PostingService {
 				: "all".equals(strip(f.tier())) ? null : max(f.tier(), 30, "tier");
 		p.employmentType = need(f.employmentType(), 10, "고용 형태(employmentType)");
 		if (!EMPLOYMENT_TYPES.contains(p.employmentType)) {
-			throw invalid("고용 형태(employmentType)는 정규 · 계약 · 트라이아웃 중 하나입니다");
+			throw invalid("고용 형태(employmentType)는 정규 · 계약 · 트라이아웃 · 기타 중 하나입니다");
 		}
+		// '기타' 면 직접 쓴 내용 필수 (200자까지), 다른 고용 형태면 버림
+		p.employmentDetail = "기타".equals(p.employmentType)
+				? need(f.employmentDetail(), 200, "고용 형태 직접 입력(employmentDetail)")
+				: null;
 		p.region = region(choice(f.region(), "지역(region)"));
 		deadline(p, f, userId, before);
 
@@ -465,14 +469,14 @@ public class PostingService {
 		return new JobPosting(p.id.toString(),
 				new OrgBrief(p.orgId.toString(), p.orgName, p.orgLogoUrl, p.orgVerified, p.orgManaged ? true : null),
 				p.title, Game.valueOf(p.game).label(), p.kind, p.position, p.positions, p.requiredTier, p.employmentType,
-				p.level, Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt,
+				p.employmentDetail, p.level, Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt,
 				withViews ? p.views : null, null, null);
 	}
 
 	/** 내 공고 목록에만 붙는 지원 집계 */
 	private static JobPosting withApplicants(JobPosting j, ApplicantStats s) {
 		return new JobPosting(j.postingId(), j.org(), j.title(), j.gameTitle(), j.kind(), j.position(),
-				j.positions(), j.requiredTier(), j.employmentType(), j.level(), j.region(), j.description(), j.status(),
+				j.positions(), j.requiredTier(), j.employmentType(), j.employmentDetail(), j.level(), j.region(), j.description(), j.status(),
 				j.deadline(), j.createdAt(), j.views(), s.count(), s.hasNew());
 	}
 
