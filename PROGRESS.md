@@ -386,6 +386,7 @@
 
 - [x] 테스트용 RustFS 를 직접 만든 testcontainers-rustfs 라이브러리로 — `TestcontainersConfiguration` 의 GenericContainer · 포트 · 환경 변수 이름 제거, 준비 대기(`/health/ready`)는 라이브러리가 맡음 (#130)
 - [x] 공고 고용 형태 '기타' + 직접 입력 — V33 CHECK 에 '기타' · `postings.employment_detail`, 폼 `employmentDetail` ('기타' 면 필수 · 200자, 아니면 버림), 응답 `JobPosting` · `JobPostingDetail.employmentDetail` (없으면 빠짐), 목록 `?type=기타`, `EmploymentDetailFlowTest` (#132, 프론트 lftall-web 따로)
+- [x] 구단 프로필에 종목 전부 — `OrgProfile.gameTitles` 추가 (gameTitle 은 그 첫 번째 그대로), 구단 폼에서 여러 종목 고르기 (#134, 프론트 lftall-web #105)
 ## 진행 중
 - (없음)
 
@@ -398,5 +399,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-11-11
-- 한 일: #132 공고 고용 형태에 '기타' 추가 + 직접 입력(employmentDetail, 200자). 카드 · 배지는 '기타' 만, 상세에서 직접 쓴 내용. 구단 여러 종목은 서버가 이미 됨 (`gameTitles`) — 웹만 고침
-- 남은 것: 배포 (V33), lftall-web 이슈 (고용 형태 기타 입력칸 · 필터 칩, 구단 여러 종목 폼 · 프로필)
+- 한 일: #134 `GET /api/orgs/{id}` 응답에 `gameTitles`(종목 전부) 추가 — 웹 구단 수정 화면이 여러 종목을 불러오게
+- 남은 것: 배포, lftall-web #105 머지
