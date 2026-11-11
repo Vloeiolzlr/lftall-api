@@ -128,7 +128,7 @@ public class OrgService {
 	/** showContact = 로그인했으면 디스코드 · 이메일 */
 	private OrgProfile profile(OrgData o, boolean showContact) {
 		return new OrgProfile(o.id.toString(), o.name, o.verified, o.level,
-				o.games.isEmpty() ? null : Game.valueOf(o.games.get(0)).label(), o.region, o.founded, o.league,
+				o.games.isEmpty() ? null : Game.valueOf(o.games.get(0)).label(), gameLabels(o), o.region, o.founded, o.league,
 				o.rosterSize, o.staffSize, o.intro, showContact ? o.discord : null, showContact ? o.email : null,
 				o.logoUrl, List.of(json.readValue(o.sectionsJson, OrgSection[].class)),
 				List.of(json.readValue(o.linksJson, OrgLink[].class)), o.managed ? true : null);

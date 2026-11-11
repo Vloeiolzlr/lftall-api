@@ -68,6 +68,8 @@ class OrgFlowTest {
 		mvc.perform(get("/api/orgs/" + orgId))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.gameTitle").value("발로란트"))
+				.andExpect(jsonPath("$.gameTitles[0]").value("발로란트"))
+				.andExpect(jsonPath("$.gameTitles[1]").value("오버워치 2"))
 				.andExpect(jsonPath("$.region").value("KR"))
 				.andExpect(jsonPath("$.league").value("AMATEUR"))
 				.andExpect(jsonPath("$.level").value("AMATEUR"))

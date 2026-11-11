@@ -62,6 +62,7 @@ public final class OrgDtos {
 			boolean verified,
 			String level,              // PRO · AMATEUR
 			String gameTitle,
+			List<String> gameTitles,   // 종목 전부 표시값 (#134), gameTitle 은 그 첫 번째
 			String region,             // KR · ASIA · NA · EU
 			String founded,
 			String league,             // TIER1 · TIER2 · AMATEUR
