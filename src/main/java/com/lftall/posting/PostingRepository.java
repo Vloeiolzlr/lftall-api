@@ -37,6 +37,7 @@ public class PostingRepository {
 		List<String> positions;     // 모집 포지션 여러 개 (#121)
 		String requiredTier;
 		String employmentType;
+		String employmentDetail;
 		String level;
 		String region;
 		String description;
@@ -107,13 +108,14 @@ public class PostingRepository {
 
 	public UUID insert(PostingData p) {
 		return jdbc.queryForObject("""
-				INSERT INTO postings (org_id, kind, title, game, position, positions, required_tier, employment_type, level,
-				                      region, description, sections, deadline, deadline_tz, closes_at, contact_discord,
-				                      contact_email, questions, external_apply_url, source_url, permission_note)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)
+				INSERT INTO postings (org_id, kind, title, game, position, positions, required_tier, employment_type,
+				                      employment_detail, level, region, description, sections, deadline, deadline_tz,
+				                      closes_at, contact_discord, contact_email, questions, external_apply_url, source_url,
+				                      permission_note)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)
 				RETURNING id""", UUID.class,
-				p.orgId, p.kind, p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier, p.employmentType, p.level, p.region,
-				p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
+				p.orgId, p.kind, p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier, p.employmentType,
+				p.employmentDetail, p.level, p.region, p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
 				p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl, p.permissionNote);
 	}
 
@@ -121,13 +123,13 @@ public class PostingRepository {
 	public void update(PostingData p) {
 		jdbc.update("""
 				UPDATE postings SET kind = ?, title = ?, game = ?, position = ?, positions = ?, required_tier = ?,
-				       employment_type = ?, level = ?, region = ?, description = ?, sections = ?::jsonb, deadline = ?, deadline_tz = ?,
+				       employment_type = ?, employment_detail = ?, level = ?, region = ?, description = ?, sections = ?::jsonb, deadline = ?, deadline_tz = ?,
 				       closes_at = ?, contact_discord = ?, contact_email = ?, questions = ?::jsonb,
 				       external_apply_url = ?, source_url = ?, permission_note = ?
 				WHERE id = ?""",
 				p.kind, p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier,
-				p.employmentType, p.level, p.region, p.description, p.sectionsJson, p.deadline, p.deadlineTz,
-				ts(p.closesAt), p.contactDiscord, p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl,
+				p.employmentType, p.employmentDetail, p.level, p.region, p.description, p.sectionsJson, p.deadline,
+				p.deadlineTz, ts(p.closesAt), p.contactDiscord, p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl,
 				p.permissionNote, p.id);
 	}
 
@@ -312,6 +314,7 @@ public class PostingRepository {
 		p.positions = strings(rs, "positions");
 		p.requiredTier = rs.getString("required_tier");
 		p.employmentType = rs.getString("employment_type");
+		p.employmentDetail = rs.getString("employment_detail");
 		p.level = rs.getString("level");
 		p.region = rs.getString("region");
 		p.description = rs.getString("description");

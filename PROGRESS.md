@@ -385,6 +385,7 @@
 - [x] 선수 가능 포지션(겸용) 여러 개 — `subPositions` 를 "감시자 · 전략가" 로 정리해 저장 (쉼표 · 겹침 · 주 포지션 빼기), 목록 `PlayerSummary.subPositions`, 맞는 공고는 주 · 가능 포지션 중 하나, `SubPositionsFlowTest` (#128, 프론트 lftall-web 따로)
 
 - [x] 테스트용 RustFS 를 직접 만든 testcontainers-rustfs 라이브러리로 — `TestcontainersConfiguration` 의 GenericContainer · 포트 · 환경 변수 이름 제거, 준비 대기(`/health/ready`)는 라이브러리가 맡음 (#130)
+- [x] 공고 고용 형태 '기타' + 직접 입력 — V33 CHECK 에 '기타' · `postings.employment_detail`, 폼 `employmentDetail` ('기타' 면 필수 · 200자, 아니면 버림), 응답 `JobPosting` · `JobPostingDetail.employmentDetail` (없으면 빠짐), 목록 `?type=기타`, `EmploymentDetailFlowTest` (#132, 프론트 lftall-web 따로)
 ## 진행 중
 - (없음)
 
@@ -397,5 +398,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-11-11
-- 한 일: #130 테스트용 RustFS 를 직접 만든 라이브러리 testcontainers-rustfs v0.1.0 (JitPack) 으로 바꿈. build.gradle.kts 에 JitPack 저장소 (그룹 제한) + 의존성, TestcontainersConfiguration 정리. 운영 코드 · DB 변경 없음, 기존 테스트 전부 통과
-- 남은 것: 없음 (라이브러리 새 버전이 나오면 build.gradle.kts 의 v0.1.0 만 올리기)
+- 한 일: #132 공고 고용 형태에 '기타' 추가 + 직접 입력(employmentDetail, 200자). 카드 · 배지는 '기타' 만, 상세에서 직접 쓴 내용. 구단 여러 종목은 서버가 이미 됨 (`gameTitles`) — 웹만 고침
+- 남은 것: 배포 (V33), lftall-web 이슈 (고용 형태 기타 입력칸 · 필터 칩, 구단 여러 종목 폼 · 프로필)
