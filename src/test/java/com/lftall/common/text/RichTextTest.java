@@ -67,6 +67,12 @@ class RichTextTest {
 	}
 
 	@Test
+	void 이어_붙인_글도_태그를_뺀다() {
+		assertThat(RichText.plain("제목\n<p><strong>굵게</strong></p><ul><li><p>항목</p></li></ul>")).isEqualTo("제목\n굵게\n항목");
+		assertThat(RichText.plain("그냥 <3 글")).isEqualTo("그냥 <3 글");
+	}
+
+	@Test
 	void 미리보기는_태그를_뺀_앞글자() {
 		assertThat(RichText.preview("<p><strong>가나다</strong>라마</p><p>바사</p>", 4)).isEqualTo("가나다라");
 	}

@@ -35,6 +35,9 @@ public final class RichText {
 
 	private static final Pattern HTML_START = Pattern.compile("^\\s*<(p|h3|ul|ol)[\\s>]", Pattern.CASE_INSENSITIVE);
 
+	/** 글 중간 어디든 편집기 블록 태그가 있는지 (여러 글을 이어 붙인 경우) */
+	private static final Pattern HTML_ANY = Pattern.compile("<(p|h3|ul|ol)[\\s>]", Pattern.CASE_INSENSITIVE);
+
 	private static final Safelist SAFE = new Safelist()
 			.addTags("p", "br", "strong", "em", "u", "s", "h3", "ul", "ol", "li", "a", "span")
 			.addAttributes("a", "href")
@@ -83,9 +86,21 @@ public final class RichText {
 		if (v == null) {
 			return "";
 		}
-		if (!isHtml(v)) {
-			return v.strip();
+		return isHtml(v) ? visible(v) : v.strip();
+	}
+
+	/**
+	 * 평문과 편집기 HTML 이 섞여 이어 붙은 글에서 태그를 뺀 글 (신고 사본 · 자동 검사처럼 여러 칸을 합친 곳).
+	 * 편집기 블록 태그가 없으면 그대로.
+	 */
+	public static String plain(String v) {
+		if (v == null) {
+			return "";
 		}
+		return HTML_ANY.matcher(v).find() ? visible(v) : v.strip();
+	}
+
+	private static String visible(String v) {
 		var sb = new StringBuilder();
 		Jsoup.parseBodyFragment(v).body().traverse(new NodeVisitor() {
 			@Override
