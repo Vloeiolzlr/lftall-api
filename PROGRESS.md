@@ -313,6 +313,7 @@
 - 클랜 로고 (#118, 2026-10-23 결정: 모든 클랜 · 응답 모양 변경 승인): V29 `clans.logo_url` + 업로드 용도 `CLAN_LOGO` (5MB, 이미지, 공개). 요청 `logoUrl` = `POST /api/clans` · `PATCH /api/clans/{id}` (클랜장만, 운영진 403 `NOT_CLAN_LEADER`) · 대신 만들기 `/api/admin/managed-clans` — 안 보내면(null) 그대로, `""` = 지움, 바뀌었으면 그 사람이 CLAN_LOGO 로 올린 공개 파일만 (400 `INVALID_UPLOAD`). 응답 `logoUrl` (없으면 빠짐) = `ListClan` · `ClanProfile` · `RecruitListItem` · `RecruitDetail`. 넘겨주기 때 받는 클랜에 로고가 없으면 대신 만든 클랜 로고를 이어받음. 안 쓰는 파일 정리는 `clans.logo_url` 도 남김
 - 공지 읽음 (#124, 2026-10-26 결정: 브라우저가 아니라 계정 기준, Redis 없이 DB): V31 `users.notices_seen_at`. `GET /api/notices/unread` → `{ count }` = 게시 중 + 게시일(한국 날짜)이 오늘부터 3일 이내 + 마지막으로 본 뒤 게시, `POST /api/notices/seen` → 204 (지금 시각). 둘 다 로그인 필요 (401). 웹 메뉴 "새 글 N" 이 씀 (그전엔 웹 #91 localStorage)
 - 선수 대신 등록 (#126, 2026-10-29 결정 `/player-proxy` 1~10 모두 추천안, 검색 노출은 따로 안내 안 함): 운영자가 선수 본인 허락을 받고 계정 없는 선수 프로필을 만듦 — 보여 주기만 (지원 · 클랜 가입 · 알림 없음), 본인이 요청하면 바로 완전 삭제, 만 14세 미만은 안 함, 배지 없음. V32: `player_profiles.user_id` NULL 허용 + `managed` (회원 없음 = managed) · `contact` (200자) · `permission_note` (500자, managed 면 필수), 닉네임 유일 제약을 managed 아닌 프로필끼리만으로 바꿈 (부분 유일 인덱스 — 제약을 넓히기만 해서 무중단 그대로). 닉네임 중복 검사(가입 · 수정 · OAuth)에서 managed 는 안 셈 → 본인이 같은 닉네임으로 가입 가능, managed 를 회원이 쓰는 닉네임으로 만들면 409 `NICKNAME_TAKEN`. 관리자 API (SUPER · OPERATOR, 처리 기록 바로가기 managed, 대상 PROFILE): `GET · POST /api/admin/managed-players` → `ManagedPlayer { player: PlayerProfile, permissionNote, createdAt }`, `GET · PATCH · DELETE /api/admin/managed-players/{id}` — 요청은 선수 PATCH 와 같은 키 + `contact` · `permissionNote` (못 지움) + 만들 때 `ageConfirmed: true` 필수, 태어난 해로 14세 미만이 분명하면 400 `UNDER_14`, 사진은 그 관리자가 올린 AVATAR · HIGHLIGHT, 삭제는 완전 삭제 (처리 기록 IRREVERSIBLE, 사진은 안 쓰는 파일 정리가 지움). 넘겨주기 `POST /api/admin/managed-players/{id}/handover {email, memo}` → `{playerId}`: 활동 중인 선수 계정만 (`ACCOUNT_NOT_FOUND` 404 · `NOT_PLAYER_ACCOUNT` · `ACCOUNT_NOT_ACTIVE` 409), 그 회원이 프로필을 이미 저장했으면 409 `PROFILE_ALREADY_SAVED` (덮어쓰기 방지) → 가입 때 생긴 빈 프로필을 지우고 이 프로필을 붙임 (playerId · 주소 · 조회수 그대로, contact · 허락 메모 비움). 응답(선택 칸만 추가): `PlayerProfile.managed` · `contact` (managed 만, discord 와 같은 규칙 — 로그인 + 영입 제안 받기 켜짐 · 관리자), `PlayerSummary.managed`. 선수 찾기 목록 · sitemap 은 일반 프로필과 같이. 신고는 숨김 · 기각만 (`NO_MEMBER_TO_SANCTION`), 신고 화면 meta "운영자 등록 · 미가입 선수"
+- 글 편집기 서식 (#136, 2026-11-12 결정: 웹 Tiptap, CKEditor 는 라이선스 때문에 안 씀): 공고 문단 블록 `body` · 지원 질문 `help` · 구단 `intro` · 선수 `bio` · 클랜 모집 글 `body` 가 편집기 HTML 일 수 있음 (필드 이름 · 응답 모양 그대로). `<p>` · `<h3>` · `<ul>` · `<ol>` 로 시작하면 HTML, 아니면 예전 평문으로 보고 그대로 저장 · 응답. HTML 은 jsoup 으로 허용 태그만 남김 — p · br · strong · em · u · s · h3 · ul · ol · li · a(href 는 http · https 만, rel `noopener noreferrer nofollow ugc` · target `_blank` 는 서버가 붙임) · span(`data-color` = red · orange · green · blue · purple 만, 그 밖이면 span 을 벗김). 글자 수 제한은 태그를 뺀 보이는 글자로 (블록 5000 · 질문 설명 300 · 구단 소개 2000 · 선수 소개 2000 · 모집 글 1000), 태그 포함 전체는 제한 × 8 + 2000. 목록 카드 설명 · 관리자 공고 본문 · 신고 자동 검사 · 신고 사본은 태그를 뺀 글 (`common/text/RichText`)
 
 ## 완료
 - [x] 0단계: 프로젝트 세팅 (#1)
@@ -387,6 +388,7 @@
 - [x] 테스트용 RustFS 를 직접 만든 testcontainers-rustfs 라이브러리로 — `TestcontainersConfiguration` 의 GenericContainer · 포트 · 환경 변수 이름 제거, 준비 대기(`/health/ready`)는 라이브러리가 맡음 (#130)
 - [x] 공고 고용 형태 '기타' + 직접 입력 — V33 CHECK 에 '기타' · `postings.employment_detail`, 폼 `employmentDetail` ('기타' 면 필수 · 200자, 아니면 버림), 응답 `JobPosting` · `JobPostingDetail.employmentDetail` (없으면 빠짐), 목록 `?type=기타`, `EmploymentDetailFlowTest` (#132, 프론트 lftall-web 따로)
 - [x] 구단 프로필에 종목 전부 — `OrgProfile.gameTitles` 추가 (gameTitle 은 그 첫 번째 그대로), 구단 폼에서 여러 종목 고르기 (#134, 프론트 lftall-web #105)
+- [x] 글 편집기 서식 저장 — jsoup 허용 태그 정리 · 보이는 글자 수 (`common/text/RichText`), 공고 블록 · 지원 질문 설명 · 구단 소개 · 선수 소개 · 클랜 모집 글, 목록 설명 · 관리자 본문 · 신고는 태그를 뺀 글, `RichTextTest` · `RichTextFlowTest` (#136, 프론트 lftall-web 따로)
 ## 진행 중
 - (없음)
 
@@ -398,6 +400,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-11-11
-- 한 일: #134 `GET /api/orgs/{id}` 응답에 `gameTitles`(종목 전부) 추가 — 웹 구단 수정 화면이 여러 종목을 불러오게
-- 남은 것: 배포, lftall-web #105 머지
+- 날짜: 2026-11-12
+- 한 일: #136 글 편집기 HTML 저장 — 허용 태그만 남기고 글자 수는 보이는 글자로 (공고 블록 · 질문 설명 · 구단 · 선수 소개 · 모집 글)
+- 남은 것: 배포, lftall-web 편집기 (Tiptap) 이슈

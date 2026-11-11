@@ -23,6 +23,7 @@ import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.text.RichText;
 import com.lftall.posting.PostingDtos.Block;
 import com.lftall.posting.PostingDtos.JobPosting;
 import com.lftall.posting.PostingDtos.JobPostingDetail;
@@ -343,9 +344,9 @@ public class PostingService {
 		// 질문이 빠진 요청(옛 화면)은 원래 질문 그대로
 		p.questionsJson = f.questions() != null ? json.writeValueAsString(ApplyQuestions.questions(f.questions()))
 				: before != null ? before.questionsJson : "[]";
-		// 목록 카드 설명 = 첫 문단 블록 앞 200자
+		// 목록 카드 설명 = 첫 문단 블록 앞 200자 (편집기 글은 태그를 뺀 보이는 글, #136)
 		p.description = sections.stream().filter(s -> "text".equals(s.kind())).findFirst()
-				.map(s -> s.body().length() > 200 ? s.body().substring(0, 200) : s.body()).orElse("");
+				.map(s -> RichText.preview(s.body(), 200)).orElse("");
 	}
 
 	/** positions(여러 개) — 빠지면 예전 화면처럼 position 하나. "all" · 빈 값은 버리고, 순서는 보낸 대로 */
@@ -415,7 +416,8 @@ public class PostingService {
 			String kind = b.kind() != null ? b.kind() : b.imageUrl() != null ? "image" : b.items() != null ? "list" : "text";
 			switch (kind) {
 				case "text" -> {
-					String body = max(b.body(), 5000, "blocks.body");
+					// 편집기 HTML 은 허용 태그만 남기고, 5000자는 보이는 글자로 셈 (#136)
+					String body = RichText.clean(b.body(), 5000, "blocks.body");
 					if (heading != null && body != null) {
 						out.add(new PostingSection(heading, kind, null, body, null, null));
 					}

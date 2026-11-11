@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.text.RichText;
 import com.lftall.report.ReportDtos.MyReportStatus;
 import com.lftall.report.ReportDtos.ReportBody;
 import com.lftall.report.ReportDtos.Snapshot;
@@ -69,8 +70,10 @@ public class ReportService {
 		if (!t.visible()) {
 			throw ApiException.notFound();
 		}
-		var flagged = ReportRules.flags(t.label() + "\n" + (t.body() == null ? "" : t.body()));
-		String snapshot = json.writeValueAsString(new Snapshot(t.tags(), t.body() == null ? "" : t.body()));
+		// 편집기 글은 태그를 뺀 보이는 글로 검사 · 사본 (#136)
+		String content = RichText.plain(t.body());
+		var flagged = ReportRules.flags(t.label() + "\n" + content);
+		String snapshot = json.writeValueAsString(new Snapshot(t.tags(), content));
 		CaseRow c = repo.openCase(kind, targetId, snapshot, flagged);
 		if (!repo.addReport(c.id(), kind, targetId, user, reason, text)) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_REPORTED", "이미 신고한 대상입니다");

@@ -18,6 +18,7 @@ import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.text.RichText;
 import com.lftall.org.OrgDtos.FormLink;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgLink;
@@ -206,7 +207,7 @@ public class OrgService {
 		o.region = Region.parse(choice(f.region(), "활동 지역(region)"))
 				.orElseThrow(() -> invalid("활동 지역(region)을 확인해 주세요")).name();
 		o.founded = max(f.founded(), 20, "founded");
-		o.intro = max(f.intro(), 2000, "intro");
+		o.intro = RichText.clean(f.intro(), 2000, "intro"); // 편집기 HTML 정리 · 보이는 글자 수 (#136)
 		// 대신 만든 구단은 연락처를 두지 않음 (공개 links 만, #110)
 		o.discord = o.managed ? null : max(f.discord(), 100, "discord");
 		o.email = o.managed ? null : max(f.email(), 254, "email");
