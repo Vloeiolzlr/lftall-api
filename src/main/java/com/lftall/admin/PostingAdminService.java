@@ -28,6 +28,7 @@ import com.lftall.admin.PostingAdminRepository.Target;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.text.RichText;
 import com.lftall.notification.Notifier;
 import com.lftall.posting.PostingDtos.PostingSection;
 import com.lftall.report.ReportRepository;
@@ -189,12 +190,12 @@ public class PostingAdminService {
 		};
 	}
 
-	/** 본문 글 블록 · 목록 항목을 이어 붙임 (이미지 블록은 뺌) */
+	/** 본문 글 블록 · 목록 항목을 이어 붙임 (이미지 블록은 뺌). 편집기 글은 태그를 뺀 보이는 글 (#136) */
 	private String body(String sectionsJson) {
 		var parts = new ArrayList<String>();
 		for (PostingSection s : json.readValue(sectionsJson, SECTIONS)) {
 			if (s.body() != null && !s.body().isBlank()) {
-				parts.add(s.body().strip());
+				parts.add(RichText.text(s.body()));
 			}
 			if (s.items() != null) {
 				s.items().stream().filter(i -> i != null && !i.isBlank()).map(i -> "· " + i.strip()).forEach(parts::add);

@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.text.RichText;
 
 /**
  * 지원서 질문 · 답 (2026-10-21 결정, #102) — 구글 폼 대신 공고마다 구단이 질문을 만듦
@@ -95,7 +96,8 @@ public final class ApplyQuestions {
 			if (title == null) {
 				throw invalid("질문 제목을 입력해 주세요");
 			}
-			String help = max(q.help(), 300, "질문 설명");
+			// 편집기 HTML 은 허용 태그만 남기고, 300자는 보이는 글자로 셈 (#136)
+			String help = RichText.clean(q.help(), 300, "질문 설명");
 			boolean choice = "CHOICE".equals(type) || "MULTI".equals(type);
 			List<String> options = null;
 			if (choice) {
@@ -113,7 +115,7 @@ public final class ApplyQuestions {
 					throw invalid("'" + title + "' 질문의 파일 개수는 1~" + MAX_FILES + "개입니다");
 				}
 			}
-			String all = title + " " + Objects.toString(help, "") + " " + (options == null ? "" : String.join(" ", options));
+			String all = title + " " + RichText.text(help) + " " + (options == null ? "" : String.join(" ", options));
 			if (PHONE_QUESTION.matcher(all).find()) {
 				throw new ApiException(HttpStatus.BAD_REQUEST, "PHONE_NOT_ALLOWED",
 						"휴대폰 번호는 지원서로 받을 수 없어요. 연락은 디스코드나 이메일로 해 주세요");
