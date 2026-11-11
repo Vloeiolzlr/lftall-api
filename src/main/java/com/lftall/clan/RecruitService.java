@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -38,6 +39,7 @@ import com.lftall.clan.RecruitRepository.RecruitData;
 import com.lftall.clan.RecruitRepository.RecruitRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.text.RichText;
 import com.lftall.notification.Notifier;
 import com.lftall.upload.FileStorage;
 
@@ -396,10 +398,8 @@ public class RecruitService {
 		if (title.length() > TITLE_MAX || (open && title.length() < TITLE_MIN)) {
 			throw invalid("제목(title)은 " + TITLE_MIN + "~" + TITLE_MAX + "자입니다");
 		}
-		String body = f.body() == null ? "" : f.body().strip();
-		if (body.length() > BODY_MAX) {
-			throw invalid("본문(body)은 " + BODY_MAX + "자까지입니다");
-		}
+		// 편집기 HTML 정리 · 보이는 글자 수 (#136). 빈 본문은 예전처럼 ""
+		String body = Objects.requireNonNullElse(RichText.clean(f.body(), BODY_MAX, "본문(body)"), "");
 
 		var extra = new LinkedHashSet<String>();
 		for (String g : f.extraGames() == null ? List.<String>of() : f.extraGames()) {

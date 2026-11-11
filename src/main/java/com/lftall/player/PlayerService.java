@@ -20,6 +20,7 @@ import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.text.RichText;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
 import com.lftall.player.PlayerDtos.PlayerAward;
 import com.lftall.player.PlayerDtos.PlayerLink;
@@ -276,7 +277,10 @@ public class PlayerService {
 			p.region = v == null ? null : Region.parse(v).orElseThrow(() -> invalid("지역(region)을 확인해 주세요")).name();
 		}
 		if (body.containsKey("career")) p.career = text(body, "career", 100);
-		if (body.containsKey("bio")) p.bio = text(body, "bio", 2000);
+		if (body.containsKey("bio")) {
+			// 편집기 HTML 정리 · 보이는 글자 수 (#136). 태그 포함 전체 길이는 RichText 가 따로 막음
+			p.bio = RichText.clean(text(body, "bio", Integer.MAX_VALUE), 2000, "bio");
+		}
 		if (body.containsKey("teamHistory")) p.teamHistory = items(body, "teamHistory", TeamHistoryEntry[].class);
 		if (body.containsKey("awards")) p.awards = items(body, "awards", PlayerAward[].class);
 		if (body.containsKey("links")) p.links = items(body, "links", PlayerLink[].class);
