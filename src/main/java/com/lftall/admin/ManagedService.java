@@ -44,6 +44,7 @@ import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.org.OrgService;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
 import com.lftall.player.PlayerService;
+import com.lftall.player.PlayerService.Handed;
 import com.lftall.posting.PostingDtos.ManagedExtra;
 import com.lftall.posting.PostingDtos.ManagedPosting;
 import com.lftall.posting.PostingDtos.Saved;
@@ -70,7 +71,7 @@ import com.lftall.posting.PostingService;
  * - 본인 허락을 받은 경우만 (허락 메모 필수, 관리자만 봄). 본인이 요청하면 바로 완전 삭제
  * - 넘겨주기: 선수가 가입한 뒤 요청 → 그 이메일의 선수 계정에 이 프로필을 붙임 (playerId 그대로).
  *   회원 없음 404 ACCOUNT_NOT_FOUND, 선수 계정 아님 409 NOT_PLAYER_ACCOUNT, 활동 중 아님 409 ACCOUNT_NOT_ACTIVE,
- *   이미 프로필 저장 409 PROFILE_ALREADY_SAVED, 닉네임 겹침 409 NICKNAME_TAKEN
+ *   이미 프로필 저장 409 PROFILE_ALREADY_SAVED (overwrite 면 덮어씀 · 숨김 프로필은 409 PROFILE_HIDDEN, #138), 닉네임 겹침 409 NICKNAME_TAKEN
  * - 모두 처리 기록 (바로가기 managed)
  */
 @Service
@@ -286,10 +287,13 @@ public class ManagedService {
 		if (!"ACTIVE".equals(to.status())) {
 			throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_NOT_ACTIVE", "활동 중인 선수 계정에만 넘겨줄 수 있습니다");
 		}
-		String nickname = players.managedHandover(id, to.userId());
+		Handed h = players.managedHandover(id, to.userId(), Boolean.TRUE.equals(body.overwrite()));
 		String memo = body.memo() == null || body.memo().isBlank() ? null : body.memo().strip();
-		audit.write(admin, new Entry("넘겨주기", Category.CONTENT, Tone.approve, "PROFILE", id.toString(),
-				"선수 · " + nickname + " → 회원", memo, "managed"), ip);
+		audit.write(admin, h.overwritten()
+				? new Entry("넘겨주기 (기존 프로필 덮어씀)", Category.IRREVERSIBLE, Tone.approve, "PROFILE", id.toString(),
+						"선수 · " + h.nickname() + " → 회원", memo, "managed")
+				: new Entry("넘겨주기", Category.CONTENT, Tone.approve, "PROFILE", id.toString(),
+						"선수 · " + h.nickname() + " → 회원", memo, "managed"), ip);
 		return new PlayerHandedOver(id.toString());
 	}
 
