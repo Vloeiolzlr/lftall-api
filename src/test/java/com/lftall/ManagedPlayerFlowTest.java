@@ -36,6 +36,7 @@ import jakarta.servlet.http.Cookie;
 // 사진은 그 관리자가 올린 파일) → 선수 찾기 목록 · 상세 managed (연락처는 로그인한 사람에게만, 허락 메모는 안 나감) →
 // 본인이 같은 닉네임으로 가입 가능 → 고치기 → 넘겨주기 (없음 404 · 구단 409 · 이미 저장 409 → 같은 playerId 가 그 회원 것) →
 // 신고는 숨김만 → 완전 삭제 · 처리 기록
+// #138: 이미 저장한 회원에게 overwrite 로 덮어쓰기 (없이 409 · 숨김 프로필 409 PROFILE_HIDDEN · 옛 주소 404)
 // 관리자를 만들어서 다른 테스트("관리자 없음")와 섞이지 않게 따로 DB 를 씀
 @SpringBootTest(properties = "lftall.test.db=managed-player")
 @AutoConfigureMockMvc
@@ -188,6 +189,43 @@ class ManagedPlayerFlowTest {
 				.isEqualTo("IRREVERSIBLE");
 	}
 
+	@Test
+	void 이미_저장한_회원에게_덮어쓰기_넘겨주기() throws Exception {
+		Cookie admin = admin("mpl-op3@lftall.gg", "서연");
+		String id = JsonPath.read(create(admin, form("ProxyCat", "")).andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString(), "$.player.playerId");
+
+		// 본인이 같은 닉네임으로 가입 · 저장 → overwrite 없이는 409
+		Cookie cat = signupPlayer("mpl-cat@lftall.gg", "ProxyCat");
+		String oldId = JsonPath.read(mvc.perform(patch("/api/players/me").cookie(cat)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"bio\":\"my own\"}")).andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString(), "$.playerId");
+		handover(admin, id, "mpl-cat@lftall.gg").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("PROFILE_ALREADY_SAVED"));
+
+		// 신고로 숨겨진 프로필은 덮어쓰기 불가
+		jdbc.update("UPDATE player_profiles SET hidden_at = now() WHERE id = ?::uuid", oldId);
+		handover(admin, id, "mpl-cat@lftall.gg", true).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("PROFILE_HIDDEN"));
+		jdbc.update("UPDATE player_profiles SET hidden_at = NULL WHERE id = ?::uuid", oldId);
+
+		// overwrite → 회원 프로필이 대신 등록한 것으로 바뀜, 옛 주소 404
+		handover(admin, id, "mpl-cat@lftall.gg", true).andExpect(status().isOk())
+				.andExpect(jsonPath("$.playerId").value(id));
+		mvc.perform(get("/api/players/me").cookie(cat)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.playerId").value(id))
+				.andExpect(jsonPath("$.nickname").value("ProxyCat"))
+				.andExpect(jsonPath("$.currentTier").value("다이아 1"))
+				.andExpect(jsonPath("$.managed").doesNotExist());
+		mvc.perform(get("/api/players/" + oldId)).andExpect(status().isNotFound());
+		assertThat(jdbc.queryForObject("""
+				SELECT count(*) FROM player_profiles p JOIN users u ON u.id = p.user_id WHERE u.email = 'mpl-cat@lftall.gg'""",
+				Integer.class)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("""
+				SELECT category FROM audit_log WHERE target_id = ? AND action = '넘겨주기 (기존 프로필 덮어씀)'""",
+				String.class, id)).isEqualTo("IRREVERSIBLE");
+	}
+
 	/** 만들기 요청 — extra 는 ",\"키\":값" 모양으로 덧붙임 */
 	private static String form(String nickname, String extra) {
 		return """
@@ -207,8 +245,13 @@ class ManagedPlayerFlowTest {
 	}
 
 	private ResultActions handover(Cookie who, String id, String email) throws Exception {
+		return handover(who, id, email, false);
+	}
+
+	private ResultActions handover(Cookie who, String id, String email, boolean overwrite) throws Exception {
 		return mvc.perform(post("/api/admin/managed-players/" + id + "/handover").cookie(who)
-				.contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"" + email + "\",\"memo\":\"디스코드 요청\"}"));
+				.contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"" + email
+						+ "\",\"memo\":\"디스코드 요청\",\"overwrite\":" + overwrite + "}"));
 	}
 
 	/** 그 회원이 올린 공개 AVATAR 파일 (기록만) → 주소 */
