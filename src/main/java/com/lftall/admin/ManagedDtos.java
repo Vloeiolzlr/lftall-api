@@ -96,11 +96,15 @@ public final class ManagedDtos {
 	// ─────────── 선수 (#126) ───────────
 	// 목록 · 상세 = player.PlayerDtos.ManagedPlayer, 만들기 · 고치기 요청 = PlayerProfile 과 같은 키 (Map)
 
-	/** POST /api/admin/managed-players/{id}/handover — email = 넘겨받을 선수 계정 이메일, memo = 요청 경로 등 (선택) */
+	/**
+	 * POST /api/admin/managed-players/{id}/handover — email = 넘겨받을 선수 계정 이메일, memo = 요청 경로 등 (선택),
+	 * overwrite = 그 회원이 이미 저장한 프로필을 지우고 덮어쓰기 (선택, 기본 false · #138)
+	 */
 	public record PlayerHandoverBody(
 			@NotBlank(message = "넘겨받을 선수 계정 이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다")
 			@Size(max = 254, message = "이메일은 254자까지입니다") String email,
-			@Size(max = 500, message = "메모는 500자까지입니다") String memo) {
+			@Size(max = 500, message = "메모는 500자까지입니다") String memo,
+			Boolean overwrite) {
 	}
 
 	/** 선수 넘겨주기 응답 — playerId 는 그대로 (주소가 안 바뀜) */
