@@ -31,7 +31,7 @@ import com.lftall.tournament.TournamentTipRepository.Tip;
 /**
  * 대회 제보하기 (#150, 2026-12-02 결정).
  * - 로그인한 회원 누구나 원문 링크(https)만으로 제보, 게임 · 한 줄 메모는 선택. 회원 1명당 하루(24시간) 10건
- * - 제보는 목록에 바로 안 뜨고 관리자 "대회 관리 · 제보"에 쌓임 (새 제보마다 관리자 DM)
+ * - 제보는 목록에 바로 안 뜨고 관리자 "대회 관리 · 공유된 대회"에 쌓임 (새 공유마다 관리자 DM)
  * - 관리자가 그 제보로 글을 쓰면(POST /api/tournaments + tipId) USED + 제보자 알림, 닫으면 CLOSED(사유 필수) + 제보자 알림
  * - 회원이 대회 글을 직접 올리는 것도 그대로 됨
  */
@@ -68,7 +68,7 @@ public class TournamentTipService {
 	public Created create(AuthSession me, TipForm f) {
 		TournamentService.requireLogin(me);
 		if (f == null) {
-			throw TournamentService.invalid("제보 내용을 보내 주세요");
+			throw TournamentService.invalid("공유할 대회 링크를 보내 주세요");
 		}
 		String url = TournamentService.https(f.sourceUrl(), "원문 링크(sourceUrl)");
 		if (url == null) {
@@ -81,10 +81,10 @@ public class TournamentTipService {
 		}
 		if (repo.countSince(me.userId(), Instant.now().minus(Duration.ofDays(1))) >= DAILY_MAX) {
 			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_TIPS",
-					"제보는 하루에 " + DAILY_MAX + "건까지 할 수 있습니다");
+					"대회 공유는 하루에 " + DAILY_MAX + "건까지 할 수 있습니다");
 		}
 		UUID id = repo.insert(me.userId(), url, game, memo);
-		notifier.tournamentNeedsReview(tournaments.adminUserIds(), host(url), "새 대회 제보", me.userId());
+		notifier.tournamentNeedsReview(tournaments.adminUserIds(), host(url), "새 대회 공유", me.userId());
 		return new Created(id.toString());
 	}
 
@@ -115,8 +115,8 @@ public class TournamentTipService {
 		Tip t = lockOpen(id);
 		String reason = body.reason().strip();
 		repo.close(t.id(), reason);
-		audit.write(admin, new Entry("제보 닫기", Category.REVIEW, Tone.reject, "TOURNAMENT_TIP", t.id().toString(),
-				"대회 제보 · " + host(t.sourceUrl()), reason, "tournaments"), ip);
+		audit.write(admin, new Entry("공유된 대회 닫기", Category.REVIEW, Tone.reject, "TOURNAMENT_TIP", t.id().toString(),
+				"대회 공유 · " + host(t.sourceUrl()), reason, "tournaments"), ip);
 		notifier.tournamentTipClosed(t.userId(), reason, admin.userId());
 	}
 
@@ -124,7 +124,7 @@ public class TournamentTipService {
 	Tip lockOpen(UUID id) {
 		Tip t = repo.lock(id).orElseThrow(ApiException::notFound);
 		if (!"OPEN".equals(t.status())) {
-			throw new ApiException(HttpStatus.CONFLICT, "TIP_NOT_OPEN", "이미 처리한 제보입니다");
+			throw new ApiException(HttpStatus.CONFLICT, "TIP_NOT_OPEN", "이미 처리한 대회 공유입니다");
 		}
 		return t;
 	}

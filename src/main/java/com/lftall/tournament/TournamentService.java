@@ -182,7 +182,7 @@ public class TournamentService {
 	/** 제보로 글 쓰기 — 관리자만 (회원이 보내면 400), 열린 제보만 (409 TIP_NOT_OPEN) */
 	private TournamentTipRepository.Tip tipOf(String tipId, boolean admin) {
 		if (!admin) {
-			throw invalid("제보로 글 쓰기(tipId)는 관리자만 할 수 있습니다");
+			throw invalid("공유된 대회로 글 쓰기(tipId)는 관리자만 할 수 있습니다");
 		}
 		return tips.lockOpen(uuid(tipId));
 	}
