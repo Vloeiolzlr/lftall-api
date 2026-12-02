@@ -108,23 +108,25 @@ public class DashboardRepository {
 				Long.class);
 	}
 
-	/** 사이드바 배지 [구단 인증 대기, 클랜 심사 대기, 열린 분쟁, 열린 신고, 대회 승인 대기 + 수정됨] */
+	/** 사이드바 배지 [구단 인증 대기, 클랜 심사 대기, 열린 분쟁, 열린 신고, 대회 승인 대기 + 수정됨 + 열린 제보(#150)] */
 	public long[] counts() {
 		return jdbc.queryForObject("""
 				SELECT (SELECT count(*) FROM org_verifications WHERE status = 'PENDING'),
 				       (SELECT count(*) FROM clan_reviews WHERE status = 'PENDING'),
 				       (SELECT count(*) FROM clan_war_disputes WHERE status = 'OPEN'),
 				       (SELECT count(*) FROM report_cases WHERE status = 'OPEN'),
-				       (SELECT count(*) FROM tournaments WHERE status = 'PENDING' OR edited_at IS NOT NULL)""",
+				       (SELECT count(*) FROM tournaments WHERE status = 'PENDING' OR edited_at IS NOT NULL)
+				       + (SELECT count(*) FROM tournament_tips WHERE status = 'OPEN')""",
 				(rs, i) -> new long[] { rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5) });
 	}
 
-	/** 대회 할 일 [승인 대기, 승인 뒤 수정됨] (#146) */
+	/** 대회 할 일 [승인 대기, 승인 뒤 수정됨, 열린 제보] (#146 · #150) */
 	public long[] tournaments() {
 		return jdbc.queryForObject("""
-				SELECT count(*) FILTER (WHERE status = 'PENDING'), count(*) FILTER (WHERE edited_at IS NOT NULL)
+				SELECT count(*) FILTER (WHERE status = 'PENDING'), count(*) FILTER (WHERE edited_at IS NOT NULL),
+				       (SELECT count(*) FROM tournament_tips WHERE status = 'OPEN')
 				FROM tournaments WHERE status = 'PENDING' OR edited_at IS NOT NULL""",
-				(rs, i) -> new long[] { rs.getLong(1), rs.getLong(2) });
+				(rs, i) -> new long[] { rs.getLong(1), rs.getLong(2), rs.getLong(3) });
 	}
 
 }

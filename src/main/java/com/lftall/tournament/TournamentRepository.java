@@ -210,6 +210,17 @@ public class TournamentRepository {
 		jdbc.update("DELETE FROM tournaments WHERE id = ?", id);
 	}
 
+	/**
+	 * 원문 링크가 같은 공개 글(승인 · 안 숨김) 하나 — 같은 대회를 두 번 공개하지 않게 (#150).
+	 * 비교는 TournamentTipRepository.norm (앞뒤 공백 · 끝 / 빼고 대소문자 무시), exceptId 는 빼고 봄
+	 */
+	public Optional<Row> publicWithSource(String sourceUrl, UUID exceptId) {
+		String n = TournamentTipRepository.norm("source_url");
+		return jdbc.query("SELECT * FROM tournaments WHERE status = 'APPROVED' AND hidden_at IS NULL AND " + n
+				+ " = lower(rtrim(btrim(?), '/')) AND id IS DISTINCT FROM ? ORDER BY created_at LIMIT 1",
+				TournamentRepository::row, sourceUrl, exceptId).stream().findFirst();
+	}
+
 	/** 활성 관리자 회원 id (대회 확인 DM) */
 	public List<UUID> adminUserIds() {
 		return jdbc.queryForList(
