@@ -54,6 +54,10 @@ public class NotificationService {
 			"ORG", ordered(
 					NotificationDtos.POSTING, new AlertPref(false, true),
 					NotificationDtos.NOTICE, new AlertPref(false, false),
+					NotificationDtos.REPORT, new AlertPref(false, false)),
+			// 주최자 (#142) — 대회 알림 스위치는 대회 게시판 이슈에서 추가
+			"HOST", ordered(
+					NotificationDtos.NOTICE, new AlertPref(false, false),
 					NotificationDtos.REPORT, new AlertPref(false, false)));
 
 	private final NotificationRepository notifications;
@@ -137,9 +141,11 @@ public class NotificationService {
 			throw ApiException.notFound();
 		}
 		String loginMethod = a.hasPassword() ? "EMAIL" : a.google() ? "GOOGLE" : "DISCORD";
-		String roleLabel = "ORG".equals(a.role())
-				? (a.orgName() == null ? "구단" : "구단 (" + a.orgName() + " 관리자)")
-				: "선수";
+		String roleLabel = switch (a.role()) {
+			case "ORG" -> a.orgName() == null ? "구단" : "구단 (" + a.orgName() + " 관리자)";
+			case "HOST" -> "주최자";
+			default -> "선수";
+		};
 		DiscordLink discord = a.discordHandle() == null && a.discordLinkedAt() == null
 				? new DiscordLink(false, null, null, null)
 				: new DiscordLink(true, a.discordName(), a.discordHandle(), a.discordLinkedAt() == null ? null

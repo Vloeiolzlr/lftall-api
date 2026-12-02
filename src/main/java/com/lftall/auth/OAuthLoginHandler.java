@@ -32,7 +32,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * 구글 · 디스코드 로그인이 끝나면:
  * 1) user_identities 에 (구글 sub · 디스코드 id) 있으면 그 회원
  * 2) 없으면 같은 이메일 회원에 연결 — 제공자가 이메일을 "확인됨"으로 줄 때만 (남의 계정 가로채기 방지)
- * 3) 그것도 없으면 PLAYER 로 새로 가입 (비밀번호 없음, 약관 동의 시각 = 가입 시각)
+ * 3) 그것도 없으면 새로 가입 — 기본 PLAYER, 시작 주소에 ?role=HOST 가 있었으면 주최자 (#142) (비밀번호 없음, 약관 동의 시각 = 가입 시각)
  * → 세션 쿠키를 굽고 프론트로 돌려보냄: next 가 있으면 그쪽, 없으면 역할별 첫 화면
  * 실패하면 프론트 /login?error=코드
  * 디스코드 로그인은 LFTALL 공식 서버에도 넣음 (guilds.join, 봇 DM 이 닿게 — #35). 받은 디스코드 토큰은 쓰고 바로 버림
@@ -77,9 +77,10 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 			throws IOException {
 		SecurityContextHolder.clearContext(); // 우리 세션 표만 씀
 		String next = oauthCookies.takeNext(req, res);
+		User.Role signupRole = oauthCookies.takeRole(req, res);
 		try {
 			Profile p = profile((OAuth2AuthenticationToken) authentication);
-			User user = tx.execute(s -> findOrCreate(p));
+			User user = tx.execute(s -> findOrCreate(p, signupRole));
 			if (user.getRole() == User.Role.ADMIN) { // 관리자는 2단계 인증이 있는 관리자 로그인으로만 (#37)
 				throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "OAUTH_FAILED", "로그인할 수 없는 계정입니다");
 			}
@@ -87,7 +88,11 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 			String token = sessions.create(user.getId(), req.getHeader(HttpHeaders.USER_AGENT), req.getRemoteAddr());
 			cookies.set(res, token, user.getRole());
 			joinHome((OAuth2AuthenticationToken) authentication, p);
-			String landing = user.getRole() == User.Role.ORG ? "/me/org" : "/postings"; // session.ts landingPathFor
+			String landing = switch (user.getRole()) { // session.ts landingPathFor
+				case ORG -> "/me/org";
+				case HOST -> "/"; // 대회 게시판이 생기면 /tournaments (#142)
+				default -> "/postings";
+			};
 			res.sendRedirect(webOrigin + (next != null ? next : landing));
 		}
 		catch (ApiException e) {
@@ -99,11 +104,13 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 	public void onAuthenticationFailure(HttpServletRequest req, HttpServletResponse res,
 			AuthenticationException exception) throws IOException {
 		oauthCookies.takeNext(req, res);
+		oauthCookies.takeRole(req, res);
 		log.info("OAuth 로그인 실패: {}", exception.getMessage());
 		redirectError(res, "OAUTH_FAILED"); // 사용자가 취소 · state 만료 등
 	}
 
-	User findOrCreate(Profile p) {
+	/** signupRole: 처음 가입할 때만 씀 (PLAYER · HOST, 없으면 PLAYER — #142) */
+	User findOrCreate(Profile p, User.Role signupRole) {
 		// 1) 이미 연결된 계정
 		List<UUID> linked = jdbc.queryForList(
 				"SELECT user_id FROM user_identities WHERE provider = ? AND provider_user_id = ?", UUID.class,
@@ -145,18 +152,21 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 			}
 		}
 		else {
-			// 3) 새로 가입 — PLAYER (2026-10-11 결정)
+			// 3) 새로 가입 — 기본 PLAYER (2026-10-11 결정), ?role=HOST 면 주최자 (#142)
+			User.Role role = signupRole == User.Role.HOST ? User.Role.HOST : User.Role.PLAYER;
+			int max = role == User.Role.HOST ? 50 : 30; // 주최자 이름 50자 · 선수 닉네임 30자
 			String name = (p.name() == null || p.name().isBlank()) ? p.email().substring(0, p.email().indexOf('@'))
 					: p.name();
-			user = new User(p.email(), null, User.Role.PLAYER, name.length() > 30 ? name.substring(0, 30) : name);
+			user = new User(p.email(), null, role, name.length() > max ? name.substring(0, max) : name);
 			// 로그인 버튼 아래 "계속하면 약관 · 개인정보처리방침에 동의하며 만 14세 이상" 문구 → 첫 가입 시각을 동의 시각으로 (7-11)
 			user.agreeToTerms(Instant.now());
 			user = users.saveAndFlush(user);
 			if (p.emailVerified()) { // 구글 · 디스코드가 확인한 이메일 = 인증됨 (#104)
 				jdbc.update("UPDATE users SET email_verified_at = now() WHERE id = ?", user.getId());
 			}
-			// 선수 프로필 줄 — 닉네임이 겹치면 뒤에 숫자 4자리 (2026-10-11 결정)
-			players.createForSignup(user.getId(), user.getDisplayName(), null, true);
+			if (role == User.Role.PLAYER) { // 선수 프로필 줄 — 닉네임이 겹치면 뒤에 숫자 4자리 (2026-10-11 결정)
+				players.createForSignup(user.getId(), user.getDisplayName(), null, true);
+			}
 		}
 		jdbc.update("""
 				INSERT INTO user_identities (user_id, provider, provider_user_id, handle, display_name)

@@ -17,7 +17,7 @@ import jakarta.persistence.Table;
 @Table(name = "users")
 public class User {
 
-	public enum Role { PLAYER, ORG, ADMIN }
+	public enum Role { PLAYER, ORG, HOST, ADMIN } // HOST = 대회 주최자 (#142)
 
 	public enum Status { ACTIVE, SUSPENDED, WITHDRAWING, DELETED }
 

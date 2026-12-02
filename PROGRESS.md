@@ -34,8 +34,8 @@
 - 세션: DB `sessions` 표 (V7) · 쿠키 값 = 랜덤 토큰, DB 엔 SHA-256 해시만 · 30일, 쓸 때마다 연장(1시간에 한 번만 갱신) · 로그아웃 · 정지 = 줄 삭제
 - 프론트 전환기: 쿠키도 주고 `AuthTokens.accessToken` 에 같은 세션 값을 넣음 · 서버는 쿠키 · `Authorization: Bearer` 둘 다 받음 (응답 모양 그대로)
 - API.md 에 없는 주소 추가: `POST /api/auth/logout` · `GET /api/auth/me` · OAuth 시작 `GET /oauth2/authorization/{google|discord}`
-- 구글 · 디스코드로 처음 로그인하면 PLAYER 로 가입 · 같은 이메일 회원이 있으면 제공자가 "확인된 이메일"일 때만 연결 · 끝나면 `WEB_URL` + next(없으면 `/postings`·`/me/org`), 실패는 `/login?error=코드`
-- `lftall_role` 쿠키는 서명 없이 `PLAYER`·`ORG`·`ADMIN` 그대로 (프론트 middleware 가 값 그대로 비교 · httpOnly · 실제 권한은 서버가 세션으로 확인) — 2026-10-11 결정
+- 구글 · 디스코드로 처음 로그인하면 PLAYER 로 가입 (시작 주소에 `?role=HOST` 면 주최자, #142) · 같은 이메일 회원이 있으면 제공자가 "확인된 이메일"일 때만 연결 · 끝나면 `WEB_URL` + next(없으면 `/postings`·`/me/org`·주최자 `/`), 실패는 `/login?error=코드`
+- `lftall_role` 쿠키는 서명 없이 `PLAYER`·`ORG`·`HOST`·`ADMIN` 그대로 (프론트 middleware 가 값 그대로 비교 · httpOnly · 실제 권한은 서버가 세션으로 확인) — 2026-10-11 결정
 - 에러 code: `INVALID_CREDENTIALS`(401) · `EMAIL_TAKEN`(409) · `TERMS_REQUIRED` · `INVALID_ROLE` · `VALIDATION_FAILED`(400) · `ACCOUNT_SUSPENDED` · `ACCOUNT_WITHDRAWING`(403) · `UNAUTHORIZED`(401) · `NOT_FOUND`(404)
 - 탈퇴 대기(30일) 중인 회원은 로그인 막음 (`ACCOUNT_WITHDRAWING` 403, 로그인으로 탈퇴 취소 안 됨) — 2026-10-11 결정
 - 가입하면 PLAYER 는 선수 프로필 줄(닉네임 · `mainGameTitle`), ORG 는 `orgs` 줄(`orgName` · `gameTitles`)을 바로 만듦 (구글 · 디스코드 첫 로그인도 프로필 만듦) — 2026-10-11 결정
@@ -392,10 +392,13 @@
 - [x] 글 편집기 서식 저장 — jsoup 허용 태그 정리 · 보이는 글자 수 (`common/text/RichText`), 공고 블록 · 지원 질문 설명 · 구단 소개 · 선수 소개 · 클랜 모집 글, 목록 설명 · 관리자 본문 · 신고는 태그를 뺀 글, `RichTextTest` · `RichTextFlowTest` (#136, 프론트 lftall-web 따로)
 - [x] 선수 넘겨주기 덮어쓰기 — 요청 `overwrite`, 이미 저장한 회원 프로필을 지우고 붙임, 숨김 프로필 409 `PROFILE_HIDDEN`, 처리 기록 IRREVERSIBLE, `ManagedPlayerFlowTest` 덮어쓰기 테스트 (#138, 프론트 lftall-web 따로)
 - [x] 마감일 지나 닫힌 공고 다시 모집 — 수정에서 마감일을 미루거나 상시로 바꾸면 자동으로 모집 중 (자동 마감만, 직접 마감은 그대로), `PostingRepository.reopenIfExpiryClosed`, `ManagedPostingFlowTest` "마감일 미루면 다시 모집" (#140, 프론트 그대로)
+- [x] 주최자(HOST) 회원 종류 — V34 `users.role` · `notices.audience` CHECK 에 HOST, 가입 `hostName`(필수 · 50자 → `users.display_name`, 선수 프로필 · 구단 줄 없음), 소셜 첫 가입 `?role=PLAYER|HOST` (쿠키 `lftall_oauth_role` 10분, 이미 가입한 회원은 무시), 첫 화면 `/`, 알림 기본값(공지 · 신고) · 설정 라벨 "주최자", 관리자 회원 목록 `?role=HOST`, 공지 대상 HOST (ALL 에 포함), `HostRoleFlowTest` (#142, 프론트 lftall-web 따로)
 ## 진행 중
 - (없음)
 
 ## 다음
+- 관리자 회원 역할 바꾸기 (잘못 가입한 회원, 그 역할로 쌓인 활동이 없을 때만)
+- 대회 게시판 (회원 누구나 등록 · 관리자 승인 · 주최자 글은 "주최자 등록" 표시)
 - SEO (lftall-web, 도메인 정해져서 다시 시작)
 - 운영 안정 뒤 DMARC `p=quarantine`
 
@@ -404,5 +407,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-02
-- 한 일: #140 마감일 지나 닫힌 공고를 마감일 미루거나 상시로 고치면 다시 모집 (구단 · 대신 올린 공고 둘 다)
-- 남은 것: 배포
+- 한 일: #142 주최자(HOST) 회원 종류 추가 (이메일 · 소셜 가입, 알림 기본값, 관리자 목록, 공지 대상)
+- 남은 것: 프론트(lftall-web) 가입 화면 · 역할 처리, 배포

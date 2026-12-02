@@ -85,7 +85,7 @@ public final class SiteDtos {
 			@Pattern(regexp = DATE_TIME, message = "끝 시각은 YYYY-MM-DDTHH:mm 형식입니다") String end,
 			Boolean mail,
 			Boolean dm,
-			@Pattern(regexp = "ALL|PLAYER|ORG", message = "audience 는 ALL · PLAYER · ORG 중 하나입니다") String audience,
+			@Pattern(regexp = "ALL|PLAYER|ORG|HOST", message = "audience 는 ALL · PLAYER · ORG · HOST 중 하나입니다") String audience,
 			Boolean sendNow) {
 
 		/** 빠진 true/false 칸은 false — 임시저장(saveNoticeDraft)은 sendNow 를 안 보냄 */

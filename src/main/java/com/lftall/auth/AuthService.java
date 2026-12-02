@@ -50,6 +50,9 @@ public class AuthService {
 		if (body.role() == User.Role.ADMIN) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROLE", "가입할 수 없는 회원 종류입니다");
 		}
+		if (body.role() == User.Role.HOST && (body.hostName() == null || body.hostName().isBlank())) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "주최자 이름을 입력해 주세요");
+		}
 		if (!body.agreedToTerms()) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "TERMS_REQUIRED", "약관에 동의해 주세요");
 		}
@@ -82,9 +85,10 @@ public class AuthService {
 			boolean typed = body.nickname() != null && !body.nickname().isBlank();
 			players.createForSignup(user.getId(), user.getDisplayName(), body.mainGameTitle(), !typed);
 		}
-		else {
+		else if (user.getRole() == User.Role.ORG) {
 			createOrg(user, body.gameTitles());
 		}
+		// HOST(주최자, #142) — 선수 프로필 · 구단 줄 없음. 이름은 users.display_name
 		return new LoggedIn(sessions.create(user.getId(), userAgent, ip), user);
 	}
 
@@ -184,7 +188,11 @@ public class AuthService {
 	}
 
 	private static String displayName(SignupBody b, String email) {
-		String name = b.role() == User.Role.ORG ? b.orgName() : b.nickname();
+		String name = switch (b.role()) {
+			case ORG -> b.orgName();
+			case HOST -> b.hostName();
+			default -> b.nickname();
+		};
 		if (name == null || name.isBlank()) {
 			name = email.substring(0, email.indexOf('@')); // 이름을 안 주면 이메일 앞부분
 		}
