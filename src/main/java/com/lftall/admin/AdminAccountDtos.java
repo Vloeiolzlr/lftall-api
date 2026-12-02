@@ -87,7 +87,7 @@ public final class AdminAccountDtos {
 			List<RecentAudit> audit) {
 	}
 
-	/** key = verify · reports · members, flag 는 0이면 뺌 */
+	/** key = verify · reports · tournaments · members, flag 는 0이면 뺌 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record Todo(String key, String label, long value, String flag, String note, String cta) {
 	}
@@ -107,8 +107,8 @@ public final class AdminAccountDtos {
 			String note) {
 	}
 
-	/** GET /api/admin/counts — 관리자 사이드바 배지 (BACKEND.md 6장) */
-	public record AdminCounts(long verify, long clans, long disputes, long reports) {
+	/** GET /api/admin/counts — 관리자 사이드바 배지 (BACKEND.md 6장). tournaments = 대회 승인 대기 + 수정됨 (#146) */
+	public record AdminCounts(long verify, long clans, long disputes, long reports, long tournaments) {
 	}
 
 	// ─────────── 공통 ───────────
