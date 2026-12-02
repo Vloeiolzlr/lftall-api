@@ -49,7 +49,8 @@ public class TournamentAdminService {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record AdminTournament(String id, String badge, String title, String game, String gameName,
 			String hostName, String sourceUrl, String signupUrl, Instant signupEndsAt, Instant startsAt,
-			Instant endsAt, String prize, String conditions, String body, String posterUrl, String status,
+			Instant endsAt, String prize, String conditions, String body, String posterUrl, List<String> images,
+			String status,
 			String rejectReason, Instant editedAt, boolean hidden, String hiddenReason, boolean closed,
 			boolean canceled, Poster poster, Instant createdAt, Instant updatedAt) {
 	}
@@ -150,7 +151,7 @@ public class TournamentAdminService {
 		Row t = a.t();
 		return new AdminTournament(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
 				t.sourceUrl(), t.signupUrl(), t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.conditions(),
-				t.body(), t.posterUrl(), t.status(), t.rejectReason(), t.editedAt(), t.hiddenAt() != null,
+				t.body(), t.cover(), t.images(), t.status(), t.rejectReason(), t.editedAt(), t.hiddenAt() != null,
 				t.hiddenReason(), t.closed(now), t.canceledAt() != null,
 				new Poster(t.userId().toString(), a.posterName(), a.posterRole()), t.createdAt(), t.updatedAt());
 	}
