@@ -109,6 +109,7 @@ lftall:
     bot-token: ${DISCORD_BOT_TOKEN:}
     home-guild-id: ${DISCORD_HOME_GUILD_ID:}   # LFTALL 공식 서버 — 디스코드를 연결한 회원을 여기 넣어서 봇 DM 이 닿게
     new-posting-channel-id: ${DISCORD_NEW_POSTING_CHANNEL_ID:}   # 공식 서버 #새-공고 채널. 비면 안 올림 (봇에 메시지 보내기 · 링크 첨부 권한)
+    new-tournament-channel-id: ${DISCORD_NEW_TOURNAMENT_CHANNEL_ID:}   # 공식 서버 #새-대회 채널 (#146). 비면 안 올림 (권한은 #새-공고와 같음)
     notice-channel-id: ${DISCORD_NOTICE_CHANNEL_ID:}   # 공식 서버 #📣-공지 채널. 비면 안 올림 (봇에 메시지 보내기 · 링크 첨부 권한)
   mail:
     enabled: ${MAIL_ENABLED:true}
@@ -117,6 +118,7 @@ lftall:
     delivery-delay: ${DELIVERY_DELAY:10s}     # DM · 이메일 발송 작업 간격
     notice-interval: ${NOTICE_INTERVAL:1m}    # 공지 예약 게시 · 자동 종료 작업 간격
     posting-announce-interval: PT1M           # 새 공고 디스코드 채널에 올리는 작업 간격
+    tournament-announce-interval: PT1M        # 승인된 대회 디스코드 채널에 올리는 작업 간격 (#146)
     notice-announce-interval: PT1M            # 사이트 공지 디스코드 채널에 올리는 작업 간격
   # 파일 저장소 (S3 호환). 기본값은 로컬 RustFS (compose.yaml)
   storage:
