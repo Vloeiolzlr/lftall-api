@@ -51,6 +51,13 @@ public class MemberRoleRepository {
 		return out;
 	}
 
+	/** 주최자 활동 — 올린 대회 글 (#146, 승인 대기 · 반려 포함) */
+	public List<String> hostActivity(UUID userId) {
+		var out = new ArrayList<String>();
+		count(out, "대회 글", "SELECT count(*) FROM tournaments WHERE user_id = ?", userId);
+		return out;
+	}
+
 	/** 활동 없는 선수 프로필 줄 지우기 (사진은 UnusedUploadPurgeJob 이 정리) */
 	public void deletePlayerProfile(UUID userId) {
 		jdbc.update("DELETE FROM player_profiles WHERE user_id = ?", userId);
