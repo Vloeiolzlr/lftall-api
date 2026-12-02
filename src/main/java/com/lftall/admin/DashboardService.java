@@ -69,7 +69,7 @@ public class DashboardService {
 	@Transactional(readOnly = true)
 	public AdminCounts counts() {
 		long[] c = repo.counts();
-		return new AdminCounts(c[0], c[1], c[2], c[3]);
+		return new AdminCounts(c[0], c[1], c[2], c[3], c[4]);
 	}
 
 	// ─────────── 할 일 ───────────
@@ -83,13 +83,17 @@ public class DashboardService {
 		List<String> reasons = repo.topReasons(r[1] > 0, 2);
 		String reportNote = reasons.isEmpty() ? "열린 신고가 없습니다" : String.join(" · ", reasons);
 
+		long[] t = repo.tournaments();
+
 		long ending = repo.suspensionsEndingBefore(today.plusDays(1).atStartOfDay(OFFICE).toInstant());
 		return List.of(
 				new Todo("verify", "구단 인증 심사", v.pending(), v.old() > 0 ? "3일 경과 " + v.old() : null, verifyNote,
 						"심사하기"),
 				new Todo("reports", "신고 처리", r[0], r[1] > 0 ? "긴급 " + r[1] : null, reportNote, "검토하기"),
 				new Todo("members", "정지 만료 예정", ending, null,
-						ending > 0 ? "오늘 안에 자동으로 풀립니다" : "오늘 끝나는 정지가 없습니다", "확인"));
+						ending > 0 ? "오늘 안에 자동으로 풀립니다" : "오늘 끝나는 정지가 없습니다", "확인"),
+				new Todo("tournaments", "대회 글 승인", t[0], t[1] > 0 ? "수정됨 " + t[1] : null,
+						t[0] + t[1] > 0 ? "원문 링크를 열어 확인해 주세요" : "대기 중인 대회 글이 없습니다", "확인하기"));
 	}
 
 	// ─────────── 일별 추이 · 모집 중 공고 ───────────
