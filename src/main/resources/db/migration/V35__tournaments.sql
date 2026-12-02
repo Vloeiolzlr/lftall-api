@@ -23,6 +23,7 @@ CREATE TABLE tournaments (
     status            text        NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
     reject_reason     text,
     reviewed_at       timestamptz,
+    edited_at         timestamptz,                                -- 승인 뒤 등록자가 고침 → 관리자 "수정됨" (확인하면 null)
     first_approved_at timestamptz,                                -- 처음 승인된 때 (디스코드 공지 기준)
     discord_posted_at timestamptz,
     canceled_at       timestamptz,                                -- 등록자 "대회 취소"
@@ -42,8 +43,9 @@ CREATE INDEX idx_tournaments_list ON tournaments (signup_ends_at)
     WHERE status = 'APPROVED' AND hidden_at IS NULL;
 -- 내 대회 · 하루 10건 제한 · 역할 변경 활동 검사
 CREATE INDEX idx_tournaments_user ON tournaments (user_id, created_at DESC);
--- 관리자 목록 (?status=)
+-- 관리자 목록 (?status=) · 사이드바 배지 (승인 대기 + 수정됨)
 CREATE INDEX idx_tournaments_status ON tournaments (status, created_at DESC);
+CREATE INDEX idx_tournaments_edited ON tournaments (edited_at) WHERE edited_at IS NOT NULL;
 -- 디스코드 #새-대회 공지 대기
 CREATE INDEX idx_tournaments_discord ON tournaments (first_approved_at)
     WHERE discord_posted_at IS NULL AND first_approved_at IS NOT NULL;
