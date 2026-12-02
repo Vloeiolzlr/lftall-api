@@ -3,6 +3,7 @@ package com.lftall.tournament;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -15,7 +16,11 @@ import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
+import com.lftall.posting.PostingDtos.Page;
 import com.lftall.tournament.TournamentDtos.Created;
+import com.lftall.tournament.TournamentDtos.MyTournament;
+import com.lftall.tournament.TournamentDtos.TournamentCard;
+import com.lftall.tournament.TournamentDtos.TournamentDetail;
 import com.lftall.tournament.TournamentDtos.TournamentForm;
 import com.lftall.tournament.TournamentRepository.Fields;
 import com.lftall.tournament.TournamentRepository.Row;
@@ -28,6 +33,7 @@ import com.lftall.upload.FileStorage;
  * - 승인 뒤 수정은 바로 반영 + 관리자 "수정됨"(edited_at). 원문 · 신청 링크가 바뀌면 다시 승인 대기
  * - 반려된 글을 고치면 다시 승인 대기
  * - 본인 삭제는 없고 "대회 취소" 표시만 (삭제는 관리자)
+ * - 공개 목록 · 상세는 승인 · 안 숨긴 글만. 승인 전 · 반려 · 숨김 글은 등록자 · 관리자만 (그 외 404)
  */
 @Service
 public class TournamentService {
@@ -47,6 +53,60 @@ public class TournamentService {
 	public TournamentService(TournamentRepository repo, FileStorage storage) {
 		this.repo = repo;
 		this.storage = storage;
+	}
+
+	// ─────────── 읽기 ───────────
+
+	public static final int PAGE_SIZE = 20;
+	static final int PAGE_SIZE_MAX = 50;
+
+	/** 공개 목록 — badge(HOST · REPORT) · game(OW2 · VAL · LOL · ETC) 은 null 이면 전체, excludeClosed = 마감 제외 */
+	@Transactional(readOnly = true)
+	public Page<TournamentCard> list(String badge, String game, boolean excludeClosed, Integer page, Integer size) {
+		String b = badge == null || badge.isBlank() ? null : badge(badge);
+		String g = game == null || game.isBlank() ? null : game(game);
+		int p = page == null ? 0 : Math.max(page, 0);
+		int n = size == null ? PAGE_SIZE : Math.min(Math.max(size, 1), PAGE_SIZE_MAX);
+		Instant now = Instant.now();
+		List<TournamentCard> content = repo.list(b, g, excludeClosed, p * n, n).stream()
+			.map(t -> card(t, now))
+			.toList();
+		return new Page<>(content, p, n, repo.count(b, g, excludeClosed));
+	}
+
+	/** 상세 — 공개 글은 누구나, 아니면 등록자 · 관리자만 */
+	@Transactional(readOnly = true)
+	public TournamentDetail get(String id, AuthSession me) {
+		Row t = repo.find(uuid(id)).orElseThrow(ApiException::notFound);
+		boolean owner = me != null && t.userId().equals(me.userId());
+		boolean admin = me != null && me.role() == User.Role.ADMIN;
+		if (!t.visible() && !owner && !admin) {
+			throw ApiException.notFound();
+		}
+		boolean extra = owner || admin;
+		return new TournamentDetail(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
+				t.sourceUrl(), t.signupUrl(), t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.conditions(),
+				t.body(), t.posterUrl(), t.closed(Instant.now()), t.canceledAt() != null, t.createdAt(),
+				t.updatedAt(), extra ? t.status() : null, extra ? t.rejectReason() : null,
+				extra ? t.hiddenAt() != null : null, owner ? true : null);
+	}
+
+	/** 내가 올린 글 전부 (승인 대기 · 반려 · 숨김 포함) */
+	@Transactional(readOnly = true)
+	public List<MyTournament> mine(AuthSession me) {
+		requireLogin(me);
+		Instant now = Instant.now();
+		return repo.mine(me.userId()).stream()
+			.map(t -> new MyTournament(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(),
+					t.signupEndsAt(), t.status(), t.rejectReason(), t.hiddenAt() != null, t.closed(now),
+					t.canceledAt() != null, t.createdAt()))
+			.toList();
+	}
+
+	static TournamentCard card(Row t, Instant now) {
+		return new TournamentCard(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
+				t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.posterUrl(), t.closed(now),
+				t.canceledAt() != null, t.createdAt());
 	}
 
 	// ─────────── 등록 · 수정 · 취소 ───────────
@@ -149,6 +209,15 @@ public class TournamentService {
 		return Game.parse(value)
 			.map(Game::name)
 			.orElseThrow(() -> invalid("게임(game)은 OW2 · VAL · LOL · ETC 중 하나입니다"));
+	}
+
+	/** 목록 필터 배지: HOST(주최자 등록) · REPORT(제보) */
+	static String badge(String value) {
+		return switch (value.strip().toUpperCase()) {
+			case "HOST" -> "HOST";
+			case "REPORT" -> "REPORT";
+			default -> throw invalid("배지(badge)는 HOST · REPORT 중 하나입니다");
+		};
 	}
 
 	/** https 주소만, 500자까지. 빈 값은 null */
