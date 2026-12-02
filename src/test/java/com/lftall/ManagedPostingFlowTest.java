@@ -181,6 +181,59 @@ class ManagedPostingFlowTest {
 		mvc.perform(get("/api/admin/managed-postings/" + postingId).cookie(admin)).andExpect(status().isNotFound());
 	}
 
+	// 마감일이 지나 자동 마감된 공고: 마감일을 미루거나 상시로 고치면 다시 모집 중. 직접 마감한 공고는 그대로 (#140)
+	@Test
+	void 마감일_미루면_다시_모집() throws Exception {
+		Cookie admin = admin("reopen-admin@lftall.gg", "수아");
+		String orgId = JsonPath.read(mvc.perform(post("/api/admin/managed-orgs").cookie(admin)
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"name":"Busan Waves","game":"OW2","league":"AMATEUR","region":"KR","intro":"부산 팀"}"""))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString(), "$.orgId");
+		String later = id(createPosting(admin, orgId, "미룰 공고", "https://forms.gle/a", "허락 12/02"));
+		String always = id(createPosting(admin, orgId, "상시로 바꿀 공고", "https://forms.gle/b", "허락 12/02"));
+		String manual = id(createPosting(admin, orgId, "직접 마감 공고", "https://forms.gle/c", "허락 12/02"));
+
+		// 셋 다 마감일이 어제로 지남 → 자동 마감 작업. manual 은 그 전에 직접 마감
+		jdbc.update("UPDATE postings SET status = 'CLOSED', closed_at = now() - interval '3 days' WHERE id = ?::uuid",
+				manual);
+		jdbc.update("""
+				UPDATE postings SET deadline = current_date - 1, closes_at = date_trunc('day', now())
+				WHERE id IN (?::uuid, ?::uuid, ?::uuid)""", later, always, manual);
+		jdbc.update("UPDATE postings SET status = 'CLOSED', closed_at = closes_at WHERE status = 'OPEN' AND closes_at <= now()");
+		for (String id : new String[] { later, always, manual }) {
+			mvc.perform(get("/api/postings/" + id)).andExpect(jsonPath("$.status").value("CLOSED"));
+		}
+
+		// 마감일 미룸 · 상시로 바꿈 → 다시 모집 중 (관리자 화면에서 수정)
+		edit(admin, later, false).andExpect(status().isOk());
+		edit(admin, always, true).andExpect(status().isOk());
+		// 직접 마감한 공고는 날짜를 바꿔도 마감 그대로 (다시 모집은 따로)
+		edit(admin, manual, true).andExpect(status().isOk());
+
+		mvc.perform(get("/api/postings/" + later)).andExpect(jsonPath("$.status").value("OPEN"));
+		mvc.perform(get("/api/postings/" + always)).andExpect(jsonPath("$.status").value("OPEN"))
+				.andExpect(jsonPath("$.deadline").doesNotExist());
+		mvc.perform(get("/api/postings/" + manual)).andExpect(jsonPath("$.status").value("CLOSED"));
+	}
+
+	private String id(ResultActions created) throws Exception {
+		return JsonPath.read(created.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(),
+				"$.postingId");
+	}
+
+	/** 대신 올린 공고 수정: always 면 상시모집, 아니면 마감일 10일 뒤 */
+	private ResultActions edit(Cookie admin, String postingId, boolean always) throws Exception {
+		String f = form("고친 공고", null);
+		if (always) {
+			f = f.replace("\"always\":false", "\"always\":true").replaceAll("\"deadline\":\"[0-9-]+\"", "\"deadline\":\"\"");
+		}
+		return mvc.perform(patch("/api/admin/managed-postings/" + postingId).cookie(admin)
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"posting":%s,"externalApplyUrl":"https://forms.gle/z","permissionNote":"허락 12/02"}"""
+						.formatted(f)));
+	}
+
 	private ResultActions createPosting(Cookie admin, String orgId, String title, String applyUrl, String note)
 			throws Exception {
 		return mvc.perform(post("/api/admin/managed-orgs/" + orgId + "/postings").cookie(admin)
