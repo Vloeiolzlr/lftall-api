@@ -3,6 +3,8 @@ package com.lftall.tournament;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -35,6 +37,7 @@ import com.lftall.upload.FileStorage;
  * - 반려된 글을 고치면 다시 승인 대기
  * - 본인 삭제는 없고 "대회 취소" 표시만 (삭제는 관리자)
  * - 공개 목록 · 상세는 승인 · 안 숨긴 글만. 승인 전 · 반려 · 숨김 글은 등록자 · 관리자만 (그 외 404)
+ * - 이미지 0~3장 순서대로, 첫 장이 목록 대표. 상금 · 참가 조건은 편집기 서식 (#148)
  */
 @Service
 public class TournamentService {
@@ -44,8 +47,9 @@ public class TournamentService {
 	static final int GAME_NAME_MAX = 30;
 	static final int HOST_MAX = 50;
 	static final int URL_MAX = 500;
-	static final int PRIZE_MAX = 100;
-	static final int CONDITIONS_MAX = 200;
+	static final int PRIZE_MAX = 300;
+	static final int CONDITIONS_MAX = 300;
+	static final int IMAGES_MAX = 3;
 	static final int BODY_MAX = 5000;
 
 	private final TournamentRepository repo;
@@ -89,7 +93,7 @@ public class TournamentService {
 		boolean extra = owner || admin;
 		return new TournamentDetail(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
 				t.sourceUrl(), t.signupUrl(), t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.conditions(),
-				t.body(), t.posterUrl(), t.closed(Instant.now()), t.canceledAt() != null, t.createdAt(),
+				t.body(), t.cover(), t.images(), t.closed(Instant.now()), t.canceledAt() != null, t.createdAt(),
 				t.updatedAt(), extra ? t.status() : null, extra ? t.rejectReason() : null,
 				extra ? t.hiddenAt() != null : null, owner ? true : null);
 	}
@@ -108,7 +112,7 @@ public class TournamentService {
 
 	static TournamentCard card(Row t, Instant now) {
 		return new TournamentCard(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
-				t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.posterUrl(), t.closed(now),
+				t.signupEndsAt(), t.startsAt(), t.endsAt(), plainOrNull(t.prize()), t.cover(), t.images(), t.closed(now),
 				t.canceledAt() != null, t.createdAt());
 	}
 
@@ -196,12 +200,12 @@ public class TournamentService {
 		if (f.startsAt() != null && f.endsAt() != null && f.endsAt().isBefore(f.startsAt())) {
 			throw invalid("대회 종료(endsAt)는 시작(startsAt) 이후여야 합니다");
 		}
-		String prize = optional(f.prize(), PRIZE_MAX, "상금 · 보상(prize)");
-		String conditions = optional(f.conditions(), CONDITIONS_MAX, "참가 조건(conditions)");
+		String prize = RichText.clean(f.prize(), PRIZE_MAX, "상금 · 보상(prize)");
+		String conditions = RichText.clean(f.conditions(), CONDITIONS_MAX, "참가 조건(conditions)");
 		String body = RichText.clean(f.body(), BODY_MAX, "본문(body)");
-		String poster = poster(f.posterUrl(), current == null ? null : current.posterUrl(), userId);
+		List<String> images = images(f, current, userId);
 		return new Fields(title, game, gameName, hostName, sourceUrl, signupUrl, f.signupEndsAt(), f.startsAt(),
-				f.endsAt(), prize, conditions, body == null ? "" : body, poster);
+				f.endsAt(), prize, conditions, body == null ? "" : body, images);
 	}
 
 	/** 승인 뒤 수정에서 뭐라도 바뀌었는지 (링크는 따로 봄) */
@@ -211,7 +215,7 @@ public class TournamentService {
 				|| !v.signupEndsAt().equals(t.signupEndsAt()) || !Objects.equals(v.startsAt(), t.startsAt())
 				|| !Objects.equals(v.endsAt(), t.endsAt()) || !Objects.equals(v.prize(), t.prize())
 				|| !Objects.equals(v.conditions(), t.conditions()) || !v.body().equals(t.body())
-				|| !Objects.equals(v.posterUrl(), t.posterUrl());
+				|| !v.images().equals(t.images());
 	}
 
 	/** OW2 · VAL · LOL (표시값도 받음) 또는 ETC · 기타 */
@@ -254,38 +258,53 @@ public class TournamentService {
 		return u;
 	}
 
-	/** 포스터: 안 바뀌었으면 그대로, 새 주소면 직접 올린 TOURNAMENT_POSTER 만 */
-	private String poster(String url, String current, UUID userId) {
-		if (url == null || url.isBlank()) {
-			return null;
+	/**
+	 * 이미지 0~3장 (순서 그대로, 같은 주소는 한 번만). images 가 없으면 옛 웹 화면의 posterUrl 한 장.
+	 * 글에 이미 있던 이미지는 그대로, 새로 넣은 것만 직접 올린 TOURNAMENT_POSTER 인지 확인
+	 */
+	private List<String> images(TournamentForm f, Row current, UUID userId) {
+		List<String> in = f.images() != null ? f.images()
+				: f.posterUrl() == null || f.posterUrl().isBlank() ? List.of() : List.of(f.posterUrl());
+		if (in.size() > IMAGES_MAX) {
+			throw invalid("이미지(images)는 " + IMAGES_MAX + "장까지입니다");
 		}
-		String u = url.strip();
-		if (u.equals(current)) {
-			return u;
+		var kept = new HashSet<String>(current == null ? List.of() : current.images());
+		var out = new ArrayList<String>();
+		for (String url : in) {
+			if (url == null || url.isBlank()) {
+				throw invalid("이미지 주소(images)를 확인해 주세요");
+			}
+			String u = url.strip();
+			if (out.contains(u)) {
+				continue;
+			}
+			if (!kept.contains(u)) {
+				ownUpload(u, userId);
+			}
+			out.add(u);
 		}
+		return List.copyOf(out);
+	}
+
+	/** 직접 올린 TOURNAMENT_POSTER 공개 파일만 */
+	private void ownUpload(String u, UUID userId) {
 		String prefix = storage.publicUrl("");
 		if (u.length() > URL_MAX || !u.startsWith(prefix)
 				|| !repo.ownsPublicUpload(userId, u.substring(prefix.length()))) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 포스터만 쓸 수 있습니다");
+			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 이미지만 쓸 수 있습니다");
 		}
-		return u;
+	}
+
+	/** 목록 카드용 서식 뺀 글 (없으면 null) */
+	static String plainOrNull(String v) {
+		String t = RichText.text(v);
+		return t.isBlank() ? null : t;
 	}
 
 	private static String required(String value, int max, String label) {
 		String s = value == null ? "" : value.strip();
 		if (s.isEmpty() || s.length() > max) {
 			throw invalid(label + "은(는) 1~" + max + "자입니다");
-		}
-		return s;
-	}
-
-	private static String optional(String value, int max, String label) {
-		if (value == null || value.isBlank()) {
-			return null;
-		}
-		String s = value.strip();
-		if (s.length() > max) {
-			throw invalid(label + "은(는) " + max + "자까지입니다");
 		}
 		return s;
 	}

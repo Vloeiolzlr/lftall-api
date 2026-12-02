@@ -1,6 +1,7 @@
 package com.lftall.tournament;
 
 import java.time.Instant;
+import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -10,6 +11,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * - badge: HOST(주최자 등록) · REPORT(제보)
  * - closed: 신청 마감이 지났거나 대회 취소 → 화면은 "마감" (취소면 canceled 도 true)
  * - 시간은 전부 UTC ISO 8601
+ * - images = 이미지 0~3장, 올린 순서 (#148). posterUrl 은 옛 웹 화면용 첫 장 (요청은 images 가 없을 때만 봄)
+ * - prize · conditions = 편집기 서식(HTML, #148). 목록 카드의 prize 는 서식을 뺀 글
  */
 public final class TournamentDtos {
 
@@ -21,7 +24,7 @@ public final class TournamentDtos {
 	/** POST /api/tournaments · PATCH /api/tournaments/{id} — 수정도 전체를 보냄 */
 	public record TournamentForm(String title, String game, String gameName, String hostName, String sourceUrl,
 			String signupUrl, Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize, String conditions,
-			String body, String posterUrl) {
+			String body, String posterUrl, List<String> images) {
 	}
 
 	public record Created(String id) {
@@ -33,7 +36,7 @@ public final class TournamentDtos {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record TournamentCard(String id, String badge, String title, String game, String gameName,
 			String hostName, Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize, String posterUrl,
-			boolean closed, boolean canceled, Instant createdAt) {
+			List<String> images, boolean closed, boolean canceled, Instant createdAt) {
 	}
 
 	/**
@@ -43,8 +46,8 @@ public final class TournamentDtos {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record TournamentDetail(String id, String badge, String title, String game, String gameName,
 			String hostName, String sourceUrl, String signupUrl, Instant signupEndsAt, Instant startsAt,
-			Instant endsAt, String prize, String conditions, String body, String posterUrl, boolean closed,
-			boolean canceled, Instant createdAt, Instant updatedAt, String status, String rejectReason,
+			Instant endsAt, String prize, String conditions, String body, String posterUrl, List<String> images,
+			boolean closed, boolean canceled, Instant createdAt, Instant updatedAt, String status, String rejectReason,
 			Boolean hidden, Boolean mine) {
 	}
 

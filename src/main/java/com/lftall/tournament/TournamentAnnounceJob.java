@@ -14,6 +14,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.lftall.common.Codes.Game;
+import com.lftall.common.text.RichText;
 import com.lftall.discord.DiscordClient;
 import com.lftall.discord.DiscordClient.Button;
 import com.lftall.discord.DiscordClient.DiscordException;
@@ -119,7 +120,7 @@ public class TournamentAnnounceJob {
 			body.append('\n').append("대회 시작: ").append(WHEN.format(r.startsAt().atZone(KST))).append(" (KST)");
 		}
 		if (r.prize() != null && !r.prize().isBlank()) {
-			body.append('\n').append("상금 · 보상: ").append(r.prize());
+			body.append('\n').append("상금 · 보상: ").append(RichText.text(r.prize()));
 		}
 		String icon = webUrl.startsWith("https://") ? webUrl + "/brand/lftall-mark-512.png" : null;
 		return new Dm("새 대회 · " + game, r.title(), body.toString(), COLOR, link, "LFTALL 새 대회", icon,
