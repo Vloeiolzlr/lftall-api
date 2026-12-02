@@ -1,0 +1,58 @@
+package com.lftall.tournament;
+
+import java.time.Instant;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+/**
+ * 대회 게시판 요청 · 응답 (#146). 프론트 src/lib/tournaments.ts 는 웹 이슈에서 이 이름 · 모양으로 만듦.
+ * - game: OW2 · VAL · LOL · ETC (ETC 면 gameName 에 게임 이름)
+ * - badge: HOST(주최자 등록) · REPORT(제보)
+ * - closed: 신청 마감이 지났거나 대회 취소 → 화면은 "마감" (취소면 canceled 도 true)
+ * - 시간은 전부 UTC ISO 8601
+ */
+public final class TournamentDtos {
+
+	private TournamentDtos() {
+	}
+
+	// ─────────── 요청 ───────────
+
+	/** POST /api/tournaments · PATCH /api/tournaments/{id} — 수정도 전체를 보냄 */
+	public record TournamentForm(String title, String game, String gameName, String hostName, String sourceUrl,
+			String signupUrl, Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize, String conditions,
+			String body, String posterUrl) {
+	}
+
+	public record Created(String id) {
+	}
+
+	// ─────────── 응답 ───────────
+
+	/** 목록 카드 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record TournamentCard(String id, String badge, String title, String game, String gameName,
+			String hostName, Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize, String posterUrl,
+			boolean closed, boolean canceled, Instant createdAt) {
+	}
+
+	/**
+	 * 상세. status · rejectReason · hidden · mine 은 등록자 본인(또는 관리자)이 볼 때만.
+	 * signupUrl 이 없으면 화면은 원문 링크로 보냄
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record TournamentDetail(String id, String badge, String title, String game, String gameName,
+			String hostName, String sourceUrl, String signupUrl, Instant signupEndsAt, Instant startsAt,
+			Instant endsAt, String prize, String conditions, String body, String posterUrl, boolean closed,
+			boolean canceled, Instant createdAt, Instant updatedAt, String status, String rejectReason,
+			Boolean hidden, Boolean mine) {
+	}
+
+	/** GET /api/tournaments/me 한 줄 — 상태(PENDING · APPROVED · REJECTED) · 반려 사유 · 숨김 포함 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record MyTournament(String id, String badge, String title, String game, String gameName,
+			Instant signupEndsAt, String status, String rejectReason, boolean hidden, boolean closed,
+			boolean canceled, Instant createdAt) {
+	}
+
+}
