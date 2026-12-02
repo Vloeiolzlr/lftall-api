@@ -31,6 +31,7 @@ public class OAuthCookieRepository implements AuthorizationRequestRepository<OAu
 
 	static final String REQUEST = "lftall_oauth";
 	static final String NEXT = "lftall_oauth_next";
+	static final String ROLE = "lftall_oauth_role";
 	private static final Duration TTL = Duration.ofMinutes(10);
 
 	private final byte[] secret;
@@ -91,6 +92,9 @@ public class OAuthCookieRepository implements AuthorizationRequestRepository<OAu
 		// /oauth2/authorization/google?next=/me/settings → 로그인 끝나고 돌아갈 화면
 		String next = safeNext(req.getParameter("next"));
 		write(res, NEXT, next == null ? "" : next, next == null ? Duration.ZERO : TTL);
+		// /oauth2/authorization/google?role=HOST → 처음 가입할 때만 쓰는 회원 종류 (#142). 이미 가입한 회원은 무시
+		User.Role role = safeRole(req.getParameter("role"));
+		write(res, ROLE, role == null ? "" : role.name(), role == null ? Duration.ZERO : TTL);
 	}
 
 	@Override
@@ -105,6 +109,25 @@ public class OAuthCookieRepository implements AuthorizationRequestRepository<OAu
 		String next = safeNext(read(req, NEXT));
 		write(res, NEXT, "", Duration.ZERO);
 		return next;
+	}
+
+	/** 성공 · 실패 처리 후 role 쿠키 지우면서 값 돌려줌 (#142) */
+	User.Role takeRole(HttpServletRequest req, HttpServletResponse res) {
+		User.Role role = safeRole(read(req, ROLE));
+		write(res, ROLE, "", Duration.ZERO);
+		return role;
+	}
+
+	/** 소셜 가입으로 고를 수 있는 회원 종류: PLAYER · HOST 만 (구단은 구단 이름 · 게임이 필요해서 이메일 가입으로). 그 밖은 null */
+	public static User.Role safeRole(String role) {
+		if (role == null) {
+			return null;
+		}
+		return switch (role.strip().toUpperCase(java.util.Locale.ROOT)) {
+			case "PLAYER" -> User.Role.PLAYER;
+			case "HOST" -> User.Role.HOST;
+			default -> null;
+		};
 	}
 
 	/** 프론트 session.ts safeNextPath 와 같은 규칙: 같은 사이트의 절대 경로만 (오픈 리다이렉트 방지) */

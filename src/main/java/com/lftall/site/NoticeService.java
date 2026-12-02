@@ -169,8 +169,8 @@ public class NoticeService {
 	@Transactional(readOnly = true)
 	public Reach reach(String audience) {
 		String a = audience == null || audience.isBlank() ? "ALL" : audience.strip().toUpperCase();
-		if (!List.of("ALL", "PLAYER", "ORG").contains(a)) {
-			throw invalid("audience 는 ALL · PLAYER · ORG 중 하나입니다");
+		if (!List.of("ALL", "PLAYER", "ORG", "HOST").contains(a)) {
+			throw invalid("audience 는 ALL · PLAYER · ORG · HOST 중 하나입니다");
 		}
 		long[] r = repo.reach(a);
 		return new Reach(r[0], r[1], r[2]);

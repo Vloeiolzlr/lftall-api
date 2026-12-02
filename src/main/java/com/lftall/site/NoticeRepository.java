@@ -194,7 +194,8 @@ public class NoticeRepository {
 		return switch (audience) {
 			case "PLAYER" -> new String[] { "PLAYER" };
 			case "ORG" -> new String[] { "ORG" };
-			default -> new String[] { "PLAYER", "ORG" };
+			case "HOST" -> new String[] { "HOST" };
+			default -> new String[] { "PLAYER", "ORG", "HOST" };
 		};
 	}
 

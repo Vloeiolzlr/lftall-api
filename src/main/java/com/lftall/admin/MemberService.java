@@ -36,7 +36,7 @@ import com.lftall.report.ReportRepository;
 
 /**
  * 회원 관리 (2026-10-13 결정, #45). SUPER · OPERATOR 둘 다, 영구 정지 · 영구 정지 바꾸기 / 해제 · 탈퇴는 SUPER 만 (403 SUPER_ONLY)
- * - 목록: ?q= 이름 · 이메일, ?role=PLAYER|ORG, ?status=ACTIVE|SUSPENDED|WITHDRAWING|EXPIRING. 관리자 계정 빼고 최근 가입순 200명
+ * - 목록: ?q= 이름 · 이메일, ?role=PLAYER|ORG|HOST, ?status=ACTIVE|SUSPENDED|WITHDRAWING|EXPIRING. 관리자 계정 빼고 최근 가입순 200명
  * - 경고: +1, 3 · 6 · 9 … 회째에 자동 7일 정지 (6-3 신고와 같은 규칙, 이미 더 길게 정지 중이면 긴 쪽)
  * - 정지: 이미 정지 중이어도 새 기간으로 바꿈 (지금부터). 정지 해제: 정지 중 아니면 409 NOT_SUSPENDED
  * - 탈퇴: 본인 탈퇴와 같은 정리 (WithdrawService, 클랜장도 막지 않음) → 30일 뒤 개인정보 삭제 (6-9). 탈퇴 대기 회원은 경고 · 정지 · 해제 409
@@ -77,8 +77,8 @@ public class MemberService {
 			throw invalid("검색어는 100자까지입니다");
 		}
 		String r = upper(role);
-		if (r != null && !List.of("PLAYER", "ORG").contains(r)) {
-			throw invalid("role 은 PLAYER · ORG 중 하나입니다");
+		if (r != null && !List.of("PLAYER", "ORG", "HOST").contains(r)) {
+			throw invalid("role 은 PLAYER · ORG · HOST 중 하나입니다");
 		}
 		String s = upper(status);
 		if (s != null && !List.of("ACTIVE", "SUSPENDED", "WITHDRAWING", "EXPIRING").contains(s)) {

@@ -43,13 +43,13 @@ public class MemberRepository {
 	}
 
 	/**
-	 * 목록. q = 이름 · 이메일 일부 (대소문자 무시), role = PLAYER · ORG, status = ACTIVE · SUSPENDED · WITHDRAWING · EXPIRING
+	 * 목록. q = 이름 · 이메일 일부 (대소문자 무시), role = PLAYER · ORG · HOST, status = ACTIVE · SUSPENDED · WITHDRAWING · EXPIRING
 	 * (EXPIRING = 기간 정지가 dayEnd 전에 끝남). 최근 가입순 limit 명
 	 */
 	public List<Row> list(String q, String role, String status, Instant dayEnd, int limit) {
 		var where = new ArrayList<String>();
 		var args = new ArrayList<Object>();
-		where.add("u.role IN ('PLAYER', 'ORG') AND u.status <> 'DELETED'"); // 개인정보를 지운 회원은 빼고 (6-9)
+		where.add("u.role IN ('PLAYER', 'ORG', 'HOST') AND u.status <> 'DELETED'"); // 개인정보를 지운 회원은 빼고 (6-9)
 		if (q != null) {
 			String like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
 			where.add("(" + NAME + " ILIKE ? OR u.email::text ILIKE ?)");
@@ -124,7 +124,7 @@ public class MemberRepository {
 				  FROM users u
 				  LEFT JOIN player_profiles p ON p.user_id = u.id
 				  LEFT JOIN orgs o ON o.owner_user_id = u.id
-				 WHERE u.id = ? AND u.role IN ('PLAYER', 'ORG') AND u.status <> 'DELETED'
+				 WHERE u.id = ? AND u.role IN ('PLAYER', 'ORG', 'HOST') AND u.status <> 'DELETED'
 				   FOR UPDATE OF u""".formatted(NAME),
 				(rs, i) -> new Target(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getBoolean(4)),
 				id).stream().findFirst();
