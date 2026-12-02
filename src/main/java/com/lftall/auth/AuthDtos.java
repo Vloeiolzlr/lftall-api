@@ -22,7 +22,7 @@ public final class AuthDtos {
 			@Size(max = 10) String emailCode) {
 	}
 
-	/** SignupBody — role 은 PLAYER | ORG 만 (ADMIN 은 초대로만). emailCode: 메일로 받은 6자리 (#104) */
+	/** SignupBody — role 은 PLAYER | ORG | HOST (ADMIN 은 초대로만). emailCode: 메일로 받은 6자리 (#104). hostName: HOST 일 때 주최자 이름 (#142) */
 	public record SignupBody(
 			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email,
 			@NotBlank(message = "비밀번호를 입력해 주세요") @Password String password,
@@ -31,6 +31,7 @@ public final class AuthDtos {
 			String mainGameTitle,
 			@Size(max = 50) String orgName,
 			List<String> gameTitles,
+			@Size(max = 50, message = "주최자 이름은 50자까지입니다") String hostName,
 			boolean agreedToTerms,
 			@Size(max = 10) String emailCode) {
 	}
