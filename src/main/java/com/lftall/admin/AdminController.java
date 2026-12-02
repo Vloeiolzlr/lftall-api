@@ -30,6 +30,7 @@ import com.lftall.admin.DisputeDtos.DecideBody;
 import com.lftall.admin.MemberDtos.Member;
 import com.lftall.admin.MemberDtos.MemberProfile;
 import com.lftall.admin.MemberDtos.ProfileEditBody;
+import com.lftall.admin.MemberDtos.RoleBody;
 import com.lftall.admin.MemberDtos.SuspendBody;
 import com.lftall.admin.MemberDtos.WarnBody;
 import com.lftall.admin.PostingAdminDtos.AdminPosting;
@@ -67,6 +68,7 @@ public class AdminController {
 	private final DisputeReviewService disputes;
 	private final MemberService members;
 	private final MemberProfileService memberProfiles;
+	private final MemberRoleService memberRoles;
 	private final PostingAdminService postings;
 	private final BannerService banners;
 	private final NoticeService notices;
@@ -74,8 +76,8 @@ public class AdminController {
 
 	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans,
 			ReportReviewService reports, DisputeReviewService disputes, MemberService members,
-			MemberProfileService memberProfiles, PostingAdminService postings, BannerService banners,
-			NoticeService notices, UploadService uploads) {
+			MemberProfileService memberProfiles, MemberRoleService memberRoles, PostingAdminService postings,
+			BannerService banners, NoticeService notices, UploadService uploads) {
 		this.admins = admins;
 		this.verifications = verifications;
 		this.clans = clans;
@@ -83,6 +85,7 @@ public class AdminController {
 		this.disputes = disputes;
 		this.members = members;
 		this.memberProfiles = memberProfiles;
+		this.memberRoles = memberRoles;
 		this.postings = postings;
 		this.banners = banners;
 		this.notices = notices;
@@ -211,6 +214,15 @@ public class AdminController {
 	public void withdrawMember(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
 		members.withdraw(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
+	}
+
+	// 잘못 가입한 회원 역할 바꾸기 (#144) — 활동 있으면 409 ROLE_HAS_ACTIVITY, 바꾸면 그 회원 세션 전부 끊김
+
+	@PostMapping("/members/{id}/role")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void changeMemberRole(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody RoleBody body, HttpServletRequest req) {
+		memberRoles.change(admins.current(me), uuid(id), body.role(), body.reason(), req.getRemoteAddr());
 	}
 
 	// 회원 프로필 보기 · 수정 (#100) — 선수 · 구단 둘 다, 사유 필수

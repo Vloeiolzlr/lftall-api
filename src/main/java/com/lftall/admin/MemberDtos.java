@@ -79,4 +79,10 @@ public final class MemberDtos {
 			OrgForm org) {
 	}
 
+	/** POST /api/admin/members/{id}/role { role, reason } (#144) — role = PLAYER | ORG | HOST, 사유는 처리 기록 · 회원 알림에 남음 */
+	public record RoleBody(
+			@NotBlank(message = "바꿀 역할을 골라 주세요") String role,
+			@NotBlank(message = "변경 사유를 입력해 주세요") @Size(max = 200, message = "사유는 200자까지입니다") String reason) {
+	}
+
 }
