@@ -363,6 +363,19 @@ public class Notifier {
 				Extras.ALWAYS);
 	}
 
+	/** 운영팀이 역할을 바꿈 → 회원 (#144). 세션이 끊겨서 DM · 이메일로도 (스위치 무시), 다시 로그인하면 새 역할 첫 화면 */
+	public void memberRoleChanged(UUID userId, String label, String role, String reason, UUID actor) {
+		String href = switch (role) {
+			case "PLAYER" -> "/me/profile";
+			case "ORG" -> "/me/org/edit";
+			default -> "/";
+		};
+		notifications.send(List.of(userId), actor, NOTICE, href, "LFTALL 열기",
+				z -> new Msg("회원 종류가 " + label + ("ORG".equals(role) ? "으로" : "로") + " 바뀌었어요",
+						"다시 로그인하면 " + label + " 메뉴로 이용할 수 있어요. 사유: " + reason),
+				Extras.ALWAYS);
+	}
+
 	// ─────────── 공고 관리 (6-6) ───────────
 
 	/**
