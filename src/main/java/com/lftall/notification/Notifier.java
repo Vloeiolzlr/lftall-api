@@ -433,6 +433,18 @@ public class Notifier {
 				z -> new Msg("「" + title + "」 대회 글이 삭제됐어요", "사유: " + reason), Extras.ALWAYS);
 	}
 
+	/** 제보로 대회 글을 씀 → 제보한 회원 (#150) */
+	public void tournamentTipUsed(UUID userId, UUID tournamentId, String title, UUID actor) {
+		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + tournamentId, "대회 보기",
+				z -> new Msg("제보해 주신 대회가 올라갔어요", "「" + title + "」 · 알려 주셔서 고마워요."));
+	}
+
+	/** 제보를 닫음 (중복 · 가짜 등) → 제보한 회원 (#150) */
+	public void tournamentTipClosed(UUID userId, String reason, UUID actor) {
+		notifications.send(owner(userId), actor, NOTICE, "/me/tournaments", "내 제보 보기",
+				z -> new Msg("제보해 주신 대회는 올리지 않기로 했어요", "사유: " + reason));
+	}
+
 	/**
 	 * 관리자 확인이 필요한 대회 글 → 활성 관리자 전원 (2026-12-02 결정: 사이드바 배지 + 디스코드 DM).
 	 * 스위치 무시하고 DM 만 (이메일 없음), 디스코드를 연결한 관리자에게만 감
