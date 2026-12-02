@@ -1,0 +1,284 @@
+package com.lftall;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import com.jayway.jsonpath.JsonPath;
+import com.lftall.admin.Totp;
+
+import jakarta.servlet.http.Cookie;
+
+// #146 대회 게시판: 등록(승인 대기, 관리자 알림) → 승인(공개 · 등록자 알림) → 수정(수정됨 / 링크 바뀌면 다시 대기) ·
+// 반려(사유 필수 · 고치면 다시 대기) · 숨김 · 삭제(최고관리자만) · 취소 · 배지 · 마감 뒤로 · 하루 10건 · 주최자 역할 변경 409
+@SpringBootTest(properties = "lftall.test.db=tournament")
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class TournamentFlowTest {
+
+	@Autowired
+	MockMvc mvc;
+
+	@Autowired
+	JdbcTemplate jdbc;
+
+	@Autowired
+	Totp totp;
+
+	@Autowired
+	PasswordEncoder encoder;
+
+	@Test
+	void 선수가_올리면_승인_뒤에_제보로_공개되고_링크를_바꾸면_다시_대기() throws Exception {
+		Cookie op = admin("tn-op1@lftall.gg", "민지", "OPERATOR");
+		Cookie player = signup("tn-p1@lftall.gg", "\"role\":\"PLAYER\",\"nickname\":\"TnPlayerOne\"");
+		Cookie other = signup("tn-p1b@lftall.gg", "\"role\":\"PLAYER\",\"nickname\":\"TnPlayerTwo\"");
+		String pid = userId("tn-p1@lftall.gg");
+
+		// 로그인 필요 · 잘못된 값 400
+		mvc.perform(post("/api/tournaments").contentType(MediaType.APPLICATION_JSON).content(form("A컵", "OW2", null,
+				"https://a.example/cup", null, days(7)))).andExpect(status().isUnauthorized());
+		create(player, form("B컵", "OW2", null, "http://a.example/cup", null, days(7)))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		create(player, form("B컵", "ETC", null, "https://a.example/cup", null, days(7)))
+				.andExpect(status().isBadRequest());
+		create(player, form("B컵", "OW2", null, "https://a.example/cup", null, days(-1)))
+				.andExpect(status().isBadRequest());
+
+		String id = id(create(player, form("TnCup 1", "OW2", null, "https://a.example/cup", null, days(7)))
+				.andExpect(status().isCreated()));
+
+		// 승인 전: 목록 X · 남은 404 · 본인은 PENDING · 관리자 배지 1 · 관리자 알림
+		mvc.perform(get("/api/tournaments?game=OW2")).andExpect(jsonPath("$.totalElements").value(0));
+		mvc.perform(get("/api/tournaments/" + id).cookie(other)).andExpect(status().isNotFound());
+		mvc.perform(get("/api/tournaments/" + id).cookie(player)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("PENDING")).andExpect(jsonPath("$.mine").value(true));
+		mvc.perform(get("/api/admin/counts").cookie(op)).andExpect(jsonPath("$.tournaments").value(reviewCount()));
+		assertThat(reviewCount()).isPositive();
+		assertThat(lastTitle(userId("tn-op1@lftall.gg"))).isEqualTo("새 대회 글 · 「TnCup 1」");
+
+		// 비관리자는 관리자 API 404
+		mvc.perform(post("/api/admin/tournaments/" + id + "/approve").cookie(player))
+				.andExpect(status().isNotFound());
+		mvc.perform(get("/api/admin/tournaments").cookie(player)).andExpect(status().isNotFound());
+
+		// 승인 → 목록에 제보 배지 · 등록자 알림 · 처리 기록 · 디스코드 공지 대상
+		mvc.perform(get("/api/admin/tournaments?status=PENDING").cookie(op)).andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.id == '" + id + "')].poster.role").value("PLAYER"));
+		mvc.perform(post("/api/admin/tournaments/" + id + "/approve").cookie(op)).andExpect(status().isNoContent());
+		mvc.perform(post("/api/admin/tournaments/" + id + "/approve").cookie(op)).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("ALREADY_APPROVED"));
+		mvc.perform(get("/api/tournaments?game=OW2")).andExpect(jsonPath("$.totalElements").value(1))
+				.andExpect(jsonPath("$.content[0].badge").value("REPORT"))
+				.andExpect(jsonPath("$.content[0].closed").value(false));
+		mvc.perform(get("/api/tournaments/" + id)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.sourceUrl").value("https://a.example/cup"))
+				.andExpect(jsonPath("$.status").doesNotExist());
+		assertThat(lastTitle(pid)).isEqualTo("「TnCup 1」 대회 글이 승인됐어요");
+		assertThat(jdbc.queryForObject("SELECT action FROM audit_log WHERE target_id = ?", String.class, id))
+				.isEqualTo("승인");
+		assertThat(jdbc.queryForObject("SELECT first_approved_at IS NOT NULL FROM tournaments WHERE id = ?::uuid",
+				Boolean.class, id)).isTrue();
+
+		// 남의 글 수정 404 · 본문만 고치면 바로 반영 + 수정됨 → 관리자 확인
+		update(other, id, form("TnCup 1", "OW2", null, "https://a.example/cup", null, days(7)))
+				.andExpect(status().isNotFound());
+		update(player, id, form("TnCup 1 (본선)", "OW2", null, "https://a.example/cup", null, days(7)))
+				.andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments?game=OW2")).andExpect(jsonPath("$.content[0].title").value("TnCup 1 (본선)"));
+		mvc.perform(get("/api/admin/tournaments?status=EDITED").cookie(op)).andExpect(jsonPath("$[?(@.id == '" + id + "')].title").value("TnCup 1 (본선)"));
+		mvc.perform(post("/api/admin/tournaments/" + id + "/approve").cookie(op)).andExpect(status().isNoContent());
+		mvc.perform(get("/api/admin/counts").cookie(op)).andExpect(jsonPath("$.tournaments").value(reviewCount()));
+		assertThat(jdbc.queryForObject("SELECT edited_at IS NULL FROM tournaments WHERE id = ?::uuid", Boolean.class, id))
+				.isTrue();
+
+		// 신청 링크를 바꾸면 다시 승인 대기 → 목록에서 빠짐
+		update(player, id, form("TnCup 1 (본선)", "OW2", null, "https://a.example/cup", "https://forms.example/x",
+				days(7))).andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments?game=OW2")).andExpect(jsonPath("$.totalElements").value(0));
+		mvc.perform(get("/api/tournaments/me").cookie(player)).andExpect(jsonPath("$[0].status").value("PENDING"));
+
+		// 숨김 → 목록 X · 해제 · 삭제는 최고관리자만
+		mvc.perform(post("/api/admin/tournaments/" + id + "/approve").cookie(op)).andExpect(status().isNoContent());
+		reason(post("/api/admin/tournaments/" + id + "/hide"), op, "허위 정보").andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments?game=OW2")).andExpect(jsonPath("$.totalElements").value(0));
+		mvc.perform(get("/api/tournaments/" + id).cookie(other)).andExpect(status().isNotFound());
+		mvc.perform(post("/api/admin/tournaments/" + id + "/unhide").cookie(op)).andExpect(status().isNoContent());
+		reason(delete("/api/admin/tournaments/" + id), op, "중복 글").andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("SUPER_ONLY"));
+		Cookie sup = admin("tn-super@lftall.gg", "서연", "SUPER");
+		reason(delete("/api/admin/tournaments/" + id), sup, "중복 글").andExpect(status().isNoContent());
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM tournaments WHERE id = ?::uuid", Long.class, id))
+				.isZero();
+		assertThat(lastTitle(pid)).isEqualTo("「TnCup 1 (본선)」 대회 글이 삭제됐어요");
+	}
+
+	@Test
+	void 반려는_사유가_필요하고_고치면_다시_승인_대기() throws Exception {
+		Cookie op = admin("tn-op2@lftall.gg", "준호", "OPERATOR");
+		Cookie org = signup("tn-o2@lftall.gg", "\"role\":\"ORG\",\"orgName\":\"TnOrgTwo\",\"gameTitles\":[\"VAL\"]");
+		String id = id(create(org, form("TnCup 2", "ETC", "\"gameName\":\"배그\",", "https://b.example/cup", null,
+				days(3))).andExpect(status().isCreated()));
+
+		reason(post("/api/admin/tournaments/" + id + "/reject"), op, " ").andExpect(status().isBadRequest());
+		reason(post("/api/admin/tournaments/" + id + "/reject"), op, "원문 링크가 열리지 않아요")
+				.andExpect(status().isNoContent());
+		reason(post("/api/admin/tournaments/" + id + "/reject"), op, "또").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("NOT_PENDING"));
+		mvc.perform(get("/api/tournaments/me").cookie(org)).andExpect(jsonPath("$[0].status").value("REJECTED"))
+				.andExpect(jsonPath("$[0].rejectReason").value("원문 링크가 열리지 않아요"))
+				.andExpect(jsonPath("$[0].game").value("ETC")).andExpect(jsonPath("$[0].gameName").value("배그"));
+		assertThat(lastTitle(userId("tn-o2@lftall.gg"))).isEqualTo("「TnCup 2」 대회 글이 반려됐어요");
+
+		update(org, id, form("TnCup 2", "ETC", "\"gameName\":\"배그\",", "https://b.example/cup2", null, days(3)))
+				.andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments/me").cookie(org)).andExpect(jsonPath("$[0].status").value("PENDING"))
+				.andExpect(jsonPath("$[0].rejectReason").doesNotExist());
+
+		// 취소 표시 → 승인되어도 마감으로
+		mvc.perform(post("/api/admin/tournaments/" + id + "/approve").cookie(op)).andExpect(status().isNoContent());
+		mvc.perform(post("/api/tournaments/" + id + "/cancel").cookie(org)).andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments/" + id)).andExpect(jsonPath("$.canceled").value(true))
+				.andExpect(jsonPath("$.closed").value(true));
+		mvc.perform(get("/api/tournaments?excludeClosed=true")).andExpect(jsonPath("$.totalElements").value(0));
+	}
+
+	@Test
+	void 주최자_글은_주최자_등록이고_마감은_뒤로_하루_10건_역할_변경_409() throws Exception {
+		Cookie op = admin("tn-op3@lftall.gg", "하늘", "OPERATOR");
+		Cookie host = signup("tn-h3@lftall.gg", "\"role\":\"HOST\",\"hostName\":\"TnHost\"");
+		String hid = userId("tn-h3@lftall.gg");
+
+		String soon = id(create(host, form("TnSoon", "LOL", null, "https://c.example/1", null, days(2))));
+		String later = id(create(host, form("TnLater", "LOL", null, "https://c.example/2", null, days(9))));
+		String past = id(create(host, form("TnPast", "LOL", null, "https://c.example/3", null, days(1))));
+		for (String id : List.of(soon, later, past)) {
+			mvc.perform(post("/api/admin/tournaments/" + id + "/approve").cookie(op)).andExpect(status().isNoContent());
+		}
+		jdbc.update("UPDATE tournaments SET signup_ends_at = now() - interval '1 hour' WHERE id = ?::uuid", past);
+
+		// 모집 중(마감 가까운 순) → 마감
+		mvc.perform(get("/api/tournaments?badge=HOST&game=LOL")).andExpect(jsonPath("$.totalElements").value(3))
+				.andExpect(jsonPath("$.content[0].title").value("TnSoon"))
+				.andExpect(jsonPath("$.content[1].title").value("TnLater"))
+				.andExpect(jsonPath("$.content[2].title").value("TnPast"))
+				.andExpect(jsonPath("$.content[2].closed").value(true))
+				.andExpect(jsonPath("$.content[0].badge").value("HOST"));
+		mvc.perform(get("/api/tournaments?excludeClosed=true&badge=HOST")).andExpect(jsonPath("$.totalElements").value(2));
+		mvc.perform(get("/api/tournaments?badge=REPORT&game=LOL")).andExpect(jsonPath("$.totalElements").value(0));
+		mvc.perform(get("/api/tournaments?badge=NOPE")).andExpect(status().isBadRequest());
+
+		// 하루 10건 (이미 3건)
+		for (int i = 0; i < 7; i++) {
+			create(host, form("TnMore " + i, "LOL", null, "https://c.example/m" + i, null, days(5)))
+					.andExpect(status().isCreated());
+		}
+		create(host, form("TnTooMany", "LOL", null, "https://c.example/x", null, days(5)))
+				.andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_TOURNAMENTS"));
+
+		// 대회 글이 있는 주최자는 역할 변경 409
+		mvc.perform(post("/api/admin/members/" + hid + "/role").cookie(op).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"role\":\"PLAYER\",\"reason\":\"잘못 가입\"}")).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("ROLE_HAS_ACTIVITY"))
+				.andExpect(jsonPath("$.message").value("주최자 활동이 있어 바꿀 수 없어요: 대회 글 10건"));
+	}
+
+	// ─────────── 도우미 ───────────
+
+	private static Instant days(int n) {
+		return Instant.now().plus(Duration.ofDays(n));
+	}
+
+	/** 필수 칸 + extra(예: "\"gameName\":\"배그\",") */
+	private static String form(String title, String game, String extra, String sourceUrl, String signupUrl,
+			Instant signupEndsAt) {
+		return """
+				{"title":"%s","game":"%s",%s"hostName":"주최팀","sourceUrl":"%s",%s"signupEndsAt":"%s","body":"<p>안내</p>"}
+				""".formatted(title, game, extra == null ? "" : extra, sourceUrl,
+				signupUrl == null ? "" : "\"signupUrl\":\"" + signupUrl + "\",", signupEndsAt);
+	}
+
+	private ResultActions create(Cookie who, String body) throws Exception {
+		return mvc.perform(post("/api/tournaments").cookie(who).contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
+	private ResultActions update(Cookie who, String id, String body) throws Exception {
+		return mvc.perform(patch("/api/tournaments/" + id).cookie(who).contentType(MediaType.APPLICATION_JSON)
+				.content(body));
+	}
+
+	private ResultActions reason(
+			org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder req, Cookie who, String reason)
+			throws Exception {
+		return mvc.perform(req.cookie(who).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"reason\":\"" + reason + "\"}"));
+	}
+
+	private static String id(ResultActions r) throws Exception {
+		return JsonPath.read(r.andReturn().getResponse().getContentAsString(), "$.id");
+	}
+
+	/** 관리자 배지 기대값 — 다른 테스트 글도 같은 DB 에 있어서 직접 셈 */
+	private long reviewCount() {
+		return jdbc.queryForObject(
+				"SELECT count(*) FROM tournaments WHERE status = 'PENDING' OR edited_at IS NOT NULL", Long.class);
+	}
+
+	private String lastTitle(String userId) {
+		return jdbc.queryForObject("""
+				SELECT title FROM notifications WHERE user_id = ?::uuid ORDER BY created_at DESC, id DESC LIMIT 1""",
+				String.class, userId);
+	}
+
+	private String userId(String email) {
+		return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", UUID.class, email).toString();
+	}
+
+	private Cookie signup(String email, String fields) throws Exception {
+		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
+				{"email":"%s","password":"Passw0rd!23",%s,"agreedToTerms":true}
+				""".formatted(email, fields)))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getCookie("lftall_session");
+	}
+
+	/** 2단계 인증을 등록한 관리자(level OPERATOR · SUPER)를 넣고 로그인 → 관리자 세션 쿠키 */
+	private Cookie admin(String email, String name, String level) throws Exception {
+		String secret = Totp.newSecret();
+		UUID userId = jdbc.queryForObject("""
+				INSERT INTO users (email, password_hash, role, display_name) VALUES (?, ?, 'ADMIN', ?) RETURNING id""",
+				UUID.class, email, encoder.encode("Passw0rd!23"), name);
+		jdbc.update("""
+				INSERT INTO admin_accounts (user_id, name, email, level, status, totp_secret, joined_at)
+				VALUES (?, ?, ?, ?, 'ACTIVE', ?, now())""", userId, name, email, level, totp.encrypt(secret));
+		String challenge = JsonPath.read(mvc.perform(post("/api/auth/admin/login").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"" + email + "\",\"password\":\"Passw0rd!23\"}"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString(), "$.challenge");
+		return mvc.perform(post("/api/auth/admin/verify").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"challenge\":\"" + challenge + "\",\"code\":\"" + Totp.code(secret, Totp.step(Instant.now())) + "\"}"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getCookie("lftall_session");
+	}
+
+}

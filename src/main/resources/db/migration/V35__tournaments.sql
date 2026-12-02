@@ -55,3 +55,9 @@ ALTER TABLE uploads DROP CONSTRAINT uploads_purpose_check;
 ALTER TABLE uploads ADD CONSTRAINT uploads_purpose_check CHECK (purpose IN (
     'AVATAR', 'HIGHLIGHT', 'ORG_LOGO', 'CLAN_LOGO', 'VERIFY_DOC',
     'POSTING_IMAGE', 'RECRUIT_IMAGE', 'BANNER', 'WAR_SHOT', 'APPLY_FILE', 'TOURNAMENT_POSTER'));
+
+-- 처리 기록 바로가기에 대회 관리 화면 (/admin/tournaments) 추가
+ALTER TABLE audit_log DROP CONSTRAINT audit_log_link_check;
+ALTER TABLE audit_log ADD CONSTRAINT audit_log_link_check
+    CHECK (link IN ('verify', 'reports', 'members', 'postings', 'banners', 'notices', 'admins', 'managed',
+                    'tournaments'));

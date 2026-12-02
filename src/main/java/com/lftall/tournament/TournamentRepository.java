@@ -102,11 +102,11 @@ public class TournamentRepository {
 		var sql = new StringBuilder("SELECT * FROM tournaments WHERE status = 'APPROVED' AND hidden_at IS NULL");
 		List<Object> args = new ArrayList<>();
 		where(sql, args, badge, game, openOnly);
-		sql.append("""
-				 ORDER BY (canceled_at IS NULL AND signup_ends_at > now()) DESC,
-				          CASE WHEN canceled_at IS NULL AND signup_ends_at > now() THEN signup_ends_at END ASC,
-				          signup_ends_at DESC, id DESC
-				 OFFSET ? LIMIT ?""");
+		sql.append(" ").append("""
+				ORDER BY (canceled_at IS NULL AND signup_ends_at > now()) DESC,
+				         CASE WHEN canceled_at IS NULL AND signup_ends_at > now() THEN signup_ends_at END ASC,
+				         signup_ends_at DESC, id DESC
+				OFFSET ? LIMIT ?""");
 		args.add(offset);
 		args.add(limit);
 		return jdbc.query(sql.toString(), TournamentRepository::row, args.toArray());
