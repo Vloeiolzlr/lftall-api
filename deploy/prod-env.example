@@ -32,6 +32,7 @@ DISCORD_CLIENT_SECRET=
 DISCORD_BOT_TOKEN=
 DISCORD_HOME_GUILD_ID=
 DISCORD_NEW_POSTING_CHANNEL_ID=        # 공식 서버 #새-공고 채널 id (개발자 모드 → 채널 우클릭 → 채널 ID 복사). 비면 안 올림
+DISCORD_NEW_TOURNAMENT_CHANNEL_ID=     # 공식 서버 #새-대회 채널 id (#146). 비면 안 올림
 DISCORD_NOTICE_CHANNEL_ID=             # 공식 서버 #📣-공지 채널 id (같은 방법으로 복사). 비면 안 올림
 
 # 메일 발송 (Resend SMTP) — MAIL_PASSWORD 는 Resend API 키

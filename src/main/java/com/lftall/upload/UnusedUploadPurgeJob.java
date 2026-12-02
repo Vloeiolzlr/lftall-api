@@ -53,7 +53,9 @@ public class UnusedUploadPurgeJob {
 			new String[] { "banners", "image_url" },
 			new String[] { "banners", "mobile_image_url" },
 			new String[] { "notices", "body" },
-			new String[] { "notices", "info::text" });
+			new String[] { "notices", "info::text" },
+			new String[] { "tournaments", "poster_url" },
+			new String[] { "tournaments", "body" });
 
 	/** 지울 때가 된 파일 (uploads u) */
 	static final String DUE = """

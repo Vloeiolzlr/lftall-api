@@ -21,7 +21,7 @@ import com.lftall.player.PlayerService;
 /**
  * 잘못 가입한 회원 역할 바꾸기 (#144, 2026-12-02 결정). SUPER · OPERATOR 둘 다
  * - 회원이 contact@lftall.com 으로 요청 → 관리자 회원 상세 "역할 변경" (사유 필수)
- * - 지금 역할로 쌓인 활동이 있으면 409 ROLE_HAS_ACTIVITY (무엇 때문인지 메시지에). 주최자는 대회 게시판 이슈에서 추가
+ * - 지금 역할로 쌓인 활동이 있으면 409 ROLE_HAS_ACTIVITY (무엇 때문인지 메시지에). 주최자는 올린 대회 글 (#146)
  * - 예전 역할 줄(빈 선수 프로필 · 구단) 지우고 새 역할 줄 만들기: 선수 = 프로필 줄 (닉네임 겹치면 숫자 4자리),
  *   구단 = 구단 줄 (이름만), 주최자 = 없음. 이름은 지금 users.display_name
  * - 그 회원 세션 전부 끊기 → 다시 로그인하면 새 역할 쿠키
@@ -69,7 +69,7 @@ public class MemberRoleService {
 		List<String> activity = switch (from) {
 			case "PLAYER" -> repo.playerActivity(t.id());
 			case "ORG" -> repo.orgActivity(t.id());
-			default -> List.of(); // HOST — 대회 게시판 이슈에서 추가
+			default -> repo.hostActivity(t.id()); // HOST — 올린 대회 글 (#146)
 		};
 		if (!activity.isEmpty()) {
 			throw new ApiException(HttpStatus.CONFLICT, "ROLE_HAS_ACTIVITY",
