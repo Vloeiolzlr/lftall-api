@@ -29,7 +29,7 @@ import com.lftall.auth.OAuthLoginHandler;
 
 import jakarta.servlet.http.Cookie;
 
-// 주최자(HOST) 회원 종류 (#142): 이메일 가입 · 소셜 첫 가입 · 선수/구단 기능 막힘 · 설정
+// 주최자(HOST) 회원 종류 (#142): 이메일 가입 · 소셜 첫 가입(#154 고르는 화면) · 선수/구단 기능 막힘 · 설정
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -88,7 +88,7 @@ class HostRoleFlowTest {
 	}
 
 	@Test
-	void 소셜_첫_가입에_role_HOST_를_주면_주최자() throws Exception {
+	void 소셜_가입_화면에서_주최자를_골랐으면_고르는_화면의_처음_선택값() throws Exception {
 		Map<String, Object> google = Map.of("sub", "g-host-1", "email", "host-g@lftall.test", "email_verified", true,
 				"name", "Sunday League");
 		var user = new DefaultOAuth2User(List.of(new SimpleGrantedAuthority("OAUTH2_USER")), google, "sub");
@@ -99,29 +99,39 @@ class HostRoleFlowTest {
 		var res = new MockHttpServletResponse();
 		handler.onAuthenticationSuccess(req, res, token);
 
-		assertThat(res.getRedirectedUrl()).isEqualTo("http://localhost:3000/");
-		assertThat(res.getCookie("lftall_role").getValue()).isEqualTo("HOST");
+		// 바로 가입하지 않고 고르는 화면으로 (#154)
+		assertThat(res.getRedirectedUrl()).isEqualTo("http://localhost:3000/signup/social");
 		assertThat(res.getCookie("lftall_oauth_role").getMaxAge()).isZero(); // 쓰고 바로 지움
-		assertThat(jdbc.queryForObject("SELECT role FROM users WHERE email = 'host-g@lftall.test'", String.class))
-				.isEqualTo("HOST");
+		Cookie pending = res.getCookie("lftall_oauth_signup");
+		mvc.perform(get("/api/auth/oauth/signup").cookie(pending))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.role").value("HOST"));
+
+		// 주최자 이름을 비우면 구글 이름
+		mvc.perform(post("/api/auth/oauth/signup").cookie(pending).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"role\":\"HOST\",\"agreedToTerms\":true}"))
+				.andExpect(status().isCreated())
+				.andExpect(cookie().value("lftall_role", "HOST"))
+				.andExpect(jsonPath("$.user.displayName").value("Sunday League"));
 		assertThat(jdbc.queryForObject("""
 				SELECT count(*) FROM player_profiles p JOIN users u ON u.id = p.user_id
 				 WHERE u.email = 'host-g@lftall.test'""", Integer.class)).isZero();
 
-		// 이미 가입한 회원은 role 을 줘도 그대로
+		// 이미 가입한 회원은 role 을 줘도 그대로 · 바로 로그인
 		jdbc.update("INSERT INTO users (email, role, display_name) VALUES ('old-p@lftall.test', 'PLAYER', '기존')");
 		var again = new MockHttpServletRequest();
 		again.setCookies(new Cookie("lftall_oauth_role", "HOST"));
 		var u2 = new DefaultOAuth2User(List.of(new SimpleGrantedAuthority("OAUTH2_USER")),
 				Map.of("sub", "g-old-1", "email", "old-p@lftall.test", "email_verified", true, "name", "기존"), "sub");
-		handler.onAuthenticationSuccess(again, new MockHttpServletResponse(),
-				new OAuth2AuthenticationToken(u2, u2.getAuthorities(), "google"));
+		var res2 = new MockHttpServletResponse();
+		handler.onAuthenticationSuccess(again, res2, new OAuth2AuthenticationToken(u2, u2.getAuthorities(), "google"));
+		assertThat(res2.getRedirectedUrl()).isEqualTo("http://localhost:3000/postings");
 		assertThat(jdbc.queryForObject("SELECT role FROM users WHERE email = 'old-p@lftall.test'", String.class))
 				.isEqualTo("PLAYER");
 
-		// 소셜로 고를 수 있는 건 PLAYER · HOST 만
+		// 처음 선택값으로 받는 건 PLAYER · ORG · HOST (#154)
 		assertThat(OAuthCookieRepository.safeRole("host")).hasToString("HOST");
-		assertThat(OAuthCookieRepository.safeRole("ORG")).isNull();
+		assertThat(OAuthCookieRepository.safeRole("ORG")).hasToString("ORG");
 		assertThat(OAuthCookieRepository.safeRole("ADMIN")).isNull();
 	}
 
