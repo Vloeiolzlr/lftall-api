@@ -397,11 +397,12 @@
 - [x] 대회 게시판 — V35 `tournaments` · 업로드 `TOURNAMENT_POSTER` (USED_IN `poster_url` · `body`) · 처리 기록 바로가기 `tournaments`. 로그인한 회원 누구나 `POST /api/tournaments` (승인 대기, 관리자가 올리면 바로 승인, 회원당 24시간 10건 → 429 `TOO_MANY_TOURNAMENTS`), 배지는 올릴 때 역할로 `HOST`(주최자 등록) · `REPORT`(제보), 게임 OW2 · VAL · LOL · ETC(`gameName` 필수 30자), 원문 링크 필수 · 신청 링크 선택 (https), 신청 마감 필수. `GET /api/tournaments?badge=&game=&excludeClosed=&page=&size=` (승인 · 안 숨김만, 모집 중은 마감 가까운 순 → 마감 · 취소는 뒤), `GET /api/tournaments/{id}` (승인 전 · 반려 · 숨김은 등록자 · 관리자만), `GET /api/tournaments/me`, `PATCH` (등록자만 · 승인 뒤 수정은 바로 반영 + `edited_at` "수정됨", 원문 · 신청 링크가 바뀌거나 반려 글을 고치면 다시 대기), `POST /{id}/cancel` (대회 취소 표시, 본인 삭제 없음). 관리자 `/api/admin/tournaments` 목록(`?status=PENDING|APPROVED|REJECTED|EDITED|HIDDEN`) · approve(수정됨 확인 겸) · reject(사유 필수, 대기 글만) · hide · unhide · DELETE(최고관리자만), 전부 처리 기록 + 등록자 알림. 관리자 알림 = 사이드바 배지 `AdminCounts.tournaments` · 대시보드 할 일 `tournaments` · 디스코드 DM (새 글 · 다시 제출 · 링크 변경 · 승인 뒤 첫 수정, 스위치 무시 DM 만). 승인되면 `TournamentAnnounceJob` 이 #새-대회 채널(`DISCORD_NEW_TOURNAMENT_CHANNEL_ID`, 비면 안 올림)에 1번만. 주최자 역할 변경은 대회 글이 있으면 409. `TournamentFlowTest` (#146, 프론트 lftall-web 따로)
 - [x] 대회 이미지 3장 · 상금 · 참가 조건 서식 — V36 `tournaments.images` jsonb (0~3장 순서대로, 옛 `poster_url` 은 첫 장으로 옮기고 계속 첫 장을 같이 씀, USED_IN `images::text`). 요청 `images: string[]` (없으면 옛 `posterUrl` 한 장, 4장 400, 같은 주소는 한 번, 새로 넣은 것만 직접 올린 `TOURNAMENT_POSTER` 확인 → 아니면 400 `INVALID_UPLOAD`), 응답 카드 · 상세 · 관리자 목록에 `images` + `posterUrl` = 첫 장. `prize` · `conditions` 는 `RichText.clean` (보이는 글자 300자), 목록 카드 `prize` · #새-대회 공지는 서식 뺀 글. `TournamentFlowTest` +1 (#148)
 - [x] 대회 제보하기 · 같은 원문 승인 막기 — V37 `tournament_tips` (OPEN · USED · CLOSED, 닫으면 사유 필수). 로그인한 회원 누구나 `POST /api/tournaments/tips { sourceUrl, game?, memo? }` → 201 (원문 https 필수, 메모 200자, 회원당 24시간 10건 → 429 `TOO_MANY_TIPS`, 관리자 DM "새 대회 제보"), `GET /api/tournaments/tips/me`. 관리자 `GET /api/admin/tournament-tips?status=OPEN|USED|CLOSED` (제보자 · `duplicateOf` = 같은 원문 기존 글, 공개 글 먼저) · `POST /api/admin/tournament-tips/{id}/close { reason }` (처리 기록 "제보 닫기" + 제보자 알림). 관리자가 `POST /api/tournaments` 에 `tipId` 를 넣으면 그 제보는 USED + 제보자 알림 (회원이 넣으면 400, 열린 제보 아니면 409 `TIP_NOT_OPEN`). 같은 원문(대소문자 · 끝 `/` 무시)으로 공개된 글이 있으면 관리자 승인 · 관리자 글쓰기 409 `DUPLICATE_SOURCE` (회원 제출은 막지 않음). 사이드바 배지 `AdminCounts.tournaments` · 대시보드 할 일 `tournaments` 에 열린 제보 수 포함 (새 할 일 키 없음). `TournamentFlowTest` +1 (#150, 프론트 lftall-web 따로)
+- [x] 대회 문구 「제보」 → 「공유」 — 알림 · 관리자 DM · 처리 기록 · 에러 문구 · 대시보드 할 일 메모를 「대회 공유」로, #새-대회 공지 배지 「제보」 → 「회원 등록」 (API 이름 · 코드는 그대로 tips · REPORT)
 ## 진행 중
 - (없음)
 
 ## 다음
-- 대회 제보 웹 (제보하기 · 내 제보 · 관리자 「제보」 탭 · 이 제보로 글 쓰기)
+- 대회 공유 웹 (lftall-web #125: 대회 공유하기 · 내가 공유한 대회 · 관리자 「공유된 대회」 탭 · 이 공유로 글 쓰기)
 - SEO (lftall-web, 도메인 정해져서 다시 시작)
 - 운영 안정 뒤 DMARC `p=quarantine`
 
@@ -410,5 +411,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-02
-- 한 일: #150 대회 제보하기 · 같은 원문 승인 막기 (V37)
-- 남은 것: 배포, 프론트(lftall-web) 제보 화면
+- 한 일: 대회 문구 「제보」 → 「공유」
+- 남은 것: 프론트(lftall-web #125) 공유 화면

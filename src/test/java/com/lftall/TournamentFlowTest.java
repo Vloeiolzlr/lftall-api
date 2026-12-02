@@ -290,7 +290,7 @@ class TournamentFlowTest {
 		mvc.perform(get("/api/admin/tournament-tips?status=OPEN").cookie(op))
 				.andExpect(jsonPath("$[?(@.id == '" + tipId + "')].reporter.role").value("PLAYER"));
 		mvc.perform(get("/api/admin/counts").cookie(op)).andExpect(jsonPath("$.tournaments").value(reviewCount()));
-		assertThat(lastTitle(userId("tn-op5@lftall.gg"))).isEqualTo("새 대회 제보 · 「e.example」");
+		assertThat(lastTitle(userId("tn-op5@lftall.gg"))).isEqualTo("새 대회 공유 · 「e.example」");
 
 		// 회원은 tipId 못 씀 · 관리자가 제보로 글 쓰기 → 바로 공개 · 제보 USED · 제보자 알림
 		create(player, form("TnTip", "LOL", "\"tipId\":\"" + tipId + "\",", "https://e.example/cup", null, days(6)))
@@ -300,7 +300,7 @@ class TournamentFlowTest {
 		mvc.perform(get("/api/tournaments/" + tid)).andExpect(status().isOk()).andExpect(jsonPath("$.badge").value("REPORT"));
 		mvc.perform(get("/api/tournaments/tips/me").cookie(player)).andExpect(jsonPath("$[0].status").value("USED"))
 				.andExpect(jsonPath("$[0].tournamentId").value(tid));
-		assertThat(lastTitle(pid)).isEqualTo("제보해 주신 대회가 올라갔어요");
+		assertThat(lastTitle(pid)).isEqualTo("공유해 주신 대회가 올라갔어요");
 		create(op, form("TnTip", "LOL", "\"tipId\":\"" + tipId + "\",", "https://f.example/cup", null, days(6)))
 				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TIP_NOT_OPEN"));
 
@@ -312,7 +312,7 @@ class TournamentFlowTest {
 				.andExpect(status().isNoContent());
 		reason(post("/api/admin/tournament-tips/" + tip2 + "/close"), op, "또").andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("TIP_NOT_OPEN"));
-		assertThat(lastTitle(userId("tn-p5b@lftall.gg"))).isEqualTo("제보해 주신 대회는 올리지 않기로 했어요");
+		assertThat(lastTitle(userId("tn-p5b@lftall.gg"))).isEqualTo("공유해 주신 대회는 올리지 않기로 했어요");
 
 		// 회원이 같은 원문으로 올리는 건 되지만 승인은 409, 관리자가 같은 원문으로 올려도 409
 		String dup = id(create(other, form("TnTip 또", "LOL", null, "https://e.example/CUP/", null, days(6)))

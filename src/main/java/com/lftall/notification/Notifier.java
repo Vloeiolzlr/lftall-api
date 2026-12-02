@@ -436,13 +436,13 @@ public class Notifier {
 	/** 제보로 대회 글을 씀 → 제보한 회원 (#150) */
 	public void tournamentTipUsed(UUID userId, UUID tournamentId, String title, UUID actor) {
 		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + tournamentId, "대회 보기",
-				z -> new Msg("제보해 주신 대회가 올라갔어요", "「" + title + "」 · 알려 주셔서 고마워요."));
+				z -> new Msg("공유해 주신 대회가 올라갔어요", "「" + title + "」 · 알려 주셔서 고마워요."));
 	}
 
 	/** 제보를 닫음 (중복 · 가짜 등) → 제보한 회원 (#150) */
 	public void tournamentTipClosed(UUID userId, String reason, UUID actor) {
-		notifications.send(owner(userId), actor, NOTICE, "/me/tournaments", "내 제보 보기",
-				z -> new Msg("제보해 주신 대회는 올리지 않기로 했어요", "사유: " + reason));
+		notifications.send(owner(userId), actor, NOTICE, "/me/tournaments", "공유한 대회 보기",
+				z -> new Msg("공유해 주신 대회는 올리지 않기로 했어요", "사유: " + reason));
 	}
 
 	/**

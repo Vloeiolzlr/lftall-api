@@ -112,7 +112,7 @@ public class TournamentAnnounceJob {
 		String link = webUrl + "/tournaments/" + r.id();
 		String game = "ETC".equals(r.game()) ? r.gameName() : Game.valueOf(r.game()).label();
 		var body = new StringBuilder();
-		body.append("🏆 주최: ").append(r.hostName()).append("HOST".equals(r.badge()) ? " · 주최자 등록" : " · 제보")
+		body.append("🏆 주최: ").append(r.hostName()).append("HOST".equals(r.badge()) ? " · 주최자 등록" : " · 회원 등록")
 			.append('\n');
 		body.append("🎮 ").append(game).append('\n');
 		body.append("신청 마감: ").append(WHEN.format(r.signupEndsAt().atZone(KST))).append(" (KST)");
