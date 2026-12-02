@@ -15,6 +15,8 @@ import com.lftall.auth.AuthDtos.AuthTokens;
 import com.lftall.auth.AuthDtos.ForgotBody;
 import com.lftall.auth.AuthDtos.LoginBody;
 import com.lftall.auth.AuthDtos.Me;
+import com.lftall.auth.AuthDtos.OAuthSignupBody;
+import com.lftall.auth.AuthDtos.OAuthSignupInfo;
 import com.lftall.auth.AuthDtos.RefreshBody;
 import com.lftall.auth.AuthDtos.ResetBody;
 import com.lftall.auth.AuthDtos.SignupBody;
@@ -27,7 +29,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
-/** API.md "인증" + 로그아웃 · me (문서에 없던 주소, 2026-10-11 결정) + 비밀번호 찾기 (7-11) */
+/** API.md "인증" + 로그아웃 · me (문서에 없던 주소, 2026-10-11 결정) + 비밀번호 찾기 (7-11) + 소셜 첫 가입 (#154) */
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -36,9 +38,11 @@ public class AuthController {
 	private final SessionService sessions;
 	private final AuthCookies cookies;
 	private final PasswordResetService resets;
+	private final OAuthSignupService oauthSignups;
 
 	public AuthController(AuthService auth, SessionService sessions, AuthCookies cookies,
-			PasswordResetService resets) {
+			PasswordResetService resets, OAuthSignupService oauthSignups) {
+		this.oauthSignups = oauthSignups;
 		this.auth = auth;
 		this.sessions = sessions;
 		this.cookies = cookies;
@@ -56,6 +60,31 @@ public class AuthController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void signupCode(@Valid @RequestBody SignupCodeBody body) {
 		auth.sendSignupCode(body.email());
+	}
+
+	/** 소셜 첫 가입 고르는 화면 (#154) — 쿠키 lftall_oauth_signup 의 대기. 없거나 30분 지났으면 404 */
+	@GetMapping("/oauth/signup")
+	public OAuthSignupInfo oauthSignupInfo(HttpServletRequest req) {
+		OAuthSignupService.Pending p = pending(req);
+		return new OAuthSignupInfo(p.provider(), p.email(), p.name(), p.role());
+	}
+
+	/** 소셜 첫 가입 마치기 (#154) — 회원 종류 · 이름 · 약관 → 세션 쿠키 + AuthTokens, 대기 쿠키는 지움 */
+	@PostMapping("/oauth/signup")
+	@ResponseStatus(HttpStatus.CREATED)
+	public AuthTokens oauthSignup(@Valid @RequestBody OAuthSignupBody body, HttpServletRequest req,
+			HttpServletResponse res) {
+		OAuthSignupService.Pending p = pending(req);
+		AuthTokens tokens = issue(auth.oauthSignup(p, body, userAgent(req), req.getRemoteAddr()),
+				p.provider().toLowerCase(java.util.Locale.ROOT), res);
+		cookies.clearOAuthSignup(res);
+		return tokens;
+	}
+
+	private OAuthSignupService.Pending pending(HttpServletRequest req) {
+		return AuthCookies.oauthSignupToken(req).flatMap(oauthSignups::find)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "OAUTH_SIGNUP_EXPIRED",
+						"가입 시간이 지났어요. 구글 · 디스코드로 다시 시작해 주세요"));
 	}
 
 	@PostMapping("/login")

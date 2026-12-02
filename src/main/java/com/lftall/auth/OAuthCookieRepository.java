@@ -92,7 +92,7 @@ public class OAuthCookieRepository implements AuthorizationRequestRepository<OAu
 		// /oauth2/authorization/google?next=/me/settings → 로그인 끝나고 돌아갈 화면
 		String next = safeNext(req.getParameter("next"));
 		write(res, NEXT, next == null ? "" : next, next == null ? Duration.ZERO : TTL);
-		// /oauth2/authorization/google?role=HOST → 처음 가입할 때만 쓰는 회원 종류 (#142). 이미 가입한 회원은 무시
+		// /oauth2/authorization/google?role=HOST → 처음 가입할 때 고르는 화면의 처음 선택값 (#142, #154). 이미 가입한 회원은 무시
 		User.Role role = safeRole(req.getParameter("role"));
 		write(res, ROLE, role == null ? "" : role.name(), role == null ? Duration.ZERO : TTL);
 	}
@@ -118,13 +118,14 @@ public class OAuthCookieRepository implements AuthorizationRequestRepository<OAu
 		return role;
 	}
 
-	/** 소셜 가입으로 고를 수 있는 회원 종류: PLAYER · HOST 만 (구단은 구단 이름 · 게임이 필요해서 이메일 가입으로). 그 밖은 null */
+	/** 소셜 가입 고르는 화면의 처음 선택값: PLAYER · ORG · HOST (#154, 관리자 빼고). 그 밖은 null */
 	public static User.Role safeRole(String role) {
 		if (role == null) {
 			return null;
 		}
 		return switch (role.strip().toUpperCase(java.util.Locale.ROOT)) {
 			case "PLAYER" -> User.Role.PLAYER;
+			case "ORG" -> User.Role.ORG;
 			case "HOST" -> User.Role.HOST;
 			default -> null;
 		};

@@ -1,7 +1,6 @@
 package com.lftall.auth;
 
 import java.io.IOException;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,7 +22,6 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import com.lftall.common.error.ApiException;
 import com.lftall.discord.DiscordLinkService;
-import com.lftall.player.PlayerService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -32,8 +30,10 @@ import jakarta.servlet.http.HttpServletResponse;
  * 구글 · 디스코드 로그인이 끝나면:
  * 1) user_identities 에 (구글 sub · 디스코드 id) 있으면 그 회원
  * 2) 없으면 같은 이메일 회원에 연결 — 제공자가 이메일을 "확인됨"으로 줄 때만 (남의 계정 가로채기 방지)
- * 3) 그것도 없으면 새로 가입 — 기본 PLAYER, 시작 주소에 ?role=HOST 가 있었으면 주최자 (#142) (비밀번호 없음, 약관 동의 시각 = 가입 시각)
  * → 세션 쿠키를 굽고 프론트로 돌려보냄: next 가 있으면 그쪽, 없으면 역할별 첫 화면
+ * 3) 그것도 없으면 계정을 바로 만들지 않음 (#154): 가입 대기(oauth_signups)에 30분 두고 쿠키 lftall_oauth_signup 을 구운 뒤
+ *    프론트 /signup/social 로 보냄 → 회원 종류 · 이름 · 약관을 고르면 POST /api/auth/oauth/signup 이 가입시킴.
+ *    시작 주소의 ?role= 은 그 화면의 처음 선택값으로만 씀
  * 실패하면 프론트 /login?error=코드
  * 디스코드 로그인은 LFTALL 공식 서버에도 넣음 (guilds.join, 봇 DM 이 닿게 — #35). 받은 디스코드 토큰은 쓰고 바로 버림
  */
@@ -52,14 +52,15 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 	private final OAuthCookieRepository oauthCookies;
 	private final JdbcTemplate jdbc;
 	private final TransactionTemplate tx;
-	private final PlayerService players;
 	private final String webOrigin;
 	private final OAuth2AuthorizedClientService clients;
 	private final DiscordLinkService discord;
+	private final OAuthSignupService signups;
 
 	public OAuthLoginHandler(UserRepository users, SessionService sessions, AuthCookies cookies,
-			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, PlayerService players, String webOrigin,
-			OAuth2AuthorizedClientService clients, DiscordLinkService discord) {
+			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, String webOrigin,
+			OAuth2AuthorizedClientService clients, DiscordLinkService discord, OAuthSignupService signups) {
+		this.signups = signups;
 		this.clients = clients;
 		this.discord = discord;
 		this.users = users;
@@ -68,7 +69,6 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 		this.oauthCookies = oauthCookies;
 		this.jdbc = jdbc;
 		this.tx = tx;
-		this.players = players;
 		this.webOrigin = webOrigin;
 	}
 
@@ -80,7 +80,14 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 		User.Role signupRole = oauthCookies.takeRole(req, res);
 		try {
 			Profile p = profile((OAuth2AuthenticationToken) authentication);
-			User user = tx.execute(s -> findOrCreate(p, signupRole));
+			User user = tx.execute(s -> findExisting(p));
+			if (user == null) { // 처음 보는 소셜 계정 → 회원 종류 고르는 화면 (#154)
+				joinHome((OAuth2AuthenticationToken) authentication, p); // 디스코드 공식 서버 입장은 지금처럼 로그인 직후 (#154)
+				cookies.setOAuthSignup(res, signups.create(p, signupRole));
+				res.sendRedirect(UriComponentsBuilder.fromUriString(webOrigin).path("/signup/social")
+						.queryParamIfPresent("next", java.util.Optional.ofNullable(next)).encode().build().toUriString());
+				return;
+			}
 			if (user.getRole() == User.Role.ADMIN) { // 관리자는 2단계 인증이 있는 관리자 로그인으로만 (#37)
 				throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "OAUTH_FAILED", "로그인할 수 없는 계정입니다");
 			}
@@ -109,8 +116,8 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 		redirectError(res, "OAUTH_FAILED"); // 사용자가 취소 · state 만료 등
 	}
 
-	/** signupRole: 처음 가입할 때만 씀 (PLAYER · HOST, 없으면 PLAYER — #142) */
-	User findOrCreate(Profile p, User.Role signupRole) {
+	/** 이미 연결된 회원 · 같은 이메일 회원(연결). 처음 보는 사람이면 null → 가입 대기 (#154) */
+	User findExisting(Profile p) {
 		// 1) 이미 연결된 계정
 		List<UUID> linked = jdbc.queryForList(
 				"SELECT user_id FROM user_identities WHERE provider = ? AND provider_user_id = ?", UUID.class,
@@ -152,21 +159,7 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 			}
 		}
 		else {
-			// 3) 새로 가입 — 기본 PLAYER (2026-10-11 결정), ?role=HOST 면 주최자 (#142)
-			User.Role role = signupRole == User.Role.HOST ? User.Role.HOST : User.Role.PLAYER;
-			int max = role == User.Role.HOST ? 50 : 30; // 주최자 이름 50자 · 선수 닉네임 30자
-			String name = (p.name() == null || p.name().isBlank()) ? p.email().substring(0, p.email().indexOf('@'))
-					: p.name();
-			user = new User(p.email(), null, role, name.length() > max ? name.substring(0, max) : name);
-			// 로그인 버튼 아래 "계속하면 약관 · 개인정보처리방침에 동의하며 만 14세 이상" 문구 → 첫 가입 시각을 동의 시각으로 (7-11)
-			user.agreeToTerms(Instant.now());
-			user = users.saveAndFlush(user);
-			if (p.emailVerified()) { // 구글 · 디스코드가 확인한 이메일 = 인증됨 (#104)
-				jdbc.update("UPDATE users SET email_verified_at = now() WHERE id = ?", user.getId());
-			}
-			if (role == User.Role.PLAYER) { // 선수 프로필 줄 — 닉네임이 겹치면 뒤에 숫자 4자리 (2026-10-11 결정)
-				players.createForSignup(user.getId(), user.getDisplayName(), null, true);
-			}
+			return null; // 3) 처음 → 가입 대기 (#154). 계정 · 연결은 POST /api/auth/oauth/signup 에서
 		}
 		jdbc.update("""
 				INSERT INTO user_identities (user_id, provider, provider_user_id, handle, display_name)
