@@ -55,6 +55,7 @@ public class UnusedUploadPurgeJob {
 			new String[] { "notices", "body" },
 			new String[] { "notices", "info::text" },
 			new String[] { "tournaments", "poster_url" },
+			new String[] { "tournaments", "images::text" },
 			new String[] { "tournaments", "body" });
 
 	/** 지울 때가 된 파일 (uploads u) */
