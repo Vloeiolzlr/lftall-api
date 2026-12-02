@@ -16,6 +16,7 @@ import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
+import com.lftall.notification.Notifier;
 import com.lftall.posting.PostingDtos.Page;
 import com.lftall.tournament.TournamentDtos.Created;
 import com.lftall.tournament.TournamentDtos.MyTournament;
@@ -49,10 +50,12 @@ public class TournamentService {
 
 	private final TournamentRepository repo;
 	private final FileStorage storage;
+	private final Notifier notifier;
 
-	public TournamentService(TournamentRepository repo, FileStorage storage) {
+	public TournamentService(TournamentRepository repo, FileStorage storage, Notifier notifier) {
 		this.repo = repo;
 		this.storage = storage;
+		this.notifier = notifier;
 	}
 
 	// ─────────── 읽기 ───────────
@@ -121,7 +124,11 @@ public class TournamentService {
 					"대회는 하루에 " + DAILY_MAX + "건까지 올릴 수 있습니다");
 		}
 		String badge = me.role() == User.Role.HOST ? "HOST" : "REPORT";
-		return new Created(repo.insert(me.userId(), badge, v, admin).toString());
+		UUID id = repo.insert(me.userId(), badge, v, admin);
+		if (!admin) {
+			notifier.tournamentNeedsReview(repo.adminUserIds(), v.title(), "새 대회 글", me.userId());
+		}
+		return new Created(id.toString());
 	}
 
 	@Transactional
@@ -133,12 +140,18 @@ public class TournamentService {
 		if (me.role() != User.Role.ADMIN) {
 			boolean linksChanged = !v.sourceUrl().equals(t.sourceUrl())
 					|| !Objects.equals(v.signupUrl(), t.signupUrl());
+			String what = null;
 			if ("REJECTED".equals(status) || ("APPROVED".equals(status) && linksChanged)) {
+				what = "REJECTED".equals(status) ? "다시 제출된 대회 글" : "링크가 바뀐 대회 글 (다시 승인 대기)";
 				status = "PENDING";
 				editedAt = null;
 			}
 			else if ("APPROVED".equals(status) && changed(v, t)) {
+				what = t.editedAt() == null ? "승인 뒤 수정된 대회 글" : null; // 확인 전 여러 번 고치면 첫 번만
 				editedAt = Instant.now();
+			}
+			if (what != null) {
+				notifier.tournamentNeedsReview(repo.adminUserIds(), v.title(), what, me.userId());
 			}
 		}
 		repo.update(t.id(), v, status, editedAt);

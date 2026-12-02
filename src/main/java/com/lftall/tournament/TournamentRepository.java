@@ -196,6 +196,12 @@ public class TournamentRepository {
 		jdbc.update("DELETE FROM tournaments WHERE id = ?", id);
 	}
 
+	/** 활성 관리자 회원 id (대회 확인 DM) */
+	public List<UUID> adminUserIds() {
+		return jdbc.queryForList(
+				"SELECT user_id FROM admin_accounts WHERE status = 'ACTIVE' AND user_id IS NOT NULL", UUID.class);
+	}
+
 	// ─────────── 도우미 ───────────
 
 	private static void where(StringBuilder sql, List<Object> args, String badge, String game, boolean openOnly) {
