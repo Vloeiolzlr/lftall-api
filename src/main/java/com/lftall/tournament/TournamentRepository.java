@@ -134,6 +134,68 @@ public class TournamentRepository {
 				                 AND NOT is_private)""", Boolean.class, userId, storageKey));
 	}
 
+	// ─────────── 관리자 ───────────
+
+	/** 관리자 목록 한 줄 = 글 + 등록자 이름 · 지금 역할 */
+	record AdminRow(Row t, String posterName, String posterRole) {
+	}
+
+	/**
+	 * 관리자 목록 (최대 limit). status: PENDING(오래된 순) · APPROVED · REJECTED · EDITED(승인 뒤 수정됨) ·
+	 * HIDDEN · null(전체), PENDING 말고는 최근 등록순
+	 */
+	public List<AdminRow> adminList(String status, int limit) {
+		String where = switch (status == null ? "" : status) {
+			case "PENDING" -> "WHERE t.status = 'PENDING'";
+			case "APPROVED" -> "WHERE t.status = 'APPROVED'";
+			case "REJECTED" -> "WHERE t.status = 'REJECTED'";
+			case "EDITED" -> "WHERE t.edited_at IS NOT NULL";
+			case "HIDDEN" -> "WHERE t.hidden_at IS NOT NULL";
+			default -> "";
+		};
+		String order = "PENDING".equals(status) ? "t.created_at ASC" : "t.created_at DESC";
+		return jdbc.query("SELECT t.*, u.display_name AS poster_name, u.role AS poster_role FROM tournaments t "
+				+ "JOIN users u ON u.id = t.user_id " + where + " ORDER BY " + order + " LIMIT ?",
+				(rs, i) -> new AdminRow(row(rs, i), rs.getString("poster_name"), rs.getString("poster_role")), limit);
+	}
+
+	/** 처리 전 잠금 */
+	public Optional<Row> lock(UUID id) {
+		return jdbc.query("SELECT * FROM tournaments WHERE id = ? FOR UPDATE", TournamentRepository::row, id).stream()
+			.findFirst();
+	}
+
+	/** 승인 (대기 · 반려 → 공개). 처음 승인이면 first_approved_at → 디스코드 공지 대상 */
+	public void approve(UUID id) {
+		jdbc.update("""
+				UPDATE tournaments SET status = 'APPROVED', reject_reason = NULL, edited_at = NULL, reviewed_at = now(),
+				       first_approved_at = coalesce(first_approved_at, now())
+				WHERE id = ?""", id);
+	}
+
+	/** 승인 뒤 수정 확인 (수정됨 표시 끄기) */
+	public void clearEdited(UUID id) {
+		jdbc.update("UPDATE tournaments SET edited_at = NULL, reviewed_at = now() WHERE id = ?", id);
+	}
+
+	public void reject(UUID id, String reason) {
+		jdbc.update("""
+				UPDATE tournaments SET status = 'REJECTED', reject_reason = ?, edited_at = NULL, reviewed_at = now()
+				WHERE id = ?""", reason, id);
+	}
+
+	public void hide(UUID id, String reason) {
+		jdbc.update("UPDATE tournaments SET hidden_at = now(), hidden_reason = ? WHERE id = ?", reason, id);
+	}
+
+	public void unhide(UUID id) {
+		jdbc.update("UPDATE tournaments SET hidden_at = NULL, hidden_reason = NULL WHERE id = ?", id);
+	}
+
+	public void delete(UUID id) {
+		jdbc.update("DELETE FROM tournaments WHERE id = ?", id);
+	}
+
 	// ─────────── 도우미 ───────────
 
 	private static void where(StringBuilder sql, List<Object> args, String badge, String game, boolean openOnly) {

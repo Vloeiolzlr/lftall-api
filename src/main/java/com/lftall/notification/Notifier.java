@@ -403,6 +403,36 @@ public class Notifier {
 				Extras.ALWAYS);
 	}
 
+	// ─────────── 대회 게시판 (#146) ───────────
+
+	/** 승인 → 등록자 (NOTICE, 회원 스위치대로) */
+	public void tournamentApproved(UUID userId, UUID id, String title, UUID actor) {
+		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + id, "대회 보기",
+				z -> new Msg("「" + title + "」 대회 글이 승인됐어요", "지금부터 대회 게시판에 보여요."));
+	}
+
+	/** 반려 → 등록자 (사유 포함, 스위치 무시 사이트 + DM + 이메일). 고쳐서 다시 내면 다시 검토 */
+	public void tournamentRejected(UUID userId, UUID id, String title, String reason, UUID actor) {
+		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + id, "글 고치기",
+				z -> new Msg("「" + title + "」 대회 글이 반려됐어요",
+						"사유: " + reason + " · 고쳐서 다시 올리면 운영팀이 다시 확인해요."),
+				Extras.ALWAYS);
+	}
+
+	/** 관리자 숨김 · 해제 → 등록자 (숨김은 스위치 무시) */
+	public void tournamentHidden(UUID userId, UUID id, String title, boolean hidden, String reason, UUID actor) {
+		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + id, "대회 보기",
+				z -> hidden ? new Msg("「" + title + "」 대회 글이 비공개 처리됐어요", "사유: " + reason)
+						: new Msg("「" + title + "」 대회 글이 다시 공개됐어요", "지금부터 다시 대회 게시판에 보여요."),
+				hidden ? Extras.ALWAYS : Extras.NONE);
+	}
+
+	/** 관리자 삭제 → 등록자 (글이 없어서 대회 게시판으로) */
+	public void tournamentDeleted(UUID userId, String title, String reason, UUID actor) {
+		notifications.send(owner(userId), actor, NOTICE, "/tournaments", "대회 게시판 보기",
+				z -> new Msg("「" + title + "」 대회 글이 삭제됐어요", "사유: " + reason), Extras.ALWAYS);
+	}
+
 	// ─────────── 서비스 공지 (6-7) ───────────
 
 	private static final Map<String, String> NOTICE_KINDS = Map.of("MAINT", "점검", "UPDATE", "업데이트", "POLICY",
