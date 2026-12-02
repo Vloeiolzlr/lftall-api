@@ -107,7 +107,7 @@ public final class AdminAccountDtos {
 			String note) {
 	}
 
-	/** GET /api/admin/counts — 관리자 사이드바 배지 (BACKEND.md 6장). tournaments = 대회 승인 대기 + 수정됨 (#146) */
+	/** GET /api/admin/counts — 관리자 사이드바 배지 (BACKEND.md 6장). tournaments = 대회 승인 대기 + 수정됨 + 열린 제보 (#146 · #150) */
 	public record AdminCounts(long verify, long clans, long disputes, long reports, long tournaments) {
 	}
 

@@ -38,6 +38,7 @@ import com.lftall.upload.FileStorage;
  * - 본인 삭제는 없고 "대회 취소" 표시만 (삭제는 관리자)
  * - 공개 목록 · 상세는 승인 · 안 숨긴 글만. 승인 전 · 반려 · 숨김 글은 등록자 · 관리자만 (그 외 404)
  * - 이미지 0~3장 순서대로, 첫 장이 목록 대표. 상금 · 참가 조건은 편집기 서식 (#148)
+ * - 관리자는 제보(tipId)로 글을 쓸 수 있음. 관리자 글은 원문 링크가 같은 공개 글이 있으면 409 DUPLICATE_SOURCE (#150)
  */
 @Service
 public class TournamentService {
@@ -55,11 +56,14 @@ public class TournamentService {
 	private final TournamentRepository repo;
 	private final FileStorage storage;
 	private final Notifier notifier;
+	private final TournamentTipService tips;
 
-	public TournamentService(TournamentRepository repo, FileStorage storage, Notifier notifier) {
+	public TournamentService(TournamentRepository repo, FileStorage storage, Notifier notifier,
+			TournamentTipService tips) {
 		this.repo = repo;
 		this.storage = storage;
 		this.notifier = notifier;
+		this.tips = tips;
 	}
 
 	// ─────────── 읽기 ───────────
@@ -123,12 +127,19 @@ public class TournamentService {
 		requireLogin(me);
 		boolean admin = me.role() == User.Role.ADMIN;
 		Fields v = validate(f, null, me.userId());
+		var tip = f.tipId() == null || f.tipId().isBlank() ? null : tipOf(f.tipId(), admin);
+		if (admin) {
+			rejectDuplicate(v.sourceUrl(), null);
+		}
 		if (!admin && repo.countSince(me.userId(), Instant.now().minus(Duration.ofDays(1))) >= DAILY_MAX) {
 			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_TOURNAMENTS",
 					"대회는 하루에 " + DAILY_MAX + "건까지 올릴 수 있습니다");
 		}
 		String badge = me.role() == User.Role.HOST ? "HOST" : "REPORT";
 		UUID id = repo.insert(me.userId(), badge, v, admin);
+		if (tip != null) {
+			tips.used(tip, id, v.title(), me.userId());
+		}
 		if (!admin) {
 			notifier.tournamentNeedsReview(repo.adminUserIds(), v.title(), "새 대회 글", me.userId());
 		}
@@ -167,6 +178,22 @@ public class TournamentService {
 	}
 
 	// ─────────── 검사 ───────────
+
+	/** 제보로 글 쓰기 — 관리자만 (회원이 보내면 400), 열린 제보만 (409 TIP_NOT_OPEN) */
+	private TournamentTipRepository.Tip tipOf(String tipId, boolean admin) {
+		if (!admin) {
+			throw invalid("제보로 글 쓰기(tipId)는 관리자만 할 수 있습니다");
+		}
+		return tips.lockOpen(uuid(tipId));
+	}
+
+	/** 원문 링크가 같은 공개 글이 있으면 409 DUPLICATE_SOURCE (승인 · 관리자 등록) */
+	void rejectDuplicate(String sourceUrl, UUID exceptId) {
+		repo.publicWithSource(sourceUrl, exceptId).ifPresent(d -> {
+			throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_SOURCE",
+					"같은 원문 링크로 이미 공개된 대회 글이 있습니다: 「" + d.title() + "」");
+		});
+	}
 
 	/** 등록자 본인 글만 (남의 글 · 없는 글은 404) */
 	Row own(String id, AuthSession me) {

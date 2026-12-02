@@ -32,7 +32,7 @@ import jakarta.servlet.http.Cookie;
 
 // #146 대회 게시판: 등록(승인 대기, 관리자 알림) → 승인(공개 · 등록자 알림) → 수정(수정됨 / 링크 바뀌면 다시 대기) ·
 // 반려(사유 필수 · 고치면 다시 대기) · 숨김 · 삭제(최고관리자만) · 취소 · 배지 · 마감 뒤로 · 하루 10건 · 주최자 역할 변경 409
-// #148 이미지 3장(순서 · 첫 장 대표) · 상금 · 참가 조건 서식
+// #148 이미지 3장(순서 · 첫 장 대표) · 상금 · 참가 조건 서식 · #150 제보하기 · 같은 원문 승인 막기
 @SpringBootTest(properties = "lftall.test.db=tournament")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -266,7 +266,72 @@ class TournamentFlowTest {
 		mvc.perform(post("/api/tournaments/" + id + "/cancel").cookie(player)).andExpect(status().isNoContent());
 	}
 
+	@Test
+	void 링크만_제보하면_관리자가_그_제보로_글을_쓰고_같은_원문은_두_번_승인_안_됨() throws Exception {
+		Cookie op = admin("tn-op5@lftall.gg", "가온", "OPERATOR");
+		Cookie player = signup("tn-p5@lftall.gg", "\"role\":\"PLAYER\",\"nickname\":\"TnPlayerSix\"");
+		Cookie other = signup("tn-p5b@lftall.gg", "\"role\":\"PLAYER\",\"nickname\":\"TnPlayerSeven\"");
+		String pid = userId("tn-p5@lftall.gg");
+
+		// 제보: 로그인 필요 · https 만 · 메모 200자
+		mvc.perform(post("/api/tournaments/tips").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"sourceUrl\":\"https://e.example/cup\"}")).andExpect(status().isUnauthorized());
+		tip(player, "{\"sourceUrl\":\"http://e.example/cup\"}").andExpect(status().isBadRequest());
+		tip(player, "{\"sourceUrl\":\"https://e.example/cup\",\"memo\":\"" + "가".repeat(201) + "\"}")
+				.andExpect(status().isBadRequest());
+		String tipId = id(tip(player, "{\"sourceUrl\":\"https://e.example/cup/\",\"game\":\"LOL\",\"memo\":\"디코에서 봤어요\"}")
+				.andExpect(status().isCreated()));
+		String tip2 = id(tip(other, "{\"sourceUrl\":\"https://E.example/cup\"}").andExpect(status().isCreated()));
+
+		// 내 제보 · 관리자 목록 · 배지 · 관리자 DM
+		mvc.perform(get("/api/tournaments/tips/me").cookie(player)).andExpect(jsonPath("$[0].status").value("OPEN"))
+				.andExpect(jsonPath("$[0].game").value("LOL")).andExpect(jsonPath("$[0].memo").value("디코에서 봤어요"));
+		mvc.perform(get("/api/admin/tournament-tips?status=OPEN").cookie(player)).andExpect(status().isNotFound());
+		mvc.perform(get("/api/admin/tournament-tips?status=OPEN").cookie(op))
+				.andExpect(jsonPath("$[?(@.id == '" + tipId + "')].reporter.role").value("PLAYER"));
+		mvc.perform(get("/api/admin/counts").cookie(op)).andExpect(jsonPath("$.tournaments").value(reviewCount()));
+		assertThat(lastTitle(userId("tn-op5@lftall.gg"))).isEqualTo("새 대회 제보 · 「e.example」");
+
+		// 회원은 tipId 못 씀 · 관리자가 제보로 글 쓰기 → 바로 공개 · 제보 USED · 제보자 알림
+		create(player, form("TnTip", "LOL", "\"tipId\":\"" + tipId + "\",", "https://e.example/cup", null, days(6)))
+				.andExpect(status().isBadRequest());
+		String tid = id(create(op, form("TnTip", "LOL", "\"tipId\":\"" + tipId + "\",", "https://e.example/cup", null,
+				days(6))).andExpect(status().isCreated()));
+		mvc.perform(get("/api/tournaments/" + tid)).andExpect(status().isOk()).andExpect(jsonPath("$.badge").value("REPORT"));
+		mvc.perform(get("/api/tournaments/tips/me").cookie(player)).andExpect(jsonPath("$[0].status").value("USED"))
+				.andExpect(jsonPath("$[0].tournamentId").value(tid));
+		assertThat(lastTitle(pid)).isEqualTo("제보해 주신 대회가 올라갔어요");
+		create(op, form("TnTip", "LOL", "\"tipId\":\"" + tipId + "\",", "https://f.example/cup", null, days(6)))
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TIP_NOT_OPEN"));
+
+		// 남은 제보는 같은 원문 → 관리자 목록에 duplicateOf, 닫기 (사유 필수 · 제보자 알림 · 다시 닫기 409)
+		mvc.perform(get("/api/admin/tournament-tips?status=OPEN").cookie(op))
+				.andExpect(jsonPath("$[?(@.id == '" + tip2 + "')].duplicateOf").value(tid));
+		reason(post("/api/admin/tournament-tips/" + tip2 + "/close"), op, " ").andExpect(status().isBadRequest());
+		reason(post("/api/admin/tournament-tips/" + tip2 + "/close"), op, "이미 올라간 대회예요")
+				.andExpect(status().isNoContent());
+		reason(post("/api/admin/tournament-tips/" + tip2 + "/close"), op, "또").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("TIP_NOT_OPEN"));
+		assertThat(lastTitle(userId("tn-p5b@lftall.gg"))).isEqualTo("제보해 주신 대회는 올리지 않기로 했어요");
+
+		// 회원이 같은 원문으로 올리는 건 되지만 승인은 409, 관리자가 같은 원문으로 올려도 409
+		String dup = id(create(other, form("TnTip 또", "LOL", null, "https://e.example/CUP/", null, days(6)))
+				.andExpect(status().isCreated()));
+		mvc.perform(post("/api/admin/tournaments/" + dup + "/approve").cookie(op)).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("DUPLICATE_SOURCE"));
+		create(op, form("TnTip 관리자", "LOL", null, "https://e.example/cup", null, days(6)))
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DUPLICATE_SOURCE"));
+
+		// 다른 테스트의 "마감 제외 0건" · 순서가 깨지지 않게: 공개 글은 숨기고, 남은 대기 글은 반려
+		reason(post("/api/admin/tournaments/" + tid + "/hide"), op, "테스트 정리").andExpect(status().isNoContent());
+		reason(post("/api/admin/tournaments/" + dup + "/reject"), op, "중복").andExpect(status().isNoContent());
+	}
+
 	// ─────────── 도우미 ───────────
+
+	private ResultActions tip(Cookie who, String body) throws Exception {
+		return mvc.perform(post("/api/tournaments/tips").cookie(who).contentType(MediaType.APPLICATION_JSON).content(body));
+	}
 
 	/** "\"images\":[...]," */
 	private static String images(String... urls) {
@@ -318,8 +383,9 @@ class TournamentFlowTest {
 
 	/** 관리자 배지 기대값 — 다른 테스트 글도 같은 DB 에 있어서 직접 셈 */
 	private long reviewCount() {
-		return jdbc.queryForObject(
-				"SELECT count(*) FROM tournaments WHERE status = 'PENDING' OR edited_at IS NOT NULL", Long.class);
+		return jdbc.queryForObject("""
+				SELECT (SELECT count(*) FROM tournaments WHERE status = 'PENDING' OR edited_at IS NOT NULL)
+				     + (SELECT count(*) FROM tournament_tips WHERE status = 'OPEN')""", Long.class);
 	}
 
 	private String lastTitle(String userId) {

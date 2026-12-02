@@ -24,7 +24,11 @@ public final class TournamentDtos {
 	/** POST /api/tournaments · PATCH /api/tournaments/{id} — 수정도 전체를 보냄 */
 	public record TournamentForm(String title, String game, String gameName, String hostName, String sourceUrl,
 			String signupUrl, Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize, String conditions,
-			String body, String posterUrl, List<String> images) {
+			String body, String posterUrl, List<String> images, String tipId) {
+	}
+
+	/** POST /api/tournaments/tips — 원문 링크(https 필수)만, 게임 · 메모(200자)는 선택 (#150) */
+	public record TipForm(String sourceUrl, String game, String memo) {
 	}
 
 	public record Created(String id) {
@@ -49,6 +53,15 @@ public final class TournamentDtos {
 			Instant endsAt, String prize, String conditions, String body, String posterUrl, List<String> images,
 			boolean closed, boolean canceled, Instant createdAt, Instant updatedAt, String status, String rejectReason,
 			Boolean hidden, Boolean mine) {
+	}
+
+	/**
+	 * GET /api/tournaments/tips/me 한 줄 (#150). status = OPEN(확인 중) · USED(글로 올라감, tournamentId) ·
+	 * CLOSED(올리지 않음, closeReason)
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record MyTip(String id, String sourceUrl, String game, String memo, String status, String tournamentId,
+			String closeReason, Instant createdAt) {
 	}
 
 	/** GET /api/tournaments/me 한 줄 — 상태(PENDING · APPROVED · REJECTED) · 반려 사유 · 숨김 포함 */

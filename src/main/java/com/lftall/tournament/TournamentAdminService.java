@@ -25,7 +25,7 @@ import jakarta.validation.constraints.Size;
 
 /**
  * 대회 게시판 관리 (#146). 관리자 API 라 비관리자는 404 (AdminService.current), 모든 처리는 처리 기록(audit_log)
- * - 승인: 대기 · 반려 → 공개 + 등록자 알림. 이미 공개인데 "수정됨"이면 수정 확인(표시만 끔), 아니면 409 ALREADY_APPROVED
+ * - 승인: 대기 · 반려 → 공개 + 등록자 알림. 원문 링크가 같은 공개 글이 있으면 409 DUPLICATE_SOURCE (#150). 이미 공개인데 "수정됨"이면 수정 확인(표시만 끔), 아니면 409 ALREADY_APPROVED
  * - 반려: 대기 글만 (409 NOT_PENDING), 사유 필수 → 등록자에게 사유와 함께 알림
  * - 숨김 · 해제: 언제든 (409 ALREADY_HIDDEN · NOT_HIDDEN), 등록자 알림
  * - 삭제: 최고관리자만 (공고 삭제와 같음, 403 SUPER_ONLY), 사유 필수
@@ -62,11 +62,14 @@ public class TournamentAdminService {
 	private final TournamentRepository repo;
 	private final AuditLog audit;
 	private final Notifier notifier;
+	private final TournamentService tournaments;
 
-	public TournamentAdminService(TournamentRepository repo, AuditLog audit, Notifier notifier) {
+	public TournamentAdminService(TournamentRepository repo, AuditLog audit, Notifier notifier,
+			TournamentService tournaments) {
 		this.repo = repo;
 		this.audit = audit;
 		this.notifier = notifier;
+		this.tournaments = tournaments;
 	}
 
 	/** ?status=PENDING · APPROVED · REJECTED · EDITED · HIDDEN (없으면 전체) */
@@ -91,6 +94,7 @@ public class TournamentAdminService {
 			audit.write(admin, entry("수정 확인", Category.REVIEW, Tone.approve, t, memo(memo)), ip);
 			return;
 		}
+		tournaments.rejectDuplicate(t.sourceUrl(), t.id()); // 같은 원문의 공개 글이 있으면 409 DUPLICATE_SOURCE (#150)
 		repo.approve(t.id());
 		audit.write(admin, entry("승인", Category.REVIEW, Tone.approve, t, memo(memo)), ip);
 		notifier.tournamentApproved(t.userId(), t.id(), t.title(), admin.userId());
