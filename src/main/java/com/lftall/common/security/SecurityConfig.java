@@ -25,11 +25,11 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import com.lftall.auth.AuthCookies;
 import com.lftall.auth.OAuthCookieRepository;
 import com.lftall.auth.OAuthLoginHandler;
+import com.lftall.auth.OAuthSignupService;
 import com.lftall.auth.SessionAuthFilter;
 import com.lftall.auth.SessionService;
 import com.lftall.auth.UserRepository;
 import com.lftall.discord.DiscordLinkService;
-import com.lftall.player.PlayerService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -67,7 +67,7 @@ public class SecurityConfig {
 						.failureHandler(oauth))
 				.authorizeHttpRequests(a -> a
 						.requestMatchers("/api/admin/**").hasRole("ADMIN")
-						.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/signup/code", "/api/auth/refresh",
+						.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup", "/api/auth/signup/code", "/api/auth/oauth/signup", "/api/auth/refresh",
 								"/api/auth/logout", "/api/auth/password/forgot", "/api/auth/password/reset", "/api/auth/admin/login", "/api/auth/admin/verify",
 								"/api/auth/admin/invite/accept", "/api/visits").permitAll()
 						.requestMatchers("/actuator/health", "/error", "/oauth2/**", "/login/oauth2/**").permitAll()
@@ -101,10 +101,10 @@ public class SecurityConfig {
 
 	@Bean
 	OAuthLoginHandler oauthLoginHandler(UserRepository users, SessionService sessions, AuthCookies cookies,
-			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, PlayerService players,
+			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx,
 			@Value("${lftall.web-url:http://localhost:3000}") String webUrl, OAuth2AuthorizedClientService clients,
-			DiscordLinkService discord) {
-		return new OAuthLoginHandler(users, sessions, cookies, oauthCookies, jdbc, tx, players, webUrl, clients, discord);
+			DiscordLinkService discord, OAuthSignupService signups) {
+		return new OAuthLoginHandler(users, sessions, cookies, oauthCookies, jdbc, tx, webUrl, clients, discord, signups);
 	}
 
 	/** 프론트 주소에서만 쿠키 포함 요청 허용 (여러 개면 쉼표로) */

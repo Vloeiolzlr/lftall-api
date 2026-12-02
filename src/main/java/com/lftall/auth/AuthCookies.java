@@ -22,6 +22,8 @@ public class AuthCookies {
 
 	public static final String SESSION = "lftall_session";
 	public static final String ROLE = "lftall_role";
+	/** 소셜 첫 가입 대기 토큰 (#154) — 30분 */
+	public static final String OAUTH_SIGNUP = "lftall_oauth_signup";
 
 	private final boolean secure;
 	private final String domain;
@@ -42,6 +44,28 @@ public class AuthCookies {
 	public void clear(HttpServletResponse res) {
 		add(res, SESSION, "", Duration.ZERO);
 		add(res, ROLE, "", Duration.ZERO);
+	}
+
+	/** 소셜 첫 가입 대기 (#154) */
+	public void setOAuthSignup(HttpServletResponse res, String token) {
+		add(res, OAUTH_SIGNUP, token, OAuthSignupService.TTL);
+	}
+
+	/** 가입을 마쳤거나 대기가 사라졌을 때 */
+	public void clearOAuthSignup(HttpServletResponse res) {
+		add(res, OAUTH_SIGNUP, "", Duration.ZERO);
+	}
+
+	public static Optional<String> oauthSignupToken(HttpServletRequest req) {
+		Cookie[] cookies = req.getCookies();
+		if (cookies != null) {
+			for (Cookie c : cookies) {
+				if (OAUTH_SIGNUP.equals(c.getName()) && !c.getValue().isBlank()) {
+					return Optional.of(c.getValue());
+				}
+			}
+		}
+		return Optional.empty();
 	}
 
 	/** 쿠키 → 없으면 Authorization: Bearer (프론트가 쿠키로 옮기기 전까지 둘 다 받음) */
