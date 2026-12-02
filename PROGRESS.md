@@ -391,6 +391,7 @@
 - [x] 구단 프로필에 종목 전부 — `OrgProfile.gameTitles` 추가 (gameTitle 은 그 첫 번째 그대로), 구단 폼에서 여러 종목 고르기 (#134, 프론트 lftall-web #105)
 - [x] 글 편집기 서식 저장 — jsoup 허용 태그 정리 · 보이는 글자 수 (`common/text/RichText`), 공고 블록 · 지원 질문 설명 · 구단 소개 · 선수 소개 · 클랜 모집 글, 목록 설명 · 관리자 본문 · 신고는 태그를 뺀 글, `RichTextTest` · `RichTextFlowTest` (#136, 프론트 lftall-web 따로)
 - [x] 선수 넘겨주기 덮어쓰기 — 요청 `overwrite`, 이미 저장한 회원 프로필을 지우고 붙임, 숨김 프로필 409 `PROFILE_HIDDEN`, 처리 기록 IRREVERSIBLE, `ManagedPlayerFlowTest` 덮어쓰기 테스트 (#138, 프론트 lftall-web 따로)
+- [x] 마감일 지나 닫힌 공고 다시 모집 — 수정에서 마감일을 미루거나 상시로 바꾸면 자동으로 모집 중 (자동 마감만, 직접 마감은 그대로), `PostingRepository.reopenIfExpiryClosed`, `ManagedPostingFlowTest` "마감일 미루면 다시 모집" (#140, 프론트 그대로)
 ## 진행 중
 - (없음)
 
@@ -402,6 +403,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-11-17
-- 한 일: #138 선수 넘겨주기 덮어쓰기 — 이미 프로필을 저장한 회원에게도 overwrite 로 넘겨주기
-- 남은 것: 배포, lftall-web 넘겨주기 창에 "기존 프로필 덮어쓰기" 체크 이슈
+- 날짜: 2026-12-02
+- 한 일: #140 마감일 지나 닫힌 공고를 마감일 미루거나 상시로 고치면 다시 모집 (구단 · 대신 올린 공고 둘 다)
+- 남은 것: 배포

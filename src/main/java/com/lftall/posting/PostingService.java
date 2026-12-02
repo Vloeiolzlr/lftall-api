@@ -96,8 +96,10 @@ public class PostingService {
 	@Transactional
 	public Saved update(String id, PostingForm form, AuthSession viewer) {
 		PostingData p = findOwned(id, viewer);
+		Instant oldClosesAt = p.closesAt;
 		fill(p, form, viewer.userId(), p, false);
 		postings.update(p);
+		reopenIfExtended(p, oldClosesAt);
 		return new Saved(p.id.toString());
 	}
 
@@ -116,9 +118,11 @@ public class PostingService {
 	@Transactional
 	public Saved updateManaged(UUID id, PostingForm form, ManagedExtra extra, UUID adminUserId) {
 		PostingData p = findManaged(id);
+		Instant oldClosesAt = p.closesAt;
 		fill(p, form, adminUserId, p, true);
 		managed(p, extra);
 		postings.update(p);
+		reopenIfExtended(p, oldClosesAt);
 		return new Saved(p.id.toString());
 	}
 
@@ -281,6 +285,13 @@ public class PostingService {
 			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_POSTING_OWNER", "우리 구단 공고만 바꿀 수 있습니다");
 		}
 		return p;
+	}
+
+	/** 수정 저장 뒤: 마감일이 지나서 닫힌 공고인데 마감일을 미뤘거나 상시로 바꿨으면 다시 모집 (#140) */
+	private void reopenIfExtended(PostingData p, Instant oldClosesAt) {
+		if (oldClosesAt != null && !oldClosesAt.equals(p.closesAt)) {
+			postings.reopenIfExpiryClosed(p.id, oldClosesAt);
+		}
 	}
 
 	/** 대신 올린 공고만. 없거나 일반 구단 공고면 404 */

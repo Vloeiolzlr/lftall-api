@@ -149,6 +149,17 @@ public class PostingRepository {
 				WHERE status = 'OPEN' AND closes_at <= now()""");
 	}
 
+	/**
+	 * 마감일이 지나서 닫힌 공고를 마감일을 미루거나 상시로 고치면 다시 모집 중으로 (#140).
+	 * 자동 마감은 closed_at = 그때 closes_at 이라, 직접 마감(closed_at = 누른 시각)한 공고는 그대로 둠
+	 */
+	public void reopenIfExpiryClosed(UUID id, Instant oldClosesAt) {
+		jdbc.update("""
+				UPDATE postings SET status = 'OPEN', closed_at = NULL
+				WHERE id = ? AND status = 'CLOSED' AND closed_at = ?
+				  AND (closes_at IS NULL OR closes_at > now())""", id, ts(oldClosesAt));
+	}
+
 	public void reopen(UUID id) {
 		jdbc.update("UPDATE postings SET status = 'OPEN', closed_at = NULL WHERE id = ?", id);
 	}
