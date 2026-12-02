@@ -395,11 +395,12 @@
 - [x] 주최자(HOST) 회원 종류 — V34 `users.role` · `notices.audience` CHECK 에 HOST, 가입 `hostName`(필수 · 50자 → `users.display_name`, 선수 프로필 · 구단 줄 없음), 소셜 첫 가입 `?role=PLAYER|HOST` (쿠키 `lftall_oauth_role` 10분, 이미 가입한 회원은 무시), 첫 화면 `/`, 알림 기본값(공지 · 신고) · 설정 라벨 "주최자", 관리자 회원 목록 `?role=HOST`, 공지 대상 HOST (ALL 에 포함), `HostRoleFlowTest` (#142, 프론트 lftall-web 따로)
 - [x] 잘못 가입한 회원 역할 바꾸기 — `POST /api/admin/members/{id}/role { role, reason }` → 204 (SUPER · OPERATOR, 사유 필수 · 200자), 같은 역할 400 `SAME_ROLE`, 지금 역할 활동이 있으면 409 `ROLE_HAS_ACTIVITY` (선수: 프로필 저장 · 지원 · 클랜장/소속 · 클랜 심사 · 모집 글 · 게시판 글 · 신청함 / 구단: 공고 · 인증 신청 / 주최자: 대회 글 (#146)), 예전 빈 줄 지우고 새 줄 (선수 프로필 · 구단, 이름 = display_name, 닉네임 겹치면 숫자 4자리), 세션 전부 끊기, 처리 기록 "역할 변경 (선수 → 주최자)" · 회원 알림 (NOTICE, 스위치 무시), `MemberRoleService` · `MemberRoleFlowTest` (#144, 프론트 lftall-web 따로, 회원 요청은 contact@lftall.com)
 - [x] 대회 게시판 — V35 `tournaments` · 업로드 `TOURNAMENT_POSTER` (USED_IN `poster_url` · `body`) · 처리 기록 바로가기 `tournaments`. 로그인한 회원 누구나 `POST /api/tournaments` (승인 대기, 관리자가 올리면 바로 승인, 회원당 24시간 10건 → 429 `TOO_MANY_TOURNAMENTS`), 배지는 올릴 때 역할로 `HOST`(주최자 등록) · `REPORT`(제보), 게임 OW2 · VAL · LOL · ETC(`gameName` 필수 30자), 원문 링크 필수 · 신청 링크 선택 (https), 신청 마감 필수. `GET /api/tournaments?badge=&game=&excludeClosed=&page=&size=` (승인 · 안 숨김만, 모집 중은 마감 가까운 순 → 마감 · 취소는 뒤), `GET /api/tournaments/{id}` (승인 전 · 반려 · 숨김은 등록자 · 관리자만), `GET /api/tournaments/me`, `PATCH` (등록자만 · 승인 뒤 수정은 바로 반영 + `edited_at` "수정됨", 원문 · 신청 링크가 바뀌거나 반려 글을 고치면 다시 대기), `POST /{id}/cancel` (대회 취소 표시, 본인 삭제 없음). 관리자 `/api/admin/tournaments` 목록(`?status=PENDING|APPROVED|REJECTED|EDITED|HIDDEN`) · approve(수정됨 확인 겸) · reject(사유 필수, 대기 글만) · hide · unhide · DELETE(최고관리자만), 전부 처리 기록 + 등록자 알림. 관리자 알림 = 사이드바 배지 `AdminCounts.tournaments` · 대시보드 할 일 `tournaments` · 디스코드 DM (새 글 · 다시 제출 · 링크 변경 · 승인 뒤 첫 수정, 스위치 무시 DM 만). 승인되면 `TournamentAnnounceJob` 이 #새-대회 채널(`DISCORD_NEW_TOURNAMENT_CHANNEL_ID`, 비면 안 올림)에 1번만. 주최자 역할 변경은 대회 글이 있으면 409. `TournamentFlowTest` (#146, 프론트 lftall-web 따로)
+- [x] 대회 이미지 3장 · 상금 · 참가 조건 서식 — V36 `tournaments.images` jsonb (0~3장 순서대로, 옛 `poster_url` 은 첫 장으로 옮기고 계속 첫 장을 같이 씀, USED_IN `images::text`). 요청 `images: string[]` (없으면 옛 `posterUrl` 한 장, 4장 400, 같은 주소는 한 번, 새로 넣은 것만 직접 올린 `TOURNAMENT_POSTER` 확인 → 아니면 400 `INVALID_UPLOAD`), 응답 카드 · 상세 · 관리자 목록에 `images` + `posterUrl` = 첫 장. `prize` · `conditions` 는 `RichText.clean` (보이는 글자 300자), 목록 카드 `prize` · #새-대회 공지는 서식 뺀 글. `TournamentFlowTest` +1 (#148)
 ## 진행 중
 - (없음)
 
 ## 다음
-- 대회 게시판 웹 (lftall-web: 메뉴 "대회" 목록 · 상세 · 등록/수정 폼 · 내 대회 · 관리자 대회 관리 · 배지 · 할 일 · 처리 기록 바로가기 `tournaments`)
+- 대회 게시판 웹 (lftall-web #122: 이미지 3장 순서 변경 · 상금 · 참가 조건 편집기 이어서)
 - SEO (lftall-web, 도메인 정해져서 다시 시작)
 - 운영 안정 뒤 DMARC `p=quarantine`
 
@@ -408,5 +409,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-02
-- 한 일: #146 대회 게시판 API (등록 · 승인 · 반려 · 숨김 · 삭제, 관리자 배지 · 할 일 · DM, #새-대회 공지, 주최자 역할 변경 검사)
-- 남은 것: 배포, 디스코드 #새-대회 채널 만들고 `DISCORD_NEW_TOURNAMENT_CHANNEL_ID` 넣기, 프론트(lftall-web) 대회 게시판 · 관리자 화면 · #144 역할 변경 화면
+- 한 일: #148 대회 이미지 3장 · 상금 · 참가 조건 서식 (V36)
+- 남은 것: 배포, 프론트(lftall-web #122) 이미지 3장 · 편집기 2칸

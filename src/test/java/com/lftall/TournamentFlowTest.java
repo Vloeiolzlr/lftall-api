@@ -26,11 +26,13 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.jayway.jsonpath.JsonPath;
 import com.lftall.admin.Totp;
+import com.lftall.upload.FileStorage;
 
 import jakarta.servlet.http.Cookie;
 
 // #146 대회 게시판: 등록(승인 대기, 관리자 알림) → 승인(공개 · 등록자 알림) → 수정(수정됨 / 링크 바뀌면 다시 대기) ·
 // 반려(사유 필수 · 고치면 다시 대기) · 숨김 · 삭제(최고관리자만) · 취소 · 배지 · 마감 뒤로 · 하루 10건 · 주최자 역할 변경 409
+// #148 이미지 3장(순서 · 첫 장 대표) · 상금 · 참가 조건 서식
 @SpringBootTest(properties = "lftall.test.db=tournament")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -47,6 +49,9 @@ class TournamentFlowTest {
 
 	@Autowired
 	PasswordEncoder encoder;
+
+	@Autowired
+	FileStorage storage;
 
 	@Test
 	void 선수가_올리면_승인_뒤에_제보로_공개되고_링크를_바꾸면_다시_대기() throws Exception {
@@ -203,7 +208,80 @@ class TournamentFlowTest {
 				.andExpect(jsonPath("$.message").value("주최자 활동이 있어 바꿀 수 없어요: 대회 글 10건"));
 	}
 
+	@Test
+	void 이미지는_3장까지_순서대로이고_상금_참가_조건은_서식() throws Exception {
+		Cookie op = admin("tn-op4@lftall.gg", "도윤", "OPERATOR");
+		Cookie player = signup("tn-p4@lftall.gg", "\"role\":\"PLAYER\",\"nickname\":\"TnPlayerFour\"");
+		signup("tn-p4b@lftall.gg", "\"role\":\"PLAYER\",\"nickname\":\"TnPlayerFive\"");
+		String a = upload("tn-p4@lftall.gg");
+		String b = upload("tn-p4@lftall.gg");
+		String c = upload("tn-p4@lftall.gg");
+		String d = upload("tn-p4@lftall.gg");
+		String notMine = upload("tn-p4b@lftall.gg");
+
+		// 4장 · 남의 파일 · 보이는 글자 301자 상금은 400
+		create(player, form("TnImg", "VAL", images(a, b, c, d), "https://d.example/cup", null, days(4)))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		create(player, form("TnImg", "VAL", images(a, notMine), "https://d.example/cup", null, days(4)))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_UPLOAD"));
+		create(player, form("TnImg", "VAL", "\"prize\":\"<p>" + "가".repeat(301) + "</p>\",", "https://d.example/cup",
+				null, days(4))).andExpect(status().isBadRequest());
+
+		// 3장 (c → a → b 순서) + 서식 상금 · 참가 조건 (script 는 지움)
+		String rich = "\"prize\":\"<p><strong>총상금</strong> 100만 원</p><p>기념품</p>\","
+				+ "\"conditions\":\"<ul><li>다이아 이하</li></ul><script>x</script>\",";
+		String id = id(create(player, form("TnImg", "VAL", rich + images(c, a, b), "https://d.example/cup", null,
+				days(4))).andExpect(status().isCreated()));
+		String detail = mvc.perform(get("/api/tournaments/" + id).cookie(player)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.images.length()").value(3))
+				.andExpect(jsonPath("$.images[0]").value(c)).andExpect(jsonPath("$.images[1]").value(a))
+				.andExpect(jsonPath("$.images[2]").value(b)).andExpect(jsonPath("$.posterUrl").value(c))
+				.andReturn().getResponse().getContentAsString();
+		assertThat((String) JsonPath.read(detail, "$.prize")).contains("<strong>총상금</strong>");
+		assertThat((String) JsonPath.read(detail, "$.conditions")).contains("<li>다이아 이하</li>").doesNotContain("script");
+		assertThat(jdbc.queryForObject("SELECT poster_url FROM tournaments WHERE id = ?::uuid", String.class, id))
+				.isEqualTo(c);
+
+		// 순서만 바꾸고 한 장 빼기 → 그대로 저장, 대표도 바뀜
+		update(player, id, form("TnImg", "VAL", rich + images(b, c), "https://d.example/cup", null, days(4)))
+				.andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments/" + id).cookie(player)).andExpect(jsonPath("$.images.length()").value(2))
+				.andExpect(jsonPath("$.images[0]").value(b)).andExpect(jsonPath("$.posterUrl").value(b));
+
+		// 승인 → 목록 카드: 첫 장 · 서식 뺀 상금, 관리자 목록에도 images
+		mvc.perform(post("/api/admin/tournaments/" + id + "/approve").cookie(op)).andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments?game=VAL")).andExpect(jsonPath("$.content[0].posterUrl").value(b))
+				.andExpect(jsonPath("$.content[0].images[1]").value(c))
+				.andExpect(jsonPath("$.content[0].prize").value("총상금 100만 원\n기념품"));
+		mvc.perform(get("/api/admin/tournaments?status=APPROVED").cookie(op))
+				.andExpect(jsonPath("$[?(@.id == '" + id + "')].images[0]").value(b));
+
+		// 옛 웹 화면: posterUrl 한 장만 보내면 그 한 장
+		update(player, id, form("TnImg", "VAL", "\"posterUrl\":\"" + a + "\",", "https://d.example/cup", null,
+				days(4))).andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments/" + id).cookie(player)).andExpect(jsonPath("$.images.length()").value(1))
+				.andExpect(jsonPath("$.images[0]").value(a)).andExpect(jsonPath("$.prize").doesNotExist());
+
+		// 다른 테스트의 "마감 제외 0건" 이 깨지지 않게 취소
+		mvc.perform(post("/api/tournaments/" + id + "/cancel").cookie(player)).andExpect(status().isNoContent());
+	}
+
 	// ─────────── 도우미 ───────────
+
+	/** "\"images\":[...]," */
+	private static String images(String... urls) {
+		return "\"images\":[" + String.join(",", java.util.Arrays.stream(urls).map(u -> "\"" + u + "\"").toList())
+				+ "],";
+	}
+
+	/** 그 회원이 올린 TOURNAMENT_POSTER 공개 업로드 → 공개 주소 */
+	private String upload(String email) {
+		String key = "public/tn-" + UUID.randomUUID() + ".png";
+		jdbc.update("""
+				INSERT INTO uploads (owner_user_id, purpose, storage_key, content_type, size_bytes)
+				SELECT id, 'TOURNAMENT_POSTER', ?, 'image/png', 100 FROM users WHERE email = ?""", key, email);
+		return storage.publicUrl(key);
+	}
 
 	private static Instant days(int n) {
 		return Instant.now().plus(Duration.ofDays(n));
