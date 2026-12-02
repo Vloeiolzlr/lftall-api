@@ -393,11 +393,11 @@
 - [x] 선수 넘겨주기 덮어쓰기 — 요청 `overwrite`, 이미 저장한 회원 프로필을 지우고 붙임, 숨김 프로필 409 `PROFILE_HIDDEN`, 처리 기록 IRREVERSIBLE, `ManagedPlayerFlowTest` 덮어쓰기 테스트 (#138, 프론트 lftall-web 따로)
 - [x] 마감일 지나 닫힌 공고 다시 모집 — 수정에서 마감일을 미루거나 상시로 바꾸면 자동으로 모집 중 (자동 마감만, 직접 마감은 그대로), `PostingRepository.reopenIfExpiryClosed`, `ManagedPostingFlowTest` "마감일 미루면 다시 모집" (#140, 프론트 그대로)
 - [x] 주최자(HOST) 회원 종류 — V34 `users.role` · `notices.audience` CHECK 에 HOST, 가입 `hostName`(필수 · 50자 → `users.display_name`, 선수 프로필 · 구단 줄 없음), 소셜 첫 가입 `?role=PLAYER|HOST` (쿠키 `lftall_oauth_role` 10분, 이미 가입한 회원은 무시), 첫 화면 `/`, 알림 기본값(공지 · 신고) · 설정 라벨 "주최자", 관리자 회원 목록 `?role=HOST`, 공지 대상 HOST (ALL 에 포함), `HostRoleFlowTest` (#142, 프론트 lftall-web 따로)
+- [x] 잘못 가입한 회원 역할 바꾸기 — `POST /api/admin/members/{id}/role { role, reason }` → 204 (SUPER · OPERATOR, 사유 필수 · 200자), 같은 역할 400 `SAME_ROLE`, 지금 역할 활동이 있으면 409 `ROLE_HAS_ACTIVITY` (선수: 프로필 저장 · 지원 · 클랜장/소속 · 클랜 심사 · 모집 글 · 게시판 글 · 신청함 / 구단: 공고 · 인증 신청 / 주최자: 대회 게시판에서 추가), 예전 빈 줄 지우고 새 줄 (선수 프로필 · 구단, 이름 = display_name, 닉네임 겹치면 숫자 4자리), 세션 전부 끊기, 처리 기록 "역할 변경 (선수 → 주최자)" · 회원 알림 (NOTICE, 스위치 무시), `MemberRoleService` · `MemberRoleFlowTest` (#144, 프론트 lftall-web 따로, 회원 요청은 contact@lftall.com)
 ## 진행 중
 - (없음)
 
 ## 다음
-- 관리자 회원 역할 바꾸기 (잘못 가입한 회원, 그 역할로 쌓인 활동이 없을 때만)
 - 대회 게시판 (회원 누구나 등록 · 관리자 승인 · 주최자 글은 "주최자 등록" 표시)
 - SEO (lftall-web, 도메인 정해져서 다시 시작)
 - 운영 안정 뒤 DMARC `p=quarantine`
@@ -407,5 +407,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-02
-- 한 일: #142 주최자(HOST) 회원 종류 추가 (이메일 · 소셜 가입, 알림 기본값, 관리자 목록, 공지 대상)
-- 남은 것: 프론트(lftall-web) 가입 화면 · 역할 처리, 배포
+- 한 일: #144 잘못 가입한 회원 역할 바꾸기 (관리자 API, 활동 검사, 세션 끊기, 처리 기록 · 알림)
+- 남은 것: 배포, 프론트(lftall-web) 관리자 회원 상세 "역할 변경" · 마이페이지 안내 (contact@lftall.com), 대회 게시판에 주최자 활동 검사 추가
