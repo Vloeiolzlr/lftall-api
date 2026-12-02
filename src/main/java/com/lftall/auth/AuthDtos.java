@@ -36,6 +36,22 @@ public final class AuthDtos {
 			@Size(max = 10) String emailCode) {
 	}
 
+	/** GET /api/auth/oauth/signup — 소셜 첫 가입 고르는 화면 미리 채우기 (#154). provider: GOOGLE · DISCORD, role: 가입 화면에서 미리 고른 값 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OAuthSignupInfo(String provider, String email, String name, User.Role role) {
+	}
+
+	/** POST /api/auth/oauth/signup — SignupBody 에서 이메일 · 비밀번호 · 코드를 뺀 칸 (#154). 이름이 비면 소셜 이름 */
+	public record OAuthSignupBody(
+			@NotNull(message = "회원 종류를 골라 주세요") User.Role role,
+			@Size(max = 30) String nickname,
+			String mainGameTitle,
+			@Size(max = 50) String orgName,
+			List<String> gameTitles,
+			@Size(max = 50, message = "주최자 이름은 50자까지입니다") String hostName,
+			boolean agreedToTerms) {
+	}
+
 	/** POST /api/auth/signup/code — 가입 인증 코드 메일 (#104) */
 	public record SignupCodeBody(
 			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email) {

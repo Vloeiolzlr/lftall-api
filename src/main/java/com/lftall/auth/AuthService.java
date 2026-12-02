@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.AuthDtos.AuthUser;
+import com.lftall.auth.AuthDtos.OAuthSignupBody;
 import com.lftall.auth.AuthDtos.SignupBody;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
@@ -31,11 +32,13 @@ public class AuthService {
 	private final JdbcTemplate jdbc;
 	private final PlayerService players;
 	private final EmailCodeService codes;
+	private final OAuthSignupService signups;
 	/** 없는 이메일도 비밀번호 비교 시간을 똑같이 써서, 응답 시간으로 가입 여부를 못 알아내게 */
 	private final String dummyHash;
 
 	public AuthService(UserRepository users, SessionService sessions, PasswordEncoder encoder, JdbcTemplate jdbc,
-			PlayerService players, EmailCodeService codes) {
+			PlayerService players, EmailCodeService codes, OAuthSignupService signups) {
+		this.signups = signups;
 		this.users = users;
 		this.sessions = sessions;
 		this.encoder = encoder;
@@ -89,6 +92,56 @@ public class AuthService {
 			createOrg(user, body.gameTitles());
 		}
 		// HOST(주최자, #142) — 선수 프로필 · 구단 줄 없음. 이름은 users.display_name
+		return new LoggedIn(sessions.create(user.getId(), userAgent, ip), user);
+	}
+
+	/**
+	 * 소셜 첫 가입 마치기 (#154) — 고르는 화면에서 회원 종류 · 이름 · 약관.
+	 * 비밀번호 없음, 약관 동의 시각 = 지금, 제공자가 확인한 이메일이면 인증됨. 끝나면 대기 줄을 지움
+	 */
+	@Transactional
+	public LoggedIn oauthSignup(OAuthSignupService.Pending p, OAuthSignupBody body, String userAgent, String ip) {
+		if (body.role() == User.Role.ADMIN) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROLE", "가입할 수 없는 회원 종류입니다");
+		}
+		if (!body.agreedToTerms()) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "TERMS_REQUIRED", "약관에 동의해 주세요");
+		}
+		if (users.existsByEmail(p.email())) { // 30분 사이에 같은 이메일로 따로 가입함
+			throw new ApiException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "이미 가입된 이메일입니다. 다시 로그인해 주세요");
+		}
+		String typed = switch (body.role()) {
+			case ORG -> body.orgName();
+			case HOST -> body.hostName();
+			default -> body.nickname();
+		};
+		boolean isTyped = typed != null && !typed.isBlank();
+		String name = isTyped ? typed.trim()
+				: (p.name() != null && !p.name().isBlank()) ? p.name().trim()
+				: p.email().substring(0, p.email().indexOf('@'));
+		int max = body.role() == User.Role.PLAYER ? 30 : 50; // 선수 닉네임 30자 · 구단 · 주최자 이름 50자
+		User user = new User(p.email(), null, body.role(), name.length() > max ? name.substring(0, max) : name);
+		user.agreeToTerms(Instant.now());
+		try {
+			users.saveAndFlush(user);
+			jdbc.update("""
+					INSERT INTO user_identities (user_id, provider, provider_user_id, handle, display_name)
+					VALUES (?, ?, ?, ?, ?)
+					""", user.getId(), p.provider(), p.providerUserId(), p.handle(), p.name());
+		}
+		catch (DataIntegrityViolationException e) { // 같은 대기로 두 번 누름 · 동시에 같은 이메일
+			throw new ApiException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "이미 가입된 이메일입니다. 다시 로그인해 주세요");
+		}
+		if (p.emailVerified()) { // 구글 · 디스코드가 확인한 이메일 = 인증됨 (#104)
+			markVerified(user.getId());
+		}
+		if (user.getRole() == User.Role.PLAYER) { // 직접 적은 닉네임이 겹치면 409, 소셜 이름이면 숫자 4자리를 붙임
+			players.createForSignup(user.getId(), user.getDisplayName(), body.mainGameTitle(), !isTyped);
+		}
+		else if (user.getRole() == User.Role.ORG) { // 구단 줄 — 나머지는 프론트 /me/org/new 에서
+			createOrg(user, body.gameTitles());
+		}
+		signups.delete(p.id());
 		return new LoggedIn(sessions.create(user.getId(), userAgent, ip), user);
 	}
 
