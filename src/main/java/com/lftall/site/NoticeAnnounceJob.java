@@ -43,7 +43,7 @@ public class NoticeAnnounceJob {
 	private static final Map<String, String> KINDS = Map.of("MAINT", "점검", "UPDATE", "업데이트", "POLICY", "정책 변경",
 			"EVENT", "이벤트");
 
-	private static final Map<String, String> AUDIENCES = Map.of("PLAYER", "선수", "ORG", "구단");
+	private static final Map<String, String> AUDIENCES = Map.of("PLAYER", "선수", "ORG", "구단", "HOST", "주최자");
 
 	record Row(UUID id, String kind, String title, String body, String audience, Instant publishedAt) {
 	}
