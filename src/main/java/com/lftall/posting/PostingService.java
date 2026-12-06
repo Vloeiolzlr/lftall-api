@@ -22,6 +22,7 @@ import com.lftall.application.ApplyQuestions.Question;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
+import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.posting.PostingDtos.Block;
@@ -156,10 +157,10 @@ public class PostingService {
 		postings.reopen(p.id);
 	}
 
-	/** GET /api/postings?kind=&level=&game=&position=&region=&type=&status=all&q=&page=&size= */
+	/** GET /api/postings?kind=&level=&game=&position=&region=&type=&status=all&q=&sort=&page=&size= */
 	@Transactional(readOnly = true)
 	public Page<JobPosting> list(String kind, String level, String game, String position, String region, String type,
-			String status, String q, int page, int size) {
+			String status, String q, ListSort sort, int page, int size) {
 		if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
 			throw invalid("page 는 0 이상, size 는 1~" + MAX_PAGE_SIZE + " 입니다");
 		}
@@ -179,7 +180,7 @@ public class PostingService {
 				blank(position) || "all".equals(position) ? null : position.strip(),
 				blank(region) || "all".equals(region) ? null : region(region),
 				types, "all".equals(status), query);
-		List<JobPosting> content = postings.search(filter, page, size).stream().map(p -> toJobPosting(p, false))
+		List<JobPosting> content = postings.search(filter, sort, page, size).stream().map(p -> toJobPosting(p, false))
 				.toList();
 		return new Page<>(content, page, size, postings.count(filter));
 	}

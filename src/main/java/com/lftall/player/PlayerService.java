@@ -19,6 +19,7 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
+import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
@@ -93,9 +94,9 @@ public class PlayerService {
 
 	/** GET /api/players — 선수 찾기 목록. 선수 · 스태프 둘 다면 두 줄 (선수 탭 · 스태프 탭에 각각) */
 	@Transactional(readOnly = true)
-	public List<PlayerSummary> list() {
+	public List<PlayerSummary> list(ListSort sort) {
 		List<PlayerSummary> out = new ArrayList<>();
-		for (PlayerData p : players.findListed(LIST_LIMIT)) {
+		for (PlayerData p : players.findListed(sort, LIST_LIMIT)) {
 			String game = Game.valueOf(p.game).label();
 			String region = Region.valueOf(p.region).label();
 			Boolean managed = p.managed ? Boolean.TRUE : null;

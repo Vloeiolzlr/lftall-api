@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.common.ListSort;
 import com.lftall.player.PlayerDtos.Clan;
 import com.lftall.player.PlayerDtos.PlayerAward;
 import com.lftall.player.PlayerDtos.PlayerLink;
@@ -81,14 +82,16 @@ public class PlayerRepository {
 
 	/**
 	 * 선수 찾기 목록: 필수 항목을 채웠고(listed) · 신고로 안 숨겨졌고 · 영입 제안 받기가 켜졌고 · 활동 중(ACTIVE)인 회원
-	 * 또는 대신 등록한 프로필(managed). 최근 수정순 최대 limit 명 (필터는 화면에서, 2026-10-13 결정)
+	 * 또는 대신 등록한 프로필(managed). 최대 limit 명 (필터는 화면에서, 2026-10-13 결정)
+	 * 정렬: 기본 · LATEST = 최근 수정순, POPULAR = 조회수순 (같으면 최근 수정순)
 	 */
-	public List<PlayerData> findListed(int limit) {
+	public List<PlayerData> findListed(ListSort sort, int limit) {
+		String order = sort == ListSort.POPULAR ? "p.views DESC, p.updated_at DESC, p.id" : "p.updated_at DESC, p.id";
 		return jdbc.query("""
 				SELECT p.* FROM player_profiles p LEFT JOIN users u ON u.id = p.user_id
 				WHERE p.listed AND p.hidden_at IS NULL AND p.open_to_offers AND (p.managed OR u.status = 'ACTIVE')
-				ORDER BY p.updated_at DESC, p.id
-				LIMIT ?""", this::map, limit);
+				ORDER BY %s
+				LIMIT ?""".formatted(order), this::map, limit);
 	}
 
 	public Optional<PlayerData> findByUserId(UUID userId) {

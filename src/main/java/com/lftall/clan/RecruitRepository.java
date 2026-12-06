@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import com.lftall.clan.RecruitDtos.RecruitImage;
+import com.lftall.common.ListSort;
 
 /**
  * 클랜원 모집 글 = clan_recruits 표. 지운 글(deleted_at)은 어디서도 안 읽음.
@@ -79,8 +80,8 @@ public class RecruitRepository {
 				+ "WHERE r.id = ? AND r.deleted_at IS NULL", this::row, id).stream().findFirst();
 	}
 
-	/** GET /api/recruits — 인증 클랜 · 대신 만든 클랜의 게시 중 · 안 숨긴 글, 최근 게시 순 */
-	public List<ListRow> list(ListFilter f) {
+	/** GET /api/recruits — 인증 클랜 · 대신 만든 클랜의 게시 중 · 안 숨긴 글. 기본 · LATEST = 최근 게시 순, POPULAR = 조회수순 */
+	public List<ListRow> list(ListFilter f, ListSort sort) {
 		var sql = new StringBuilder("""
 				SELECT r.id, r.clan_id, c.tag::text AS tag, c.name, r.extra_games, r.title, r.activities, r.conditions,
 				       r.closes_on, r.posted_at, c.managed, c.logo_url,
@@ -115,7 +116,8 @@ public class RecruitRepository {
 			String like = "%" + f.q().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
 			args.addAll(List.of(like, like, like));
 		}
-		sql.append(" ORDER BY r.posted_at DESC, r.id DESC");
+		sql.append(sort == ListSort.POPULAR ? " ORDER BY r.views DESC, r.posted_at DESC, r.id DESC"
+				: " ORDER BY r.posted_at DESC, r.id DESC");
 		return jdbc.query(sql.toString(),
 				(rs, i) -> new ListRow(rs.getObject("id", UUID.class), rs.getObject("clan_id", UUID.class),
 						rs.getString("tag"), rs.getString("name"), strings(rs, "games"), strings(rs, "servers"),

@@ -13,6 +13,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.common.ListSort;
+
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -102,6 +104,11 @@ public class TournamentRepository {
 			.findFirst();
 	}
 
+	/** 조회수 +1 (updated_at 은 안 바뀜 — V39 트리거) */
+	public void addView(UUID id) {
+		jdbc.update("UPDATE tournaments SET views = views + 1 WHERE id = ?", id);
+	}
+
 	/** 하루 등록 제한용 — since 이후 올린 글 수 */
 	public long countSince(UUID userId, Instant since) {
 		return jdbc.queryForObject("SELECT count(*) FROM tournaments WHERE user_id = ? AND created_at > ?",
@@ -109,18 +116,23 @@ public class TournamentRepository {
 	}
 
 	/**
-	 * 공개 목록 — 모집 중(신청 마감 전 · 취소 아님)은 마감 가까운 순, 그 뒤에 마감 · 취소 글은 최근 마감 순.
+	 * 공개 목록 — 어떤 정렬이든 모집 중(신청 마감 전 · 취소 아님)이 먼저. 그다음
+	 * 기본 = 모집 중은 마감 가까운 순, 마감 · 취소 글은 최근 마감 순 · LATEST = 최근 등록순 · POPULAR = 조회수순(같으면 최근 등록순).
 	 * badge · game 은 코드, null 이면 전체. openOnly = 마감 제외
 	 */
-	public List<Row> list(String badge, String game, boolean openOnly, int offset, int limit) {
+	public List<Row> list(String badge, String game, boolean openOnly, ListSort sort, int offset, int limit) {
 		var sql = new StringBuilder("SELECT * FROM tournaments WHERE status = 'APPROVED' AND hidden_at IS NULL");
 		List<Object> args = new ArrayList<>();
 		where(sql, args, badge, game, openOnly);
-		sql.append(" ").append("""
-				ORDER BY (canceled_at IS NULL AND signup_ends_at > now()) DESC,
-				         CASE WHEN canceled_at IS NULL AND signup_ends_at > now() THEN signup_ends_at END ASC,
-				         signup_ends_at DESC, id DESC
-				OFFSET ? LIMIT ?""");
+		String then = switch (sort) {
+			case LATEST -> "created_at DESC, id DESC";
+			case POPULAR -> "views DESC, created_at DESC, id DESC";
+			case DEFAULT -> """
+					CASE WHEN canceled_at IS NULL AND signup_ends_at > now() THEN signup_ends_at END ASC,
+					         signup_ends_at DESC, id DESC""";
+		};
+		sql.append(" ORDER BY (canceled_at IS NULL AND signup_ends_at > now()) DESC, ").append(then)
+			.append(" OFFSET ? LIMIT ?");
 		args.add(offset);
 		args.add(limit);
 		return jdbc.query(sql.toString(), TournamentRepository::row, args.toArray());
