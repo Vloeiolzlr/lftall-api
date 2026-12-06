@@ -23,6 +23,7 @@ import com.lftall.clan.RecruitDtos.RecruitForm;
 import com.lftall.clan.RecruitDtos.RecruitJoinForm;
 import com.lftall.clan.RecruitDtos.RecruitListItem;
 import com.lftall.clan.RecruitDtos.RecruitSaved;
+import com.lftall.common.ListSort;
 
 /**
  * 클랜원 모집 글 (#23)
@@ -94,8 +95,9 @@ public class RecruitController {
 	@GetMapping("/api/recruits")
 	public List<RecruitListItem> list(@RequestParam(required = false) String game,
 			@RequestParam(required = false) String server, @RequestParam(required = false) String act,
-			@RequestParam(required = false) String cond, @RequestParam(required = false) String q) {
-		return recruits.list(game, server, act, cond, q);
+			@RequestParam(required = false) String cond, @RequestParam(required = false) String q,
+			@RequestParam(required = false) String sort) {
+		return recruits.list(game, server, act, cond, q, ListSort.parse(sort));
 	}
 
 	@GetMapping("/api/recruits/{id}")

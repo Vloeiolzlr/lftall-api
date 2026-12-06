@@ -38,6 +38,7 @@ import com.lftall.clan.RecruitRepository.ListFilter;
 import com.lftall.clan.RecruitRepository.RecruitData;
 import com.lftall.clan.RecruitRepository.RecruitRow;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.notification.Notifier;
@@ -187,13 +188,13 @@ public class RecruitService {
 
 	/** GET /api/recruits?game=&server=&act=&cond=&q= — 게시 중인 글, 최근 게시 순 */
 	@Transactional(readOnly = true)
-	public List<RecruitListItem> list(String game, String server, String act, String cond, String q) {
+	public List<RecruitListItem> list(String game, String server, String act, String cond, String q, ListSort sort) {
 		String g = blank(game) || "all".equals(game) ? null
 				: Game.parse(game).orElseThrow(() -> invalid("game 을 확인해 주세요")).name();
 		var filter = new ListFilter(g, blank(server) || "all".equals(server) ? null : server.strip(),
 				blank(act) || "all".equals(act) ? null : act.strip(),
 				blank(cond) || "all".equals(cond) ? null : cond.strip(), blank(q) ? null : q.strip());
-		return recruits.list(filter).stream()
+		return recruits.list(filter, sort).stream()
 			.map(r -> new RecruitListItem(r.id().toString(), r.clanId().toString(), r.tag(), r.name(),
 					labels(r.games()), r.servers(), r.extraGames(), r.title(), r.activities(), r.conditions(),
 					r.closesOn(), r.postedAt(), r.managed() ? true : null, r.logoUrl()))
