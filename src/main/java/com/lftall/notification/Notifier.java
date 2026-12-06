@@ -336,9 +336,13 @@ public class Notifier {
 
 	/** 구단 인증 승인 · 반려 → 구단 담당자 (NOTICE). 반려 본문 = 관리자가 보낸 안내문 그대로 */
 	public void orgVerificationDecided(UUID orgOwnerUserId, boolean approved, String message, UUID actor) {
-		notifications.send(List.of(orgOwnerUserId), actor, NOTICE, "/me/org", "구단 정보 보기",
-				z -> approved ? new Msg("구단 인증이 승인됐어요", "구단 프로필에 인증 배지가 붙었어요")
-						: new Msg("구단 인증이 반려됐어요", message));
+		notifications.sendIn(List.of(orgOwnerUserId), actor, NOTICE, "/me/org", "구단 정보 보기", rd -> {
+			Lang l = rd.lang();
+			return approved
+					? new Msg(l.pick("구단 인증이 승인됐어요", "Your team verification was approved"),
+							l.pick("구단 프로필에 인증 배지가 붙었어요", "Your team profile now shows the verified badge."))
+					: new Msg(l.pick("구단 인증이 반려됐어요", "Your team verification was declined"), message);
+		});
 	}
 
 	/**
@@ -349,20 +353,32 @@ public class Notifier {
 			boolean approved, String message, UUID actor) {
 		String clan = clan(tag, name);
 		String what = addTeam ? "게임 팀 추가 신청" : "클랜 신청";
-		notifications.send(List.of(leaderUserId), actor, NOTICE, "/clans/" + clanId, "클랜 보기",
-				z -> approved
-						? new Msg(clan + " " + what + "이 승인됐어요",
-								addTeam ? "새 게임 팀이 배치 중(레이팅 1,000)으로 시작해요"
-										: "인증 클랜이 됐어요. 레이팅 1,000 · 배치 중으로 시작해요")
-						: new Msg(clan + " " + what + "이 반려됐어요", message),
+		String whatEn = addTeam ? "request to add a game team" : "clan application";
+		notifications.sendIn(List.of(leaderUserId), actor, NOTICE, "/clans/" + clanId, "클랜 보기",
+				rd -> rd.lang() == Lang.EN
+						? approved
+								? new Msg("Your " + whatEn + " for " + clan + " was approved",
+										addTeam ? "The new game team starts in placement (rating 1,000)."
+												: "You're now a verified clan, starting at rating 1,000 · placement.")
+								: new Msg("Your " + whatEn + " for " + clan + " was declined", message)
+						: approved
+								? new Msg(clan + " " + what + "이 승인됐어요",
+										addTeam ? "새 게임 팀이 배치 중(레이팅 1,000)으로 시작해요"
+												: "인증 클랜이 됐어요. 레이팅 1,000 · 배치 중으로 시작해요")
+								: new Msg(clan + " " + what + "이 반려됐어요", message),
 				Extras.ALWAYS);
 	}
 
 	/** 클랜원 탈퇴 → 클랜장 · 운영진 (APPLY, 스위치대로). 탈퇴한 본인은 이미 명단에 없음 */
 	public void clanMemberLeft(UUID clanId, String tag, String name, String nickname, UUID actor) {
-		String who = nickname == null || nickname.isBlank() ? "클랜원" : nickname + "님";
-		notifications.send(repo.clanStaff(clanId), actor, APPLY, "/me/clan", "클랜 관리 보기",
-				z -> new Msg(who + "이 " + clan(tag, name) + "을 탈퇴했어요", "모든 게임 팀 명단에서 빠졌어요"));
+		boolean anon = nickname == null || nickname.isBlank();
+		String who = anon ? "클랜원" : nickname + "님";
+		String clan = clan(tag, name);
+		notifications.sendIn(repo.clanStaff(clanId), actor, APPLY, "/me/clan", "클랜 관리 보기",
+				rd -> rd.lang() == Lang.EN
+						? new Msg((anon ? "A member" : nickname) + " left " + clan,
+								"They've been removed from every game team roster.")
+						: new Msg(who + "이 " + clan + "을 탈퇴했어요", "모든 게임 팀 명단에서 빠졌어요"));
 	}
 
 	// ─────────── 신고 (6-3) ───────────
@@ -372,14 +388,19 @@ public class Notifier {
 	 * 본문 = 관리자가 보낸 안내문 그대로, 숨긴 대상도 주인은 볼 수 있어서 대상 페이지로
 	 */
 	public void reportOwnerNotified(UUID ownerUserId, String href, String label, String message, UUID actor) {
-		notifications.send(owner(ownerUserId), actor, NOTICE, href, "내용 보기",
-				z -> new Msg("「" + label + "」 신고 검토 결과를 알려드려요", message), Extras.ALWAYS);
+		notifications.sendIn(owner(ownerUserId), actor, NOTICE, href, "내용 보기",
+				rd -> new Msg(rd.lang().pick("「" + label + "」 신고 검토 결과를 알려드려요",
+						"Report review result for " + q(Labels.en(label))), message),
+				Extras.ALWAYS);
 	}
 
 	/** 처리 · 기각 → 그 묶음의 신고자 모두 (REPORT). 어떤 제재인지는 안 알림, 숨긴 대상은 404 라서 알림 목록으로 */
 	public void reportDecided(Collection<UUID> reporters, String label, boolean resolved, UUID actor) {
-		notifications.send(reporters, actor, REPORT, "/notifications", "알림 보기",
-				z -> resolved ? new Msg("신고하신 「" + label + "」을 검토해 조치했어요", "알려 주셔서 감사합니다")
+		notifications.sendIn(reporters, actor, REPORT, "/notifications", "알림 보기", rd -> rd.lang() == Lang.EN
+				? new Msg(resolved ? "We reviewed " + q(Labels.en(label)) + " you reported and took action"
+						: "We reviewed " + q(Labels.en(label)) + " you reported, but it didn't break our policy",
+						"Thank you for letting us know.")
+				: resolved ? new Msg("신고하신 「" + label + "」을 검토해 조치했어요", "알려 주셔서 감사합니다")
 						: new Msg("신고하신 「" + label + "」을 검토했지만 운영정책 위반이 아니었어요", "알려 주셔서 감사합니다"));
 	}
 
@@ -387,36 +408,47 @@ public class Notifier {
 
 	/** 경고 · 정지 → 회원. 관리자가 쓴 안내문 그대로. days = null 이면 경고, "PERM" 이면 영구 */
 	public void memberSanctioned(UUID userId, String days, String message, UUID actor) {
-		String title = days == null ? "운영정책 위반으로 경고가 기록되었어요"
-				: "PERM".equals(days) ? "계정 이용이 영구 제한되었어요" : "계정 이용이 " + days + "일간 제한되었어요";
-		notifications.send(List.of(userId), actor, NOTICE, "/notifications", "알림 보기", z -> new Msg(title, message),
-				Extras.ALWAYS);
+		notifications.sendIn(List.of(userId), actor, NOTICE, "/notifications", "알림 보기", rd -> new Msg(
+				rd.lang() == Lang.EN
+						? days == null ? "A warning was recorded for a policy violation"
+								: "PERM".equals(days) ? "Your account has been permanently restricted"
+										: "Your account has been restricted for " + days + " days"
+						: days == null ? "운영정책 위반으로 경고가 기록되었어요"
+								: "PERM".equals(days) ? "계정 이용이 영구 제한되었어요" : "계정 이용이 " + days + "일간 제한되었어요",
+				message), Extras.ALWAYS);
 	}
 
 	/** 경고가 쌓여 자동 정지 → 회원 */
 	public void memberAutoSuspended(UUID userId, int warns, String days) {
-		notifications.send(List.of(userId), null, NOTICE, "/notifications", "알림 보기",
-				z -> new Msg("경고 " + warns + "회가 쌓여 계정 이용이 " + days + "일간 제한되었어요",
+		notifications.sendIn(List.of(userId), null, NOTICE, "/notifications", "알림 보기", rd -> rd.lang() == Lang.EN
+				? new Msg(warns + " warnings have restricted your account for " + days + " days",
+						"You can use it again automatically when the period ends. If you disagree, please contact our team.")
+				: new Msg("경고 " + warns + "회가 쌓여 계정 이용이 " + days + "일간 제한되었어요",
 						"기간이 끝나면 자동으로 다시 이용할 수 있어요. 이의가 있으시면 운영팀 문의로 연락해 주세요."),
 				Extras.ALWAYS);
 	}
 
 	/** 운영팀이 프로필을 고침 → 회원 (#100). 사유 그대로, 디스코드 · 이메일은 회원 알림 설정대로 */
 	public void memberProfileEdited(UUID userId, boolean org, String reason, UUID actor) {
-		notifications.send(List.of(userId), actor, NOTICE, org ? "/me/org/edit" : "/me/profile", "프로필 보기",
-				z -> new Msg(org ? "운영팀이 구단 정보를 수정했어요" : "운영팀이 프로필을 수정했어요", "사유: " + reason));
+		notifications.sendIn(List.of(userId), actor, NOTICE, org ? "/me/org/edit" : "/me/profile", "프로필 보기",
+				rd -> rd.lang() == Lang.EN
+						? new Msg(org ? "Our team edited your team info" : "Our team edited your profile", "Reason: " + reason)
+						: new Msg(org ? "운영팀이 구단 정보를 수정했어요" : "운영팀이 프로필을 수정했어요", "사유: " + reason));
 	}
 
 	/** 정지 해제 (관리자 · 기간 만료) → 회원. actor = null 이면 자동 */
 	public void memberReleased(UUID userId, UUID actor) {
-		notifications.send(List.of(userId), actor, NOTICE, "/", "LFTALL 열기",
-				z -> new Msg("계정 이용 제한이 풀렸어요", "지금부터 LFTALL 을 다시 이용할 수 있어요."), Extras.ALWAYS);
+		notifications.sendIn(List.of(userId), actor, NOTICE, "/", "LFTALL 열기", rd -> rd.lang() == Lang.EN
+				? new Msg("Your account restriction has been lifted", "You can use LFTALL again from now on.")
+				: new Msg("계정 이용 제한이 풀렸어요", "지금부터 LFTALL 을 다시 이용할 수 있어요."), Extras.ALWAYS);
 	}
 
 	/** 운영팀 탈퇴 처리 → 회원 (로그인은 못 하니 사실상 DM · 이메일) */
 	public void memberWithdrawn(UUID userId, UUID actor) {
-		notifications.send(List.of(userId), actor, NOTICE, "/", "LFTALL 열기",
-				z -> new Msg("운영팀에서 탈퇴 처리했어요", "30일 뒤 개인정보가 삭제됩니다. 이의가 있으시면 운영팀 문의로 연락해 주세요."),
+		notifications.sendIn(List.of(userId), actor, NOTICE, "/", "LFTALL 열기", rd -> rd.lang() == Lang.EN
+				? new Msg("Our team has closed your account",
+						"Your personal data will be deleted in 30 days. If you disagree, please contact our team.")
+				: new Msg("운영팀에서 탈퇴 처리했어요", "30일 뒤 개인정보가 삭제됩니다. 이의가 있으시면 운영팀 문의로 연락해 주세요."),
 				Extras.ALWAYS);
 	}
 
@@ -427,8 +459,16 @@ public class Notifier {
 			case "ORG" -> "/me/org/edit";
 			default -> "/";
 		};
-		notifications.send(List.of(userId), actor, NOTICE, href, "LFTALL 열기",
-				z -> new Msg("회원 종류가 " + label + ("ORG".equals(role) ? "으로" : "로") + " 바뀌었어요",
+		String en = switch (role) {
+			case "PLAYER" -> "Player";
+			case "ORG" -> "Team";
+			case "HOST" -> "Host";
+			default -> label;
+		};
+		notifications.sendIn(List.of(userId), actor, NOTICE, href, "LFTALL 열기", rd -> rd.lang() == Lang.EN
+				? new Msg("Your account type changed to " + en,
+						"Log in again to use the " + en + " menu. Reason: " + reason)
+				: new Msg("회원 종류가 " + label + ("ORG".equals(role) ? "으로" : "로") + " 바뀌었어요",
 						"다시 로그인하면 " + label + " 메뉴로 이용할 수 있어요. 사유: " + reason),
 				Extras.ALWAYS);
 	}
@@ -441,21 +481,28 @@ public class Notifier {
 	 */
 	public void postingModerated(UUID orgOwnerUserId, UUID postingId, String title, boolean hidden, String message,
 			UUID actor) {
-		notifications.send(owner(orgOwnerUserId), actor, NOTICE, "/postings/" + postingId, "공고 보기",
-				z -> new Msg("「" + title + "」 공고가 " + (hidden ? "비공개" : "마감") + " 처리됐어요", message),
+		notifications.sendIn(owner(orgOwnerUserId), actor, NOTICE, "/postings/" + postingId, "공고 보기",
+				rd -> new Msg(rd.lang() == Lang.EN
+						? "Your posting " + q(title) + " was " + (hidden ? "hidden" : "closed") + " by our team"
+						: "「" + title + "」 공고가 " + (hidden ? "비공개" : "마감") + " 처리됐어요", message),
 				Extras.ALWAYS);
 	}
 
 	/** 숨김 해제 → 구단 */
 	public void postingUnhidden(UUID orgOwnerUserId, UUID postingId, String title, UUID actor) {
-		notifications.send(owner(orgOwnerUserId), actor, NOTICE, "/postings/" + postingId, "공고 보기",
-				z -> new Msg("「" + title + "」 공고가 다시 공개됐어요", "지금부터 다시 공고 목록에 보여요."), Extras.ALWAYS);
+		notifications.sendIn(owner(orgOwnerUserId), actor, NOTICE, "/postings/" + postingId, "공고 보기",
+				rd -> rd.lang() == Lang.EN
+						? new Msg("Your posting " + q(title) + " is public again", "It shows in the job list again.")
+						: new Msg("「" + title + "」 공고가 다시 공개됐어요", "지금부터 다시 공고 목록에 보여요."),
+				Extras.ALWAYS);
 	}
 
 	/** 삭제 → 구단 (공고가 없어서 구단 관리로). 지원자에게는 안 보냄 */
 	public void postingDeleted(UUID orgOwnerUserId, String title, UUID actor) {
-		notifications.send(owner(orgOwnerUserId), actor, NOTICE, "/me/org", "구단 관리 보기",
-				z -> new Msg("「" + title + "」 공고가 삭제됐어요",
+		notifications.sendIn(owner(orgOwnerUserId), actor, NOTICE, "/me/org", "구단 관리 보기", rd -> rd.lang() == Lang.EN
+				? new Msg("Your posting " + q(title) + " was deleted",
+						"Under our policy, the posting and its applications were deleted. Please contact our team with any questions.")
+				: new Msg("「" + title + "」 공고가 삭제됐어요",
 						"운영정책에 따라 공고와 받은 지원이 삭제됐어요. 궁금한 점은 운영팀 문의로 연락해 주세요."),
 				Extras.ALWAYS);
 	}
@@ -464,47 +511,57 @@ public class Notifier {
 
 	/** 승인 → 등록자 (NOTICE, 회원 스위치대로) */
 	public void tournamentApproved(UUID userId, UUID id, String title, UUID actor) {
-		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + id, "대회 보기",
-				z -> new Msg("「" + title + "」 대회 글이 승인됐어요", "지금부터 대회 게시판에 보여요."));
+		notifications.sendIn(owner(userId), actor, NOTICE, "/tournaments/" + id, "대회 보기", rd -> rd.lang() == Lang.EN
+				? new Msg("Your tournament post " + q(title) + " was approved", "It now shows on the tournament board.")
+				: new Msg("「" + title + "」 대회 글이 승인됐어요", "지금부터 대회 게시판에 보여요."));
 	}
 
 	/** 반려 → 등록자 (사유 포함, 스위치 무시 사이트 + DM + 이메일). 고쳐서 다시 내면 다시 검토 */
 	public void tournamentRejected(UUID userId, UUID id, String title, String reason, UUID actor) {
-		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + id, "글 고치기",
-				z -> new Msg("「" + title + "」 대회 글이 반려됐어요",
-						"사유: " + reason + " · 고쳐서 다시 올리면 운영팀이 다시 확인해요."),
+		notifications.sendIn(owner(userId), actor, NOTICE, "/tournaments/" + id, "글 고치기", rd -> rd.lang() == Lang.EN
+				? new Msg("Your tournament post " + q(title) + " was declined",
+						"Reason: " + reason + " · Edit and resubmit it and our team will check again.")
+				: new Msg("「" + title + "」 대회 글이 반려됐어요", "사유: " + reason + " · 고쳐서 다시 올리면 운영팀이 다시 확인해요."),
 				Extras.ALWAYS);
 	}
 
 	/** 관리자 숨김 · 해제 → 등록자 (숨김은 스위치 무시) */
 	public void tournamentHidden(UUID userId, UUID id, String title, boolean hidden, String reason, UUID actor) {
-		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + id, "대회 보기",
-				z -> hidden ? new Msg("「" + title + "」 대회 글이 비공개 처리됐어요", "사유: " + reason)
+		notifications.sendIn(owner(userId), actor, NOTICE, "/tournaments/" + id, "대회 보기", rd -> rd.lang() == Lang.EN
+				? hidden ? new Msg("Your tournament post " + q(title) + " was hidden", "Reason: " + reason)
+						: new Msg("Your tournament post " + q(title) + " is public again",
+								"It shows on the tournament board again.")
+				: hidden ? new Msg("「" + title + "」 대회 글이 비공개 처리됐어요", "사유: " + reason)
 						: new Msg("「" + title + "」 대회 글이 다시 공개됐어요", "지금부터 다시 대회 게시판에 보여요."),
 				hidden ? Extras.ALWAYS : Extras.NONE);
 	}
 
 	/** 관리자 삭제 → 등록자 (글이 없어서 대회 게시판으로) */
 	public void tournamentDeleted(UUID userId, String title, String reason, UUID actor) {
-		notifications.send(owner(userId), actor, NOTICE, "/tournaments", "대회 게시판 보기",
-				z -> new Msg("「" + title + "」 대회 글이 삭제됐어요", "사유: " + reason), Extras.ALWAYS);
+		notifications.sendIn(owner(userId), actor, NOTICE, "/tournaments", "대회 게시판 보기", rd -> rd.lang() == Lang.EN
+				? new Msg("Your tournament post " + q(title) + " was deleted", "Reason: " + reason)
+				: new Msg("「" + title + "」 대회 글이 삭제됐어요", "사유: " + reason), Extras.ALWAYS);
 	}
 
 	/** 제보로 대회 글을 씀 → 제보한 회원 (#150) */
 	public void tournamentTipUsed(UUID userId, UUID tournamentId, String title, UUID actor) {
-		notifications.send(owner(userId), actor, NOTICE, "/tournaments/" + tournamentId, "대회 보기",
-				z -> new Msg("공유해 주신 대회가 올라갔어요", "「" + title + "」 · 알려 주셔서 고마워요."));
+		notifications.sendIn(owner(userId), actor, NOTICE, "/tournaments/" + tournamentId, "대회 보기",
+				rd -> rd.lang() == Lang.EN
+						? new Msg("The tournament you shared is now posted", q(title) + " · Thanks for letting us know.")
+						: new Msg("공유해 주신 대회가 올라갔어요", "「" + title + "」 · 알려 주셔서 고마워요."));
 	}
 
 	/** 제보를 닫음 (중복 · 가짜 등) → 제보한 회원 (#150) */
 	public void tournamentTipClosed(UUID userId, String reason, UUID actor) {
-		notifications.send(owner(userId), actor, NOTICE, "/me/tournaments", "공유한 대회 보기",
-				z -> new Msg("공유해 주신 대회는 올리지 않기로 했어요", "사유: " + reason));
+		notifications.sendIn(owner(userId), actor, NOTICE, "/me/tournaments", "공유한 대회 보기",
+				rd -> rd.lang() == Lang.EN
+						? new Msg("We decided not to post the tournament you shared", "Reason: " + reason)
+						: new Msg("공유해 주신 대회는 올리지 않기로 했어요", "사유: " + reason));
 	}
 
 	/**
 	 * 관리자 확인이 필요한 대회 글 → 활성 관리자 전원 (2026-12-02 결정: 사이드바 배지 + 디스코드 DM).
-	 * 스위치 무시하고 DM 만 (이메일 없음), 디스코드를 연결한 관리자에게만 감
+	 * 스위치 무시하고 DM 만 (이메일 없음), 디스코드를 연결한 관리자에게만 감. 관리자 알림은 한국어만 (L-4)
 	 */
 	public void tournamentNeedsReview(Collection<UUID> adminUserIds, String title, String what, UUID actor) {
 		notifications.send(adminUserIds, actor, NOTICE, "/admin/tournaments", "확인하기",
@@ -517,15 +574,15 @@ public class Notifier {
 	private static final Map<String, String> NOTICE_KINDS = Map.of("MAINT", "점검", "UPDATE", "업데이트", "POLICY",
 			"정책 변경", "EVENT", "이벤트");
 
-	/** 공지 게시 → 받는 사람 (NOTICE). 제목 앞에 [종류], 본문 첫 줄 (80자) */
+	/** 공지 게시 → 받는 사람 (NOTICE). 제목 앞에 [종류], 본문 첫 줄 (80자). 제목 · 본문은 관리자가 쓴 그대로 */
 	public void noticePublished(Collection<UUID> to, UUID noticeId, String kind, String title, String body,
 			boolean email, boolean dm, UUID actor) {
 		String first = body == null ? "" : body.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst()
 				.orElse("");
 		String preview = first.length() > 80 ? first.substring(0, 80) + "…" : first;
-		notifications.send(to, actor, NOTICE, "/notices/" + noticeId, "공지 보기",
-				z -> new Msg("[" + NOTICE_KINDS.getOrDefault(kind, "공지") + "] " + title,
-						preview.isEmpty() ? null : preview),
+		String kindKo = NOTICE_KINDS.getOrDefault(kind, "공지");
+		notifications.sendIn(to, actor, NOTICE, "/notices/" + noticeId, "공지 보기",
+				rd -> new Msg("[" + Labels.of(kindKo, rd.lang()) + "] " + title, preview.isEmpty() ? null : preview),
 				Extras.only(email, dm));
 	}
 

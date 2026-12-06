@@ -61,6 +61,7 @@ public class NotificationService {
 			Map.entry("공고 보기", "View posting"),
 			Map.entry("공유한 대회 보기", "View shared tournament"),
 			Map.entry("공지 보기", "View notice"),
+			Map.entry("글 고치기", "Edit post"),
 			Map.entry("구단 관리 보기", "Manage team"),
 			Map.entry("구단 정보 보기", "View team info"),
 			Map.entry("내용 보기", "View details"),

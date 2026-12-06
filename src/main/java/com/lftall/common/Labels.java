@@ -39,7 +39,10 @@ public final class Labels {
 			Map.entry("유럽", "Europe"),
 			// 공지 종류
 			Map.entry("점검", "Maintenance"), Map.entry("업데이트", "Update"), Map.entry("정책 변경", "Policy"),
-			Map.entry("이벤트", "Event"), Map.entry("공지", "Notice"));
+			Map.entry("이벤트", "Event"), Map.entry("공지", "Notice"),
+			// 신고 대상 종류 (ReportRules.Kind)
+			Map.entry("공고", "Posting"), Map.entry("프로필", "Profile"), Map.entry("구단", "Team"),
+			Map.entry("모집", "Recruit post"));
 
 	private static final Pattern STEP = Pattern.compile("^(.+) (\\d)$");
 	private static final Pattern BO = Pattern.compile("^(\\d+)판 \\d+선승$");
