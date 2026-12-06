@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.common.ListSort;
 import com.lftall.posting.PostingDtos.Page;
 import com.lftall.tournament.TournamentDtos.Created;
 import com.lftall.tournament.TournamentDtos.MyTournament;
@@ -44,9 +45,10 @@ public class TournamentController {
 	public Page<TournamentCard> list(@RequestParam(required = false) String badge,
 			@RequestParam(required = false) String game,
 			@RequestParam(defaultValue = "false") boolean excludeClosed,
+			@RequestParam(required = false) String sort,
 			@RequestParam(required = false) Integer page,
 			@RequestParam(required = false) Integer size) {
-		return tournaments.list(badge, game, excludeClosed, page, size);
+		return tournaments.list(badge, game, excludeClosed, ListSort.parse(sort), page, size);
 	}
 
 	@GetMapping("/api/tournaments/me")

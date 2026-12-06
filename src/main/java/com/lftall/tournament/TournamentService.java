@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.notification.Notifier;
@@ -73,26 +74,30 @@ public class TournamentService {
 
 	/** 공개 목록 — badge(HOST · REPORT) · game(OW2 · VAL · LOL · ETC) 은 null 이면 전체, excludeClosed = 마감 제외 */
 	@Transactional(readOnly = true)
-	public Page<TournamentCard> list(String badge, String game, boolean excludeClosed, Integer page, Integer size) {
+	public Page<TournamentCard> list(String badge, String game, boolean excludeClosed, ListSort sort, Integer page,
+			Integer size) {
 		String b = badge == null || badge.isBlank() ? null : badge(badge);
 		String g = game == null || game.isBlank() ? null : game(game);
 		int p = page == null ? 0 : Math.max(page, 0);
 		int n = size == null ? PAGE_SIZE : Math.min(Math.max(size, 1), PAGE_SIZE_MAX);
 		Instant now = Instant.now();
-		List<TournamentCard> content = repo.list(b, g, excludeClosed, p * n, n).stream()
+		List<TournamentCard> content = repo.list(b, g, excludeClosed, sort, p * n, n).stream()
 			.map(t -> card(t, now))
 			.toList();
 		return new Page<>(content, p, n, repo.count(b, g, excludeClosed));
 	}
 
-	/** 상세 — 공개 글은 누구나, 아니면 등록자 · 관리자만 */
-	@Transactional(readOnly = true)
+	/** 상세 — 공개 글은 누구나, 아니면 등록자 · 관리자만. 공개 글을 등록자 말고 다른 사람이 열면 조회수 +1 */
+	@Transactional
 	public TournamentDetail get(String id, AuthSession me) {
 		Row t = repo.find(uuid(id)).orElseThrow(ApiException::notFound);
 		boolean owner = me != null && t.userId().equals(me.userId());
 		boolean admin = me != null && me.role() == User.Role.ADMIN;
 		if (!t.visible() && !owner && !admin) {
 			throw ApiException.notFound();
+		}
+		if (t.visible() && !owner) {
+			repo.addView(t.id());
 		}
 		boolean extra = owner || admin;
 		return new TournamentDetail(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
