@@ -399,11 +399,12 @@
 - [x] 대회 제보하기 · 같은 원문 승인 막기 — V37 `tournament_tips` (OPEN · USED · CLOSED, 닫으면 사유 필수). 로그인한 회원 누구나 `POST /api/tournaments/tips { sourceUrl, game?, memo? }` → 201 (원문 https 필수, 메모 200자, 회원당 24시간 10건 → 429 `TOO_MANY_TIPS`, 관리자 DM "새 대회 제보"), `GET /api/tournaments/tips/me`. 관리자 `GET /api/admin/tournament-tips?status=OPEN|USED|CLOSED` (제보자 · `duplicateOf` = 같은 원문 기존 글, 공개 글 먼저) · `POST /api/admin/tournament-tips/{id}/close { reason }` (처리 기록 "제보 닫기" + 제보자 알림). 관리자가 `POST /api/tournaments` 에 `tipId` 를 넣으면 그 제보는 USED + 제보자 알림 (회원이 넣으면 400, 열린 제보 아니면 409 `TIP_NOT_OPEN`). 같은 원문(대소문자 · 끝 `/` 무시)으로 공개된 글이 있으면 관리자 승인 · 관리자 글쓰기 409 `DUPLICATE_SOURCE` (회원 제출은 막지 않음). 사이드바 배지 `AdminCounts.tournaments` · 대시보드 할 일 `tournaments` 에 열린 제보 수 포함 (새 할 일 키 없음). `TournamentFlowTest` +1 (#150, 프론트 lftall-web 따로)
 - [x] 대회 문구 「제보」 → 「공유」 — 알림 · 관리자 DM · 처리 기록 · 에러 문구 · 대시보드 할 일 메모를 「대회 공유」로, #새-대회 공지 배지 「제보」 → 「회원 등록」 (API 이름 · 코드는 그대로 tips · REPORT)
 - [x] 소셜 첫 가입 때 회원 종류 고르기 — 처음 보는 구글 · 디스코드 계정은 계정을 바로 만들지 않고 V38 `oauth_signups` 에 30분 대기 (토큰 SHA-256, httpOnly 쿠키 `lftall_oauth_signup`) → 프론트 `/signup/social?next=` 로 보냄. `GET /api/auth/oauth/signup` → `{ provider, email, name, role? }` (없거나 지났으면 404 `OAUTH_SIGNUP_EXPIRED`), `POST /api/auth/oauth/signup { role, nickname?, mainGameTitle?, orgName?, gameTitles?, hostName?, agreedToTerms }` → 201 AuthTokens + 세션 쿠키 (관리자 400 `INVALID_ROLE`, 약관 400 `TERMS_REQUIRED`, 그새 같은 이메일 가입 409 `EMAIL_TAKEN`, 이름 비면 소셜 이름, 구단이면 orgs 줄). 약관 동의 시각 = 고르는 화면 가입 시각. `?role=PLAYER|ORG|HOST` 는 처음 선택값으로만. 기존 회원 · 같은 이메일 연결 · 디스코드 서버 입장은 그대로. 지난 대기는 `SessionPurgeJob` 이 정리. `OAuthLoginTest` · `HostRoleFlowTest` (#154, 프론트 lftall-web 따로 · 웹 먼저 배포)
+- [x] 목록 최신순 · 인기순 정렬 — `GET /api/players` · `/api/postings` · `/api/recruits` · `/api/tournaments` 에 `?sort=latest|popular` (응답 모양 그대로, 안 보내면 지금 순서, 그 밖의 값 400 `VALIDATION_FAILED`, `common/ListSort`). 인기순 = 누적 조회수 많은 순, 같으면 최신순. 선수 · 클랜 모집 기본 = 최신순(선수는 최근 수정순), 공고 · 대회 기본 = 마감 임박순, 공고 · 대회는 어떤 정렬이든 모집 중 먼저, latest = 최근 등록순. 대회 조회수 V39 `tournaments.views` — 공개 글을 등록자 말고 다른 사람이 열면 +1, 조회수만 바뀌면 `updated_at` 그대로 (트리거). `ListSortFlowTest` (#156, 프론트 lftall-web 따로)
 ## 진행 중
 - (없음)
 
 ## 다음
-- 소셜 가입 고르는 화면 웹 (lftall-web: `/signup/social`, 로그인 · 가입 화면 소셜 버튼, 구단도 소셜) — api #154 보다 먼저 배포
+- 목록 정렬 버튼 웹 (lftall-web: 선수 · 공고 · 클랜 모집 · 대회 목록, `?sort=`)
 - SEO (lftall-web, 도메인 정해져서 다시 시작)
 - 운영 안정 뒤 DMARC `p=quarantine`
 
@@ -411,6 +412,6 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-12-02
-- 한 일: 소셜 첫 가입 때 회원 종류 고르기 (#154)
-- 남은 것: 프론트(lftall-web) `/signup/social` 화면, 웹 먼저 배포 뒤 api 배포
+- 날짜: 2026-12-06
+- 한 일: 목록 최신순 · 인기순 정렬 + 대회 조회수 (#156)
+- 남은 것: 프론트(lftall-web) 4개 목록에 정렬 버튼 (api 먼저 배포 — 옛 웹은 sort 를 안 보내서 그대로)
