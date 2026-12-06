@@ -10,10 +10,12 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.common.ListSort;
 import com.lftall.player.PlayerDtos.OffersBody;
 import com.lftall.player.PlayerDtos.PlayerProfile;
 import com.lftall.player.PlayerDtos.PlayerSummary;
@@ -36,9 +38,10 @@ public class PlayerController {
 		this.players = players;
 	}
 
+	// ?sort=latest(기본, 최근 수정순) · popular(조회수순)
 	@GetMapping
-	public List<PlayerSummary> list() {
-		return players.list();
+	public List<PlayerSummary> list(@RequestParam(required = false) String sort) {
+		return players.list(ListSort.parse(sort));
 	}
 
 	// 비로그인이면 me 는 null (GET 은 SecurityConfig 에서 열려 있음)
