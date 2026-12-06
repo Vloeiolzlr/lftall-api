@@ -1,0 +1,110 @@
+package com.lftall.common.error;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+
+import com.lftall.discord.FakeDiscordClient;
+
+// 에러 → 디스코드 (#158): 채널 나눔 · 10분에 한 번 · 시간당 상한 · 이메일 가림 · 채널 id 없으면 안 보냄
+class ErrorAlerterTest {
+
+	static final String API = "1579000000000000001";
+	static final String WEB = "1579000000000000002";
+
+	/** 시간을 손으로 움직이는 시계 */
+	static final class TestClock extends Clock {
+		Instant now = Instant.parse("2026-12-06T10:00:00Z");
+
+		@Override
+		public Instant instant() {
+			return now;
+		}
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			return this;
+		}
+
+		void plus(Duration d) {
+			now = now.plus(d);
+		}
+	}
+
+	final FakeDiscordClient discord = new FakeDiscordClient();
+	final TestClock clock = new TestClock();
+	final ErrorAlerter alerter = new ErrorAlerter(discord, API, WEB, Runnable::run, clock);
+
+	@Test
+	void api_에러는_api_채널로_같은_에러는_10분에_한_번() {
+		UUID user = UUID.randomUUID();
+		for (int i = 0; i < 3; i++) {
+			alerter.api(boom("터짐 user@mail.com"), "GET /api/players/abc", "/api/players/{id}", user);
+		}
+		assertThat(discord.channelPosts()).singleElement().satisfies(p -> {
+			assertThat(p.userId()).isEqualTo(API);
+			assertThat(p.dm().text()).isEqualTo("🚨 api 에러");
+			assertThat(p.dm().title()).isEqualTo("IllegalStateException: 터짐 ***@***").doesNotContain("user@mail.com");
+			assertThat(p.dm().body()).contains("`GET /api/players/abc`", "회원 `" + user + "`", "ErrorAlerterTest.boom");
+			assertThat(p.dm().footer()).isNull();
+		});
+
+		// 10분 지나면 다시, 그동안 2번 더
+		clock.plus(Duration.ofMinutes(10));
+		alerter.api(boom("터짐"), "GET /api/players/xyz", "/api/players/{id}", null);
+		assertThat(discord.channelPosts()).hasSize(2);
+		assertThat(discord.channelPosts().get(1).dm().footer()).isEqualTo("그동안 2번 더");
+		assertThat(discord.channelPosts().get(1).dm().body()).doesNotContain("회원");
+	}
+
+	@Test
+	void 웹_에러는_웹_채널로_digest_로_묶음() {
+		alerter.web("PAGE", "Cannot read properties of undefined", "123abc", "/players/1", "Chrome 131 / Windows", null);
+		alerter.web("PAGE", "Cannot read properties of undefined", "123abc", "/players/2", "Chrome 131 / Windows", null);
+		alerter.web("GLOBAL", "다른 에러", null, "/", null, null);
+		assertThat(discord.channelPosts()).hasSize(2).allSatisfy(p -> assertThat(p.userId()).isEqualTo(WEB));
+		assertThat(discord.channelPosts().get(0).dm().body()).contains("`/players/1`", "digest `123abc`", "Chrome 131");
+	}
+
+	@Test
+	void 채널마다_시간당_30건까지() {
+		for (int i = 0; i < 35; i++) {
+			alerter.web("PAGE", "에러 종류 " + (char) ('A' + i), null, "/", null, null);
+		}
+		assertThat(discord.channelPosts()).hasSize(ErrorAlerter.HOURLY_CAP);
+
+		clock.plus(Duration.ofHours(1));
+		alerter.web("PAGE", "새 에러", null, "/", null, null);
+		assertThat(discord.channelPosts()).hasSize(ErrorAlerter.HOURLY_CAP + 1);
+		assertThat(discord.channelPosts().getLast().dm().footer()).isEqualTo("상한으로 5건 생략");
+	}
+
+	@Test
+	void 채널_id_가_비면_안_보내고_디스코드가_안_돼도_예외_없음() {
+		var off = new ErrorAlerter(discord, "", null, Runnable::run, clock);
+		off.api(boom("x"), "GET /api/x", null, null);
+		off.web("PAGE", "x", null, "/", null, null);
+		assertThat(discord.channelPosts()).isEmpty();
+
+		var failing = new ErrorAlerter(discord, "1579000000000000500", WEB, Runnable::run, clock);
+		failing.api(boom("x"), "GET /api/x", null, null); // FakeDiscordClient: ...500 채널은 실패
+		assertThat(discord.channelPosts()).isEmpty();
+	}
+
+	private static RuntimeException boom(String message) {
+		return new IllegalStateException(message);
+	}
+
+}

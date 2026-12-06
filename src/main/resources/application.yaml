@@ -111,6 +111,8 @@ lftall:
     new-posting-channel-id: ${DISCORD_NEW_POSTING_CHANNEL_ID:}   # 공식 서버 #새-공고 채널. 비면 안 올림 (봇에 메시지 보내기 · 링크 첨부 권한)
     new-tournament-channel-id: ${DISCORD_NEW_TOURNAMENT_CHANNEL_ID:}   # 공식 서버 #새-대회 채널 (#146). 비면 안 올림 (권한은 #새-공고와 같음)
     notice-channel-id: ${DISCORD_NOTICE_CHANNEL_ID:}   # 공식 서버 #📣-공지 채널. 비면 안 올림 (봇에 메시지 보내기 · 링크 첨부 권한)
+    api-error-channel-id: ${DISCORD_API_ERROR_CHANNEL_ID:}   # 비공개 #api-에러 채널 (#158). api 500 · 예약 작업 실패. 비면 안 보냄
+    web-error-channel-id: ${DISCORD_WEB_ERROR_CHANNEL_ID:}   # 비공개 #웹-에러 채널 (#158). 웹 화면 에러 (브라우저 보고). 비면 안 보냄
   mail:
     enabled: ${MAIL_ENABLED:true}
     from: ${MAIL_FROM:LFTALL <no-reply@lftall.com>}
