@@ -1,11 +1,17 @@
 package com.lftall;
 
+import java.util.List;
+
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+
+import com.lftall.character.CharacterSource;
+import com.lftall.character.CharacterSource.Fetched;
 
 import io.github.vloeiolzlr.testcontainers.rustfs.RustFSContainer;
 
@@ -57,6 +63,19 @@ class TestcontainersConfiguration {
 			registry.add("lftall.jobs.notice-interval", () -> "1d");
 			registry.add("lftall.admin.bootstrap.email", () -> "");
 			registry.add("lftall.auth.email-code", () -> "false"); // 가입 코드는 EmailVerifyFlowTest 만 켜고 확인
+			registry.add("lftall.jobs.character-sync-on-start", () -> "false"); // 캐릭터 자동 갱신은 테스트가 직접 부름 (#163)
+		};
+	}
+
+	// 캐릭터 목록 (#163) — 진짜 Riot · 블리자드 · valorant-api 대신 고정 목록 (인터넷 없이, 늘 같은 결과)
+	@Bean
+	@Primary
+	CharacterSource fakeCharacters() {
+		return game -> switch (game) {
+			case OW2 -> List.of(new Fetched("kiriko", "키리코", "Kiriko"), new Fetched("ana", "아나", "Ana"),
+					new Fetched("dva", "D.Va", "D.Va"), new Fetched("soldier-76", "솔저: 76", "Soldier: 76"));
+			case VAL -> List.of(new Fetched("jett", "제트", "Jett"), new Fetched("kay-o", "케이/오", "KAY/O"));
+			case LOL -> List.of(new Fetched("ahri", "아리", "Ahri"), new Fetched("monkeyking", "오공", "Wukong"));
 		};
 	}
 

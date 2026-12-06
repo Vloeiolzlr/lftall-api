@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.lftall.character.CharacterController.GameCharacter;
 
 /** 선수 프로필 응답 · 요청 모양 — 프론트 src/lib/types.ts 의 PlayerProfile 과 필드 이름 · 선택 여부를 같게 */
 public final class PlayerDtos {
@@ -32,7 +33,8 @@ public final class PlayerDtos {
 			String staffPosition,
 			String staffCareer,
 			String staffNote,
-			String picks,
+			String picks,             // 예전 표시용 "키리코 · 아나" — 웹이 characters 로 바뀌면 뺌 (#163)
+			List<GameCharacter> characters, // 주요 요원 · 영웅 · 챔피언 (#163, 최대 3개, 없으면 [])
 			String peakTier,
 			String level,              // PRO · AMATEUR
 			String region,             // "한국"
@@ -89,7 +91,8 @@ public final class PlayerDtos {
 			String tier,
 			String region,
 			String career,
-			String picks,              // 비어 있으면 빠짐
+			String picks,              // 비어 있으면 빠짐. 선수 줄은 예전 표시용 "키리코 · 아나" (#163)
+			List<GameCharacter> characters, // 선수 줄만 (#163), 스태프 줄은 빠짐
 			boolean openToOffers,
 			String avatarUrl,          // 없으면 빠짐
 			Boolean managed) {         // 운영자가 대신 등록 (#126) 이면 true, 아니면 빠짐
