@@ -20,7 +20,8 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 /**
  * 캐릭터 목록 자동 갱신 (#163) — 매일 19:20 UTC (한국 04:20), 서버가 여러 대여도 한 대만.
  * 켤 때 어느 게임이든 목록이 비어 있으면 30초 뒤 한 번 더 (처음 배포 · 로컬).
- * 새 캐릭터만 추가하고, 관리자가 지운 건 되살리지 않음. 한 게임이 실패해도 나머지는 하고, 끝에 예외 → #api-에러 알림
+ * 새 캐릭터만 추가하고, 관리자가 지운 건 되살리지 않음. 한 게임이 실패해도 나머지는 하고, 끝에 예외 → #api-에러 알림.
+ * 끝나면 예전 자유 입력(picks)을 아직 안 옮긴 프로필을 옮김 (LegacyPicks)
  */
 @Component
 public class CharacterSyncJob {
@@ -29,13 +30,15 @@ public class CharacterSyncJob {
 
 	private final CharacterSource source;
 	private final CharacterRepository characters;
+	private final LegacyPicks legacy;
 	private final TaskScheduler scheduler;
 	private final boolean syncOnStart;
 
-	public CharacterSyncJob(CharacterSource source, CharacterRepository characters, TaskScheduler scheduler,
-			@Value("${lftall.jobs.character-sync-on-start:true}") boolean syncOnStart) {
+	public CharacterSyncJob(CharacterSource source, CharacterRepository characters, LegacyPicks legacy,
+			TaskScheduler scheduler, @Value("${lftall.jobs.character-sync-on-start:true}") boolean syncOnStart) {
 		this.source = source;
 		this.characters = characters;
+		this.legacy = legacy;
 		this.scheduler = scheduler;
 		this.syncOnStart = syncOnStart;
 	}
@@ -78,6 +81,10 @@ public class CharacterSyncJob {
 				failed.add(g.label());
 				first = first == null ? e : first;
 			}
+		}
+		int moved = legacy.migrate();
+		if (moved > 0) {
+			log.info("예전 주요 캐릭터 글 {}개를 목록 선택으로 옮겼습니다", moved);
 		}
 		if (first != null) {
 			throw new IllegalStateException("캐릭터 목록 자동 갱신 실패: " + String.join(", ", failed), first);
