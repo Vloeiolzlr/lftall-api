@@ -81,6 +81,11 @@ public class User {
 		this.locale = com.lftall.common.Lang.of(locale).code();
 	}
 
+	/** 메일 · 알림 언어 (ko · en) */
+	public String getLocale() {
+		return locale;
+	}
+
 	public void agreeToTerms(Instant at) {
 		this.termsAgreedAt = at;
 	}

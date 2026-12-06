@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
 
+import com.lftall.common.Lang;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.mail.Mailer;
 import com.lftall.common.mail.Mailer.Mail;
@@ -62,10 +63,10 @@ public class EmailCodeService {
 	/**
 	 * 새 코드를 메일로. 안 쓴 예전 코드는 지움.
 	 * 1분 안에 또 부르면 429 EMAIL_CODE_TOO_SOON, 하루 10번 넘으면 429 EMAIL_CODE_LIMIT.
-	 * 로그인은 코드를 보낸 뒤 403 으로 끝나서, 보낸 코드가 같이 지워지지 않게 따로 커밋
+	 * 로그인은 코드를 보낸 뒤 403 으로 끝나서, 보낸 코드가 같이 지워지지 않게 따로 커밋. lang = 메일 언어 (#161)
 	 */
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
-	public void send(String email, Purpose purpose, String name) {
+	public void send(String email, Purpose purpose, String name, Lang lang) {
 		String to = email.trim();
 		Instant now = Instant.now();
 		List<Timestamp> recent = jdbc.queryForList(
@@ -84,7 +85,7 @@ public class EmailCodeService {
 				INSERT INTO email_codes (email, purpose, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)
 				""", to, purpose.name(), hash(to, code), Timestamp.from(now), Timestamp.from(now.plus(TTL)));
 		try {
-			mailer.send(mail(to, code, name, purpose));
+			mailer.send(lang == Lang.EN ? mailEn(to, code, name, purpose) : mail(to, code, name, purpose));
 		}
 		catch (Mailer.MailFailed e) {
 			throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "MAIL_FAILED",
@@ -163,6 +164,22 @@ public class EmailCodeService {
 				+ "<p style=\"font-size:28px;font-weight:800;letter-spacing:6px\">" + code + "</p>"
 				+ "<p style=\"color:#888;font-size:13px\">본인이 요청하지 않았다면 이 메일을 무시해 주세요.</p></div>";
 		return new Mail(to, "[LFTALL] 인증 코드 " + code, text, html);
+	}
+
+	/** 영어 메일 (#161) — 모양은 한국어와 같음 */
+	private static Mail mailEn(String to, String code, String name, Purpose purpose) {
+		String title = "Your LFTALL verification code";
+		String screen = purpose == Purpose.SIGNUP ? "sign-up" : "log-in";
+		String body = (name == null || name.isBlank() ? "Enter" : "Hi " + name + ", enter") + " the 6-digit code below on the "
+				+ screen + " screen. The code works for 10 minutes.";
+		String ignore = "If you didn't request this, you can ignore this email.";
+		String text = title + "\n\n" + body + "\n\n" + code + "\n\n" + ignore;
+		String html = "<div style=\"font-family:sans-serif;font-size:15px;line-height:1.6\">"
+				+ "<p style=\"font-size:17px;font-weight:700\">" + HtmlUtils.htmlEscape(title) + "</p>"
+				+ "<p>" + HtmlUtils.htmlEscape(body) + "</p>"
+				+ "<p style=\"font-size:28px;font-weight:800;letter-spacing:6px\">" + code + "</p>"
+				+ "<p style=\"color:#888;font-size:13px\">" + ignore + "</p></div>";
+		return new Mail(to, "[LFTALL] Verification code " + code, text, html);
 	}
 
 }

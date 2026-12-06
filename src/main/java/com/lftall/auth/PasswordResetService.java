@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.lftall.common.Lang;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.mail.Mailer;
 import com.lftall.common.mail.Mailer.Mail;
@@ -113,8 +114,12 @@ public class PasswordResetService {
 	}
 
 	private Mail mail(User user, String token) {
-		String link = UriComponentsBuilder.fromUriString(webUrl).path("/reset").queryParam("token", token)
+		Lang lang = Lang.of(user.getLocale());
+		String link = UriComponentsBuilder.fromUriString(webUrl).path(lang.path("/reset")).queryParam("token", token)
 				.encode().build().toUriString();
+		if (lang == Lang.EN) {
+			return mailEn(user, link);
+		}
 		String title = "LFTALL 비밀번호 재설정";
 		String body = user.getDisplayName() + " 님, 아래 링크에서 새 비밀번호를 정해 주세요. 링크는 30분 동안 한 번만 쓸 수 있습니다."
 				+ " 비밀번호를 바꾸면 로그인된 모든 기기에서 로그아웃됩니다.";
@@ -125,6 +130,21 @@ public class PasswordResetService {
 				+ "<p><a href=\"" + HtmlUtils.htmlEscape(link) + "\" style=\"display:inline-block;padding:10px 16px;"
 				+ "background:#111;color:#fff;border-radius:8px;text-decoration:none\">비밀번호 재설정</a></p>"
 				+ "<p style=\"color:#888;font-size:13px\">본인이 요청하지 않았다면 이 메일을 무시해 주세요. 비밀번호는 그대로입니다.</p></div>";
+		return new Mail(user.getEmail(), "[LFTALL] " + title, text, html);
+	}
+
+	/** 영어 메일 (#161) — 회원 언어가 en 이면 링크도 /en/reset */
+	private static Mail mailEn(User user, String link) {
+		String title = "Reset your LFTALL password";
+		String body = "Hi " + user.getDisplayName() + ", set a new password using the link below. The link works once, for 30 minutes."
+				+ " Changing your password logs you out on every device.";
+		String text = title + "\n\n" + body + "\n\nReset password: " + link;
+		String html = "<div style=\"font-family:sans-serif;font-size:15px;line-height:1.6\">"
+				+ "<p style=\"font-size:17px;font-weight:700\">" + HtmlUtils.htmlEscape(title) + "</p>"
+				+ "<p>" + HtmlUtils.htmlEscape(body) + "</p>"
+				+ "<p><a href=\"" + HtmlUtils.htmlEscape(link) + "\" style=\"display:inline-block;padding:10px 16px;"
+				+ "background:#111;color:#fff;border-radius:8px;text-decoration:none\">Reset password</a></p>"
+				+ "<p style=\"color:#888;font-size:13px\">If you didn't request this, you can ignore this email. Your password stays the same.</p></div>";
 		return new Mail(user.getEmail(), "[LFTALL] " + title, text, html);
 	}
 

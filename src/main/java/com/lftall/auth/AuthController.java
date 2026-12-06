@@ -59,7 +59,7 @@ public class AuthController {
 	@PostMapping("/signup/code")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void signupCode(@Valid @RequestBody SignupCodeBody body) {
-		auth.sendSignupCode(body.email());
+		auth.sendSignupCode(body.email(), body.locale());
 	}
 
 	/** 소셜 첫 가입 고르는 화면 (#154) — 쿠키 lftall_oauth_signup 의 대기. 없거나 30분 지났으면 404 */

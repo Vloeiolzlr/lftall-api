@@ -28,7 +28,8 @@ public class DeliveryRepository {
 	}
 
 	/** 알림 내용 (DM · 이메일 문구 = 사이트 알림과 같게) */
-	public record Content(String kind, String title, String body, String href, String cta) {
+	/** locale = 받는 사람 언어 (#161) — 링크 /en · 버튼 · 안내 문구 */
+	public record Content(String kind, String title, String body, String href, String cta, String locale) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -88,9 +89,12 @@ public class DeliveryRepository {
 	}
 
 	public Optional<Content> content(UUID notificationId, Instant at) {
-		return jdbc.query("SELECT kind, title, body, href, cta FROM notifications WHERE id = ? AND created_at = ?",
+		return jdbc.query("""
+				SELECT n.kind, n.title, n.body, n.href, n.cta, u.locale
+				  FROM notifications n LEFT JOIN users u ON u.id = n.user_id
+				 WHERE n.id = ? AND n.created_at = ?""",
 				(rs, i) -> new Content(rs.getString("kind"), rs.getString("title"), rs.getString("body"), rs.getString("href"),
-						rs.getString("cta")),
+						rs.getString("cta"), rs.getString("locale")),
 				notificationId, OffsetDateTime.ofInstant(at, java.time.ZoneOffset.UTC)).stream().findFirst();
 	}
 
