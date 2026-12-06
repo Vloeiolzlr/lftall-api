@@ -293,7 +293,8 @@ public class PlayerService {
 			p.characters = pickCharacters(body.get("characters"), p.game);
 		}
 		else if (!Objects.equals(oldGame, p.game)) {
-			p.characters = new ArrayList<>(); // 게임이 바뀌면 그 게임 캐릭터가 아님
+			// 게임이 바뀌면 그 게임 캐릭터가 아님. 아직 안 옮긴 예전 글(null)은 새 게임 목록으로 옮기게 그대로 둠
+			p.characters = p.characters == null ? null : new ArrayList<>();
 		}
 		else if (p.characters != null && !p.characters.isEmpty()) {
 			p.characters = activeOnly(p.game, p.characters); // 관리자가 지운 캐릭터는 저장할 때 빠짐
