@@ -18,6 +18,7 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
 import com.lftall.notification.DeliveryService.Extras;
 import com.lftall.notification.NotificationDtos.AccountSettings;
+import com.lftall.notification.NotificationDtos.LocaleForm;
 import com.lftall.notification.NotificationDtos.AlertForm;
 import com.lftall.notification.NotificationDtos.AlertPref;
 import com.lftall.notification.NotificationDtos.AppNotification;
@@ -150,7 +151,17 @@ public class NotificationService {
 				? new DiscordLink(false, null, null, null)
 				: new DiscordLink(true, a.discordName(), a.discordHandle(), a.discordLinkedAt() == null ? null
 						: a.discordLinkedAt().atZone(NotificationRepository.zone(a.zone())).toLocalDate().toString());
-		return new AccountSettings(a.role(), loginMethod, a.email(), roleLabel, discord, alerts(me, a.role()));
+		return new AccountSettings(a.role(), loginMethod, a.email(), roleLabel, discord, alerts(me, a.role()), a.locale());
+	}
+
+	/** PATCH /api/me/settings/locale { locale } (#161) — 웹이 언어 버튼 · 설정에서 부름. 이미 받은 알림은 그대로 */
+	@Transactional
+	public void updateLocale(AuthSession viewer, LocaleForm f) {
+		UUID me = requireLogin(viewer);
+		if (f == null || f.locale() == null || !f.locale().matches(com.lftall.common.Lang.PATTERN)) {
+			throw invalid("locale 은 ko · en 중 하나입니다");
+		}
+		notifications.saveLocale(me, f.locale());
 	}
 
 	/** PATCH /api/me/settings/alerts { alertId, channel, on } */

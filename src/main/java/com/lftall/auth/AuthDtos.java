@@ -3,10 +3,12 @@ package com.lftall.auth;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lftall.common.Lang;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /** 인증 요청 · 응답 모양 — 프론트 src/lib/api.ts 의 AuthTokens · SignupBody 와 필드 이름 · 선택 여부를 같게 */
@@ -33,7 +35,8 @@ public final class AuthDtos {
 			List<String> gameTitles,
 			@Size(max = 50, message = "주최자 이름은 50자까지입니다") String hostName,
 			boolean agreedToTerms,
-			@Size(max = 10) String emailCode) {
+			@Size(max = 10) String emailCode,
+			@Pattern(regexp = Lang.PATTERN, message = "locale 은 ko · en 중 하나입니다") String locale) {
 	}
 
 	/** GET /api/auth/oauth/signup — 소셜 첫 가입 고르는 화면 미리 채우기 (#154). provider: GOOGLE · DISCORD, role: 가입 화면에서 미리 고른 값 */
@@ -49,12 +52,14 @@ public final class AuthDtos {
 			@Size(max = 50) String orgName,
 			List<String> gameTitles,
 			@Size(max = 50, message = "주최자 이름은 50자까지입니다") String hostName,
-			boolean agreedToTerms) {
+			boolean agreedToTerms,
+			@Pattern(regexp = Lang.PATTERN, message = "locale 은 ko · en 중 하나입니다") String locale) {
 	}
 
 	/** POST /api/auth/signup/code — 가입 인증 코드 메일 (#104) */
 	public record SignupCodeBody(
-			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email) {
+			@NotBlank(message = "이메일을 입력해 주세요") @Email(message = "이메일 형식이 아닙니다") @Size(max = 254) String email,
+			@Pattern(regexp = Lang.PATTERN, message = "locale 은 ko · en 중 하나입니다") String locale) {
 	}
 
 	/** POST /api/auth/password/forgot — 가입 여부와 상관없이 204 (7-11) */

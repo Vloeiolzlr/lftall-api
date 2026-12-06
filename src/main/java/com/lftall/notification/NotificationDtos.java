@@ -33,7 +33,7 @@ public final class NotificationDtos {
 
 	/** GET /api/me/settings = AccountSettings. role 은 PLAYER · ORG, loginMethod 는 EMAIL · GOOGLE · DISCORD */
 	public record AccountSettings(String role, String loginMethod, String email, String roleLabel,
-			DiscordLink discord, Map<String, AlertPref> alerts) {
+			DiscordLink discord, Map<String, AlertPref> alerts, String locale) {
 	}
 
 	/** 디스코드 연결 — 연결 안 됐으면 { connected: false } 만. connectedAt 은 그 회원 시간대 날짜 YYYY-MM-DD */
@@ -43,6 +43,10 @@ public final class NotificationDtos {
 
 	/** 종류별 스위치 (사이트 알림은 스위치와 상관없이 늘 쌓임) */
 	public record AlertPref(boolean email, boolean dm) {
+	}
+
+	/** PATCH /api/me/settings/locale 요청 (#161) — 알림 · DM · 메일 언어 ko · en */
+	public record LocaleForm(String locale) {
 	}
 
 	/** PATCH /api/me/settings/alerts 요청 — channel 은 email · dm */

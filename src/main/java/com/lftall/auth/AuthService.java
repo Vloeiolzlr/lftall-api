@@ -72,6 +72,7 @@ public class AuthService {
 			codeId = codes.check(email, EmailCodeService.Purpose.SIGNUP, body.emailCode());
 		}
 		User user = new User(email, encoder.encode(body.password()), body.role(), displayName(body, email));
+		user.useLocale(body.locale());
 		user.agreeToTerms(Instant.now());
 		try {
 			users.saveAndFlush(user);
@@ -121,6 +122,7 @@ public class AuthService {
 				: p.email().substring(0, p.email().indexOf('@'));
 		int max = body.role() == User.Role.PLAYER ? 30 : 50; // 선수 닉네임 30자 · 구단 · 주최자 이름 50자
 		User user = new User(p.email(), null, body.role(), name.length() > max ? name.substring(0, max) : name);
+		user.useLocale(body.locale());
 		user.agreeToTerms(Instant.now());
 		try {
 			users.saveAndFlush(user);

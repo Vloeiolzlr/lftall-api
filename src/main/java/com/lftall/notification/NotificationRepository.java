@@ -35,7 +35,7 @@ public class NotificationRepository {
 
 	/** 설정 화면용 회원 정보 */
 	record AccountRow(String role, String email, boolean hasPassword, boolean google, String zone,
-			String orgName, String discordName, String discordHandle, Instant discordLinkedAt) {
+			String orgName, String discordName, String discordHandle, Instant discordLinkedAt, String locale) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -102,7 +102,7 @@ public class NotificationRepository {
 
 	public Optional<AccountRow> account(UUID userId) {
 		return jdbc.query("""
-				SELECT u.role, u.email::text AS email, u.password_hash IS NOT NULL AS has_password, u.timezone,
+				SELECT u.role, u.email::text AS email, u.password_hash IS NOT NULL AS has_password, u.timezone, u.locale,
 				       EXISTS (SELECT 1 FROM user_identities g WHERE g.user_id = u.id AND g.provider = 'GOOGLE') AS google,
 				       o.name AS org_name, d.display_name AS discord_name, d.handle AS discord_handle,
 				       d.linked_at AS discord_linked_at
@@ -113,8 +113,13 @@ public class NotificationRepository {
 				(rs, i) -> new AccountRow(rs.getString("role"), rs.getString("email"), rs.getBoolean("has_password"),
 						rs.getBoolean("google"), rs.getString("timezone"), rs.getString("org_name"),
 						rs.getString("discord_name"), rs.getString("discord_handle"),
-						instant(rs, "discord_linked_at")),
+						instant(rs, "discord_linked_at"), rs.getString("locale")),
 				userId).stream().findFirst();
+	}
+
+	/** 알림 · DM · 메일 언어 바꾸기 (#161) */
+	public void saveLocale(UUID userId, String locale) {
+		jdbc.update("UPDATE users SET locale = ? WHERE id = ?", locale, userId);
 	}
 
 	/** 저장된 스위치 (없는 종류는 기본값) */
