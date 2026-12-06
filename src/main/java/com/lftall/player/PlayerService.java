@@ -5,7 +5,9 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -17,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
+import com.lftall.character.CharacterController.GameCharacter;
+import com.lftall.character.CharacterRepository;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.ListSort;
@@ -46,20 +50,27 @@ import tools.jackson.databind.json.JsonMapper;
  *   같은 칸 + 연락처(contact, 로그인한 사람에게만 — discord 와 같은 규칙) + 허락 메모(필수, 관리자만).
  *   만 14세 이상 확인 필수, 태어난 해로 14세 미만이 분명하면 400 UNDER_14. 사진은 그 관리자가 올린 파일.
  *   닉네임 중복 검사에서 빠짐 (본인이 같은 닉네임으로 가입 가능). 넘겨주기 = 가입 때 생긴 빈 프로필 대신 이 프로필을 그 회원에게 붙임
+ * - 주요 요원 · 영웅 · 챔피언 (#163): characters = 그 게임 목록의 id 최대 3개 (없는 id 400 INVALID_CHARACTER).
+ *   게임을 바꾸면 비움. 관리자가 지운 캐릭터는 프로필에 계속 보이고, 다음에 저장할 때 빠짐.
+ *   picks 는 예전 표시용 ("키리코 · 아나"), 아직 안 옮긴 프로필(characters null)은 예전 글 그대로
  */
 @Service
 public class PlayerService {
 
 	private static final int MAX_ITEMS = 30; // 팀 이력 · 성적 · 링크 · 다른 포지션 티어 각각
 	private static final int LIST_LIMIT = 500; // 선수 찾기 목록 최대 인원 (화면에서 거름)
+	private static final int MAX_CHARACTERS = 3; // 주요 요원 · 영웅 · 챔피언 (#163)
 	private static final int MIN_AGE = 14; // 대신 등록할 수 있는 나이 (14세 미만은 법정대리인 동의 필요)
 
 	private final PlayerRepository players;
+	private final CharacterRepository characters;
 	private final FileStorage storage;
 	private final JsonMapper json;
 
-	public PlayerService(PlayerRepository players, FileStorage storage, JsonMapper json) {
+	public PlayerService(PlayerRepository players, CharacterRepository characters, FileStorage storage,
+			JsonMapper json) {
 		this.players = players;
+		this.characters = characters;
 		this.storage = storage;
 		this.json = json;
 	}
@@ -96,19 +107,21 @@ public class PlayerService {
 	@Transactional(readOnly = true)
 	public List<PlayerSummary> list(ListSort sort) {
 		List<PlayerSummary> out = new ArrayList<>();
+		Map<String, Map<String, CharacterRepository.Row>> byGame = new HashMap<>(); // 게임별 캐릭터 목록 (한 번씩만 읽음)
 		for (PlayerData p : players.findListed(sort, LIST_LIMIT)) {
 			String game = Game.valueOf(p.game).label();
 			String region = Region.valueOf(p.region).label();
 			Boolean managed = p.managed ? Boolean.TRUE : null;
 			if (p.roles.contains("PLAYER")) {
+				List<GameCharacter> chars = resolve(p, byGame.computeIfAbsent(p.game, this::characterMap));
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "PLAYER", p.level, game, p.position,
-						p.subPositions, p.currentTier, region, p.career == null ? "" : p.career, p.picks, p.openToOffers, p.avatarUrl,
-						managed));
+						p.subPositions, p.currentTier, region, p.career == null ? "" : p.career, picksText(p, chars), chars,
+						p.openToOffers, p.avatarUrl, managed));
 			}
 			if (p.roles.contains("STAFF")) {
 				String career = p.staffCareer == null ? "" : p.staffCareer;
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "STAFF", p.level, game, p.staffPosition,
-						null, career, region, career, p.staffNote, p.openToOffers, p.avatarUrl, managed));
+						null, career, region, career, p.staffNote, null, p.openToOffers, p.avatarUrl, managed));
 			}
 		}
 		return out;
@@ -249,6 +262,7 @@ public class PlayerService {
 	 * null = 관리자 회원 수정 (사진은 지우기만)
 	 */
 	private void save(PlayerData p, Map<String, Object> body, UUID uploader) {
+		String oldGame = p.game;
 		if (body.containsKey("nickname")) {
 			String nick = text(body, "nickname", 30);
 			if (nick == null) {
@@ -274,7 +288,16 @@ public class PlayerService {
 		if (body.containsKey("staffPosition")) p.staffPosition = text(body, "staffPosition", 30);
 		if (body.containsKey("staffCareer")) p.staffCareer = text(body, "staffCareer", 100);
 		if (body.containsKey("staffNote")) p.staffNote = text(body, "staffNote", 300);
-		if (body.containsKey("picks")) p.picks = text(body, "picks", 100);
+		if (body.containsKey("picks")) p.picks = text(body, "picks", 100); // 예전 웹 (#163 전) — 다음 자동 갱신 때 옮김
+		if (body.containsKey("characters")) {
+			p.characters = pickCharacters(body.get("characters"), p.game);
+		}
+		else if (!Objects.equals(oldGame, p.game)) {
+			p.characters = new ArrayList<>(); // 게임이 바뀌면 그 게임 캐릭터가 아님
+		}
+		else if (p.characters != null && !p.characters.isEmpty()) {
+			p.characters = activeOnly(p.game, p.characters); // 관리자가 지운 캐릭터는 저장할 때 빠짐
+		}
 		if (body.containsKey("peakTier")) p.peakTier = text(body, "peakTier", 100);
 		if (body.containsKey("level")) {
 			String v = text(body, "level", 10);
@@ -366,16 +389,94 @@ public class PlayerService {
 		if (canSeeContact && p.userId != null) {
 			discord = players.discordHandle(p.userId).orElse(null);
 		}
+		List<GameCharacter> chars = resolve(p, p.game == null || p.characters == null || p.characters.isEmpty()
+				? Map.of() : characterMap(p.game, p.characters));
 		return new PlayerProfile(p.id.toString(), p.nickname, p.realName, p.birthYear,
 				p.game == null ? null : Game.valueOf(p.game).label(), p.roles,
 				p.position, p.subPositions, p.currentTier, p.tierDivision, p.subTiers,
-				p.staffPosition, p.staffCareer, p.staffNote, p.picks, p.peakTier,
+				p.staffPosition, p.staffCareer, p.staffNote, picksText(p, chars), chars, p.peakTier,
 				p.level, p.region == null ? null : Region.valueOf(p.region).label(), p.career, p.bio,
 				p.teamHistory, p.awards, p.links, p.avatarUrl, p.highlightThumbUrl,
 				p.openToOffers, discord, p.views, p.updatedAt,
 				p.firstSavedAt == null ? Boolean.TRUE : null,
 				p.userId == null ? null : players.clanBadge(p.userId, p.game).orElse(null),
 				p.managed ? Boolean.TRUE : null, p.managed && canSeeContact ? p.contact : null);
+	}
+
+	// ─────────── 주요 요원 · 영웅 · 챔피언 (#163) ───────────
+
+	/** PATCH characters: 그 게임 목록의 id 최대 3개 (겹치면 한 번). 없는 id → 400 INVALID_CHARACTER, 지운 캐릭터는 조용히 뺌 */
+	private List<String> pickCharacters(Object value, String game) {
+		if (value == null) {
+			return new ArrayList<>();
+		}
+		if (!(value instanceof List<?> list) || list.stream().anyMatch(v -> !(v instanceof String))) {
+			throw invalid("characters 는 캐릭터 id 목록입니다");
+		}
+		LinkedHashSet<String> ids = new LinkedHashSet<>();
+		list.forEach(v -> ids.add(((String) v).trim()));
+		if (ids.size() > MAX_CHARACTERS) {
+			throw invalid("주요 캐릭터는 " + MAX_CHARACTERS + "개까지 고를 수 있습니다");
+		}
+		if (ids.isEmpty()) {
+			return new ArrayList<>();
+		}
+		if (game == null) {
+			throw invalid("게임을 먼저 골라 주세요");
+		}
+		Map<String, CharacterRepository.Row> rows = characterMap(game, ids);
+		List<String> out = new ArrayList<>();
+		for (String id : ids) {
+			CharacterRepository.Row r = rows.get(id);
+			if (r == null) {
+				throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CHARACTER", "목록에 없는 캐릭터입니다: " + id);
+			}
+			if (!r.deleted()) {
+				out.add(id);
+			}
+		}
+		return out;
+	}
+
+	private List<String> activeOnly(String game, List<String> ids) {
+		if (game == null) {
+			return new ArrayList<>();
+		}
+		Map<String, CharacterRepository.Row> rows = characterMap(game, ids);
+		return new ArrayList<>(ids.stream().filter(id -> rows.containsKey(id) && !rows.get(id).deleted()).toList());
+	}
+
+	/** slug → 캐릭터 (지운 것 포함) */
+	private Map<String, CharacterRepository.Row> characterMap(String game, java.util.Collection<String> ids) {
+		Map<String, CharacterRepository.Row> out = new HashMap<>();
+		characters.findAll(game, ids).forEach(r -> out.put(r.slug(), r));
+		return out;
+	}
+
+	/** 그 게임 전체 (선수 찾기 목록용) */
+	private Map<String, CharacterRepository.Row> characterMap(String game) {
+		Map<String, CharacterRepository.Row> out = new HashMap<>();
+		if (game != null) {
+			characters.all(game).forEach(r -> out.put(r.slug(), r));
+		}
+		return out;
+	}
+
+	/** 고른 순서대로. 지운 캐릭터도 보여 줌 (저장할 때 빠짐), 목록에 아예 없는 id 는 뺌 */
+	private static List<GameCharacter> resolve(PlayerData p, Map<String, CharacterRepository.Row> rows) {
+		if (p.characters == null) {
+			return List.of();
+		}
+		return p.characters.stream().map(rows::get).filter(Objects::nonNull)
+				.map(r -> new GameCharacter(r.slug(), r.nameKo(), r.nameEn(), null)).toList();
+	}
+
+	/** 예전 표시용 picks: 옮긴 프로필은 "키리코 · 아나", 아직 안 옮긴 건 예전 글 그대로 */
+	private static String picksText(PlayerData p, List<GameCharacter> chars) {
+		if (p.characters == null) {
+			return p.picks;
+		}
+		return chars.isEmpty() ? null : String.join(" · ", chars.stream().map(GameCharacter::name).toList());
 	}
 
 	/** 선수 찾기에 나오는 조건: 게임 · 지역 · 레벨 + 선수면 포지션 · 티어, 스태프면 직무 */

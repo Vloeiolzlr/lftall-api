@@ -45,7 +45,8 @@ public class PlayerRepository {
 		String staffPosition;
 		String staffCareer;
 		String staffNote;
-		String picks;
+		String picks;             // 예전 자유 입력 (#163 전). characters 가 null 이면 아직 안 옮긴 것
+		List<String> characters;  // 고른 캐릭터 slug (#163, 최대 3개). null = 예전 글을 아직 안 옮김
 		String peakTier;
 		String level;
 		String region;
@@ -166,7 +167,7 @@ public class PlayerRepository {
 				UPDATE player_profiles SET
 				    nickname = ?, real_name = ?, birth_year = ?, game = ?, roles = string_to_array(?, ','),
 				    position = ?, sub_positions = ?, current_tier = ?, tier_division = ?, sub_tiers = ?::jsonb,
-				    staff_position = ?, staff_career = ?, staff_note = ?, picks = ?, peak_tier = ?,
+				    staff_position = ?, staff_career = ?, staff_note = ?, picks = ?, characters = ?::text[], peak_tier = ?,
 				    level = ?, region = ?, career = ?, bio = ?,
 				    team_history = ?::jsonb, awards = ?::jsonb, links = ?::jsonb,
 				    avatar_url = ?, highlight_thumb_url = ?, open_to_offers = ?, listed = ?,
@@ -174,7 +175,8 @@ public class PlayerRepository {
 				WHERE id = ?""",
 				p.nickname, p.realName, p.birthYear, p.game, String.join(",", p.roles),
 				p.position, p.subPositions, p.currentTier, p.tierDivision, json.writeValueAsString(p.subTiers),
-				p.staffPosition, p.staffCareer, p.staffNote, p.picks, p.peakTier,
+				p.staffPosition, p.staffCareer, p.staffNote, p.picks,
+				p.characters == null ? null : p.characters.toArray(String[]::new), p.peakTier,
 				p.level, p.region, p.career, p.bio,
 				json.writeValueAsString(p.teamHistory), json.writeValueAsString(p.awards),
 				json.writeValueAsString(p.links),
@@ -242,6 +244,8 @@ public class PlayerRepository {
 		p.staffCareer = rs.getString("staff_career");
 		p.staffNote = rs.getString("staff_note");
 		p.picks = rs.getString("picks");
+		var chars = rs.getArray("characters");
+		p.characters = chars == null ? null : new ArrayList<>(Arrays.asList((String[]) chars.getArray()));
 		p.peakTier = rs.getString("peak_tier");
 		p.level = rs.getString("level");
 		p.region = rs.getString("region");
