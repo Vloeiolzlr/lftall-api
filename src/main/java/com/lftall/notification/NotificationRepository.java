@@ -15,7 +15,9 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.common.Lang;
 import com.lftall.notification.DeliveryService.Created;
+import com.lftall.notification.NotificationService.Reader;
 import com.lftall.notification.NotificationDtos.AlertPref;
 import com.lftall.notification.NotificationDtos.AppNotification;
 
@@ -86,14 +88,15 @@ public class NotificationRepository {
 		return jdbc.update("UPDATE notifications SET read_at = now() WHERE user_id = ? AND read_at IS NULL", userId);
 	}
 
-	/** 받는 사람들의 시간대 (문구의 경기 시각을 각자 시간대로) */
-	public Map<UUID, ZoneId> zones(Collection<UUID> userIds) {
-		var out = new HashMap<UUID, ZoneId>();
+	/** 받는 사람들의 시간대 · 언어 (문구의 경기 시각은 각자 시간대로, 문구는 각자 언어로 — L-4 #161) */
+	public Map<UUID, Reader> readers(Collection<UUID> userIds) {
+		var out = new HashMap<UUID, Reader>();
 		if (userIds.isEmpty()) {
 			return out;
 		}
-		jdbc.query("SELECT id, timezone FROM users WHERE id = ANY (?::uuid[])", rs -> {
-			out.put(rs.getObject("id", UUID.class), zone(rs.getString("timezone")));
+		jdbc.query("SELECT id, timezone, locale FROM users WHERE id = ANY (?::uuid[])", rs -> {
+			out.put(rs.getObject("id", UUID.class),
+					new Reader(zone(rs.getString("timezone")), Lang.of(rs.getString("locale"))));
 		}, (Object) userIds.stream().map(UUID::toString).toArray(String[]::new));
 		return out;
 	}

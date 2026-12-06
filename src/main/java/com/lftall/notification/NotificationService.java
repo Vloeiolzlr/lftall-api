@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.common.Lang;
 import com.lftall.common.error.ApiException;
 import com.lftall.notification.DeliveryService.Extras;
 import com.lftall.notification.NotificationDtos.AccountSettings;
@@ -39,8 +40,45 @@ public class NotificationService {
 
 	static final int PAGE = 50;
 
-	/** 알림 문구 — 제목 · 본문(없으면 null) */
-	public record Msg(String title, String body) {
+	/** 알림 문구 — 제목 · 본문(없으면 null) · 버튼 글자(null 이면 send 의 cta 를 받는 사람 언어로) */
+	public record Msg(String title, String body, String cta) {
+		public Msg(String title, String body) {
+			this(title, body, null);
+		}
+	}
+
+	/** 받는 사람 — 시간대 · 언어 (L-4 #161). 같은 시간대 · 언어끼리는 문구를 한 번만 만듦 */
+	public record Reader(ZoneId zone, Lang lang) {
+		static final Reader DEFAULT = new Reader(NotificationRepository.zone(null), Lang.KO);
+	}
+
+	/** 알림 버튼 글자 영어판 — send 에 넘기는 한국어 cta 그대로 찾음. 없는 건 한국어 그대로 */
+	static final Map<String, String> CTA_EN = Map.ofEntries(
+			Map.entry("신청함에서 보기", "View in inbox"),
+			Map.entry("LFTALL 열기", "Open LFTALL"),
+			Map.entry("결과 보기", "View result"),
+			Map.entry("공고 보기", "View posting"),
+			Map.entry("공유한 대회 보기", "View shared tournament"),
+			Map.entry("공지 보기", "View notice"),
+			Map.entry("구단 관리 보기", "Manage team"),
+			Map.entry("구단 정보 보기", "View team info"),
+			Map.entry("내용 보기", "View details"),
+			Map.entry("대회 게시판 보기", "View tournaments"),
+			Map.entry("대회 보기", "View tournament"),
+			Map.entry("디스코드 보기", "View Discord"),
+			Map.entry("명단 정하기", "Set lineup"),
+			Map.entry("소명하기", "Respond"),
+			Map.entry("알림 보기", "View notifications"),
+			Map.entry("요청 보기", "View requests"),
+			Map.entry("지원자 보기", "View applicants"),
+			Map.entry("클랜 관리 보기", "Manage clan"),
+			Map.entry("클랜 보기", "View clan"),
+			Map.entry("클랜대전 보기", "View clan wars"),
+			Map.entry("프로필 보기", "View profile"),
+			Map.entry("확인하기", "Check"));
+
+	static String cta(String ko, Lang lang) {
+		return ko == null || lang == Lang.KO ? ko : CTA_EN.getOrDefault(ko, ko);
 	}
 
 	/** 역할별 스위치 기본값 — 이메일은 전부 꺼짐 (8-6), 회원이 켜야 감 */
@@ -81,22 +119,46 @@ public class NotificationService {
 		send(to, actor, kind, href, cta, text, Extras.NONE);
 	}
 
-	/** extras: DM · 이메일에만 덧붙일 것 (신청자 디스코드 · 클랜 초대 링크 · 공고 연락 이메일) */
+	/** 한국어만 있는 문구 — 언어와 상관없이 같은 글 (버튼 글자만 받는 사람 언어로) */
 	@Transactional
 	public void send(Collection<UUID> to, UUID actor, String kind, String href, String cta,
 			Function<ZoneId, Msg> text, Extras extras) {
+		deliver(to, actor, kind, href, cta, r -> text.apply(r.zone()), extras);
+	}
+
+	/** 받는 사람 언어별 문구 (L-4 #161) */
+	@Transactional
+	public void sendIn(Collection<UUID> to, UUID actor, String kind, String href, String cta,
+			Function<Reader, Msg> text) {
+		deliver(to, actor, kind, href, cta, text, Extras.NONE);
+	}
+
+	/**
+	 * 받는 사람마다 그 사람 시간대 · 언어로 문구를 만듦. extras: DM · 이메일에만 덧붙일 것 (신청자 디스코드 · 클랜 초대 링크 ·
+	 * 공고 연락 이메일). href 는 언어 없는 주소 그대로 저장 — 웹이 화면 언어에 맞춰 열고, DM · 이메일 링크는 보낼 때 /en 을 붙임
+	 */
+	@Transactional
+	public void sendIn(Collection<UUID> to, UUID actor, String kind, String href, String cta,
+			Function<Reader, Msg> text, Extras extras) {
+		deliver(to, actor, kind, href, cta, text, extras);
+	}
+
+	private void deliver(Collection<UUID> to, UUID actor, String kind, String href, String cta,
+			Function<Reader, Msg> text, Extras extras) {
 		var users = new LinkedHashSet<UUID>(to);
 		users.remove(null);
 		users.remove(actor);
 		if (users.isEmpty()) {
 			return;
 		}
-		Map<UUID, ZoneId> zones = notifications.zones(users);
-		var cache = new LinkedHashMap<ZoneId, Msg>();
+		Map<UUID, Reader> readers = notifications.readers(users);
+		var cache = new LinkedHashMap<Reader, Msg>();
 		var rows = new ArrayList<NewNotification>();
 		for (UUID u : users) {
-			Msg m = cache.computeIfAbsent(zones.getOrDefault(u, NotificationRepository.zone(null)), text);
-			rows.add(new NewNotification(u, kind, m.title(), m.body(), href, cta));
+			Reader r = readers.getOrDefault(u, Reader.DEFAULT);
+			Msg m = cache.computeIfAbsent(r, text);
+			rows.add(new NewNotification(u, kind, m.title(), m.body(), href,
+					m.cta() != null ? m.cta() : cta(cta, r.lang())));
 		}
 		deliveries.enqueue(kind, notifications.insert(rows), extras);
 	}
