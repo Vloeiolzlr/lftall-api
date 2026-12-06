@@ -2,6 +2,7 @@ package com.lftall.common.error;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,15 +11,21 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.servlet.HandlerMapping;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lftall.auth.SessionService.AuthSession;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * 컨트롤러에서 난 에러를 모두 { code, message } 로 통일합니다 (프론트 ApiError 가 code 로 분기).
@@ -29,6 +36,12 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 public class GlobalExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+	private final ErrorAlerter alerter;
+
+	public GlobalExceptionHandler(ErrorAlerter alerter) {
+		this.alerter = alerter;
+	}
 
 	/** 에러 응답 바디. fields 는 검증 실패일 때만 들어감 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
@@ -77,14 +90,24 @@ public class GlobalExceptionHandler {
 	}
 
 	// 나머지. Spring 표준 에러(없는 주소 404 · 메서드 405 · 파라미터 빠짐 400 …)는 그 상태 그대로,
-	// 그 밖의 에러는 500 — 원인은 로그에만, 응답엔 숨김
+	// 그 밖의 에러는 500 — 원인은 로그 · #api-에러 디스코드 채널에만 (#158), 응답엔 숨김
 	@ExceptionHandler(Exception.class)
-	ResponseEntity<ErrorBody> other(Exception e) {
+	ResponseEntity<ErrorBody> other(Exception e, HttpServletRequest req) {
 		HttpStatusCode status = (e instanceof ErrorResponse r) ? r.getStatusCode() : HttpStatusCode.valueOf(500);
 		if (status.is5xxServerError()) {
 			log.error("처리하지 못한 에러", e);
+			// 주소는 쿼리 빼고, 묶는 기준은 /api/players/{id} 처럼 id 를 뺀 모양
+			Object pattern = req.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+			alerter.api(e, req.getMethod() + " " + req.getRequestURI(),
+					pattern == null ? null : req.getMethod() + " " + pattern, userId());
 		}
 		return ResponseEntity.status(status).body(new ErrorBody(code(status), message(status)));
+	}
+
+	/** 로그인한 회원 id (없으면 null) */
+	private static UUID userId() {
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+		return auth != null && auth.getPrincipal() instanceof AuthSession s ? s.userId() : null;
 	}
 
 	private static String code(HttpStatusCode status) {
