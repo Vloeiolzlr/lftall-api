@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 
+import com.lftall.common.Lang;
 import com.lftall.common.mail.Mailer;
 import com.lftall.common.mail.Mailer.Mail;
 import com.lftall.discord.DiscordClient;
@@ -48,6 +49,9 @@ public class DeliveryService {
 			NotificationDtos.REPORT, 0xEF4444); // 빨강
 
 	static final String DM_FOOTER = "LFTALL · 알림 설정에서 끌 수 있어요";
+	static final String DM_FOOTER_EN = "LFTALL · You can turn these off in notification settings";
+	/** 받은 신청 DM 에 붙는 신청자 디스코드 줄 (Notifier) — 영어 회원에게는 앞말만 바꿈 */
+	static final String APPLICANT_DISCORD = "신청자 디스코드: ";
 
 	static final int MAX_ATTEMPTS = 4;
 	static final int BATCH = 50;
@@ -228,33 +232,36 @@ public class DeliveryService {
 
 	/** 박스 위 한 줄 = 제목 (휴대폰 알림에 보임), 박스 = 제목(누르면 사이트) · 본문 · 덧붙임 줄, 아래 = 안내 + 알림 시각 */
 	Dm dm(Content c, String note, String invite, Instant at) {
-		String link = webUrl + c.href();
+		Lang lang = Lang.of(c.locale());
+		String link = webUrl + lang.path(c.href());
 		var body = new StringBuilder(c.body() == null ? "" : c.body());
-		line(body, note);
+		line(body, note(note, lang));
 		var buttons = new ArrayList<Button>();
 		buttons.add(new Button(c.cta(), link));
 		if (invite != null) {
-			buttons.add(new Button("클랜 디스코드 참가", invite));
+			buttons.add(new Button(lang.pick("클랜 디스코드 참가", "Join clan Discord"), invite));
 		}
 		// 디스코드는 인터넷에서 열리는 https 그림만 보여 줌 → 배포 뒤에만 로고
 		String icon = webUrl.startsWith("https://") ? webUrl + "/brand/lftall-mark-512.png" : null;
 		return new Dm(c.title(), c.title(), body.toString().strip(), COLORS.getOrDefault(c.kind(), 0x22D3EE), link,
-				DM_FOOTER, icon, at, List.copyOf(buttons));
+				lang.pick(DM_FOOTER, DM_FOOTER_EN), icon, at, List.copyOf(buttons));
 	}
 
 	Mail mail(String to, Content c, String note, String invite) {
-		String link = webUrl + c.href();
+		Lang lang = Lang.of(c.locale());
+		String link = webUrl + lang.path(c.href());
+		String inviteLine = invite == null ? null
+				: lang.pick("클랜 디스코드 초대 링크: ", "Clan Discord invite link: ") + invite;
+		note = note(note, lang);
 		var text = new StringBuilder(c.title());
 		line(text, c.body());
 		line(text, note);
-		if (invite != null) {
-			line(text, "클랜 디스코드 초대 링크: " + invite);
-		}
+		line(text, inviteLine);
 		text.append("\n\n").append(c.cta()).append(": ").append(link);
 
 		var html = new StringBuilder("<div style=\"font-family:sans-serif;font-size:15px;line-height:1.6\">")
 				.append("<p style=\"font-size:17px;font-weight:700\">").append(esc(c.title())).append("</p>");
-		for (String p : new String[] { c.body(), note, invite == null ? null : "클랜 디스코드 초대 링크: " + invite }) {
+		for (String p : new String[] { c.body(), note, inviteLine }) {
 			if (p != null && !p.isBlank()) {
 				html.append("<p>").append(esc(p)).append("</p>");
 			}
@@ -263,8 +270,17 @@ public class DeliveryService {
 				.append("\" style=\"display:inline-block;padding:10px 16px;background:#111;color:#fff;"
 						+ "border-radius:8px;text-decoration:none\">")
 				.append(esc(c.cta())).append("</a></p>")
-				.append("<p style=\"color:#888;font-size:13px\">알림 설정에서 이메일 알림을 끌 수 있어요.</p></div>");
+				.append("<p style=\"color:#888;font-size:13px\">")
+				.append(lang.pick("알림 설정에서 이메일 알림을 끌 수 있어요.", "You can turn off email alerts in notification settings."))
+				.append("</p></div>");
 		return new Mail(to, "[LFTALL] " + c.title(), text.toString(), html.toString());
+	}
+
+	/** 덧붙임 줄 — 영어 회원이면 "신청자 디스코드: " 앞말만 영어로 (디스코드 아이디는 그대로) */
+	private static String note(String note, Lang lang) {
+		return note != null && lang == Lang.EN && note.startsWith(APPLICANT_DISCORD)
+				? "Applicant's Discord: " + note.substring(APPLICANT_DISCORD.length())
+				: note;
 	}
 
 	private static void line(StringBuilder s, String text) {

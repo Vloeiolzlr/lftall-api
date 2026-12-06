@@ -15,7 +15,9 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.common.Lang;
 import com.lftall.notification.DeliveryService.Created;
+import com.lftall.notification.NotificationService.Reader;
 import com.lftall.notification.NotificationDtos.AlertPref;
 import com.lftall.notification.NotificationDtos.AppNotification;
 
@@ -35,7 +37,7 @@ public class NotificationRepository {
 
 	/** 설정 화면용 회원 정보 */
 	record AccountRow(String role, String email, boolean hasPassword, boolean google, String zone,
-			String orgName, String discordName, String discordHandle, Instant discordLinkedAt) {
+			String orgName, String discordName, String discordHandle, Instant discordLinkedAt, String locale) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -86,14 +88,15 @@ public class NotificationRepository {
 		return jdbc.update("UPDATE notifications SET read_at = now() WHERE user_id = ? AND read_at IS NULL", userId);
 	}
 
-	/** 받는 사람들의 시간대 (문구의 경기 시각을 각자 시간대로) */
-	public Map<UUID, ZoneId> zones(Collection<UUID> userIds) {
-		var out = new HashMap<UUID, ZoneId>();
+	/** 받는 사람들의 시간대 · 언어 (문구의 경기 시각은 각자 시간대로, 문구는 각자 언어로 — L-4 #161) */
+	public Map<UUID, Reader> readers(Collection<UUID> userIds) {
+		var out = new HashMap<UUID, Reader>();
 		if (userIds.isEmpty()) {
 			return out;
 		}
-		jdbc.query("SELECT id, timezone FROM users WHERE id = ANY (?::uuid[])", rs -> {
-			out.put(rs.getObject("id", UUID.class), zone(rs.getString("timezone")));
+		jdbc.query("SELECT id, timezone, locale FROM users WHERE id = ANY (?::uuid[])", rs -> {
+			out.put(rs.getObject("id", UUID.class),
+					new Reader(zone(rs.getString("timezone")), Lang.of(rs.getString("locale"))));
 		}, (Object) userIds.stream().map(UUID::toString).toArray(String[]::new));
 		return out;
 	}
@@ -102,7 +105,7 @@ public class NotificationRepository {
 
 	public Optional<AccountRow> account(UUID userId) {
 		return jdbc.query("""
-				SELECT u.role, u.email::text AS email, u.password_hash IS NOT NULL AS has_password, u.timezone,
+				SELECT u.role, u.email::text AS email, u.password_hash IS NOT NULL AS has_password, u.timezone, u.locale,
 				       EXISTS (SELECT 1 FROM user_identities g WHERE g.user_id = u.id AND g.provider = 'GOOGLE') AS google,
 				       o.name AS org_name, d.display_name AS discord_name, d.handle AS discord_handle,
 				       d.linked_at AS discord_linked_at
@@ -113,8 +116,13 @@ public class NotificationRepository {
 				(rs, i) -> new AccountRow(rs.getString("role"), rs.getString("email"), rs.getBoolean("has_password"),
 						rs.getBoolean("google"), rs.getString("timezone"), rs.getString("org_name"),
 						rs.getString("discord_name"), rs.getString("discord_handle"),
-						instant(rs, "discord_linked_at")),
+						instant(rs, "discord_linked_at"), rs.getString("locale")),
 				userId).stream().findFirst();
+	}
+
+	/** 알림 · DM · 메일 언어 바꾸기 (#161) */
+	public void saveLocale(UUID userId, String locale) {
+		jdbc.update("UPDATE users SET locale = ? WHERE id = ?", locale, userId);
 	}
 
 	/** 저장된 스위치 (없는 종류는 기본값) */

@@ -401,6 +401,7 @@
 - [x] 소셜 첫 가입 때 회원 종류 고르기 — 처음 보는 구글 · 디스코드 계정은 계정을 바로 만들지 않고 V38 `oauth_signups` 에 30분 대기 (토큰 SHA-256, httpOnly 쿠키 `lftall_oauth_signup`) → 프론트 `/signup/social?next=` 로 보냄. `GET /api/auth/oauth/signup` → `{ provider, email, name, role? }` (없거나 지났으면 404 `OAUTH_SIGNUP_EXPIRED`), `POST /api/auth/oauth/signup { role, nickname?, mainGameTitle?, orgName?, gameTitles?, hostName?, agreedToTerms }` → 201 AuthTokens + 세션 쿠키 (관리자 400 `INVALID_ROLE`, 약관 400 `TERMS_REQUIRED`, 그새 같은 이메일 가입 409 `EMAIL_TAKEN`, 이름 비면 소셜 이름, 구단이면 orgs 줄). 약관 동의 시각 = 고르는 화면 가입 시각. `?role=PLAYER|ORG|HOST` 는 처음 선택값으로만. 기존 회원 · 같은 이메일 연결 · 디스코드 서버 입장은 그대로. 지난 대기는 `SessionPurgeJob` 이 정리. `OAuthLoginTest` · `HostRoleFlowTest` (#154, 프론트 lftall-web 따로 · 웹 먼저 배포)
 - [x] 목록 최신순 · 인기순 정렬 — `GET /api/players` · `/api/postings` · `/api/recruits` · `/api/tournaments` 에 `?sort=latest|popular` (응답 모양 그대로, 안 보내면 지금 순서, 그 밖의 값 400 `VALIDATION_FAILED`, `common/ListSort`). 인기순 = 누적 조회수 많은 순, 같으면 최신순. 선수 · 클랜 모집 기본 = 최신순(선수는 최근 수정순), 공고 · 대회 기본 = 마감 임박순, 공고 · 대회는 어떤 정렬이든 모집 중 먼저, latest = 최근 등록순. 대회 조회수 V39 `tournaments.views` — 공개 글을 등록자 말고 다른 사람이 열면 +1, 조회수만 바뀌면 `updated_at` 그대로 (트리거). `ListSortFlowTest` (#156, 프론트 lftall-web 따로)
 - [x] 에러 → 디스코드 비공개 채널 바로 알림 — `common/error/ErrorAlerter` (같은 에러 10분에 한 번 + 「그동안 N번 더」, 채널마다 시간당 30건 + 「상한으로 N건 생략」, 전용 스레드에서 보냄, 이메일 가림, 기억은 메모리만). 처리 못 한 500 (`GlobalExceptionHandler`, 주소는 쿼리 빼고 · 묶음은 `GET /api/players/{id}` 모양 · 로그인 회원 id) · 예약 작업 실패 (`SchedulingConfig` 의 스케줄러 ErrorHandler) → #api-에러 (`DISCORD_API_ERROR_CHANNEL_ID`). 웹 화면 에러 `POST /api/client-errors { kind: PAGE|GLOBAL, message, digest?, path }` → 늘 204, 로그인 없이, IP 당 10분 5건, 브라우저 이름 · OS 만 → #웹-에러 (`DISCORD_WEB_ERROR_CHANNEL_ID`). 채널 id 가 비면 안 보냄. `ErrorAlerterTest` · `ErrorAlertFlowTest` (#158, 프론트 lftall-web 따로 · api 먼저 배포)
+- [x] L-4 회원 언어 · 영어 알림 — V40 `users.locale` (`ko` · `en`, 기본 `ko`, 기존 회원 전부 ko). 가입 · 소셜 가입 · 가입 코드 요청 body 에 선택 `locale`, `GET /api/me/settings` 에 `locale`, `PATCH /api/me/settings/locale { locale }` → 204 (그 밖의 값 400 `VALIDATION_FAILED`). 알림은 받는 사람 시간대 · 언어로 만듦 (`NotificationService.sendIn` · `Reader`), 버튼 글자는 `CTA_EN`, 값 이름(게임 · 포지션 · 티어 · 경기 방식)은 `common/Labels` (웹 `labels.ts` 와 같은 이름). 영어 시각 `Oct 11 (Sun) 20:00 KST`. 알림 링크는 언어 없이 저장 (웹이 화면 언어로 엶), DM · 이메일 링크 · 안내 문구는 받는 사람 언어 (영어 = `/en` 붙임). 가입 코드 · 비밀번호 재설정 메일도 언어대로. 그대로 한국어: 예전 알림, 회원 · 운영팀이 쓴 글, 관리자 알림 · 메일, 디스코드 공개 채널. `LocaleFlowTest` (#161, 프론트 lftall-web 따로 · api 먼저 배포)
 ## 진행 중
 - (없음)
 
@@ -414,5 +415,5 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-06
-- 한 일: 에러 → 디스코드 #api-에러 · #웹-에러 알림 (#158)
-- 남은 것: 서버 .env.prod 에 채널 id 두 줄 넣고 배포, 프론트(lftall-web) error.tsx · global-error.tsx 에서 보고
+- 한 일: L-4 회원 언어 · 영어 알림 · DM · 이메일 (#161)
+- 남은 것: 배포 뒤 프론트(lftall-web) — 가입 · 코드 요청에 locale 보내기, 로그인 중 언어 바꾸면 PATCH /api/me/settings/locale, 설정에 「알림 언어」 줄

@@ -15,6 +15,7 @@ import com.lftall.auth.AuthDtos.AuthUser;
 import com.lftall.auth.AuthDtos.OAuthSignupBody;
 import com.lftall.auth.AuthDtos.SignupBody;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Lang;
 import com.lftall.common.error.ApiException;
 import com.lftall.player.PlayerService;
 
@@ -72,6 +73,7 @@ public class AuthService {
 			codeId = codes.check(email, EmailCodeService.Purpose.SIGNUP, body.emailCode());
 		}
 		User user = new User(email, encoder.encode(body.password()), body.role(), displayName(body, email));
+		user.useLocale(body.locale());
 		user.agreeToTerms(Instant.now());
 		try {
 			users.saveAndFlush(user);
@@ -121,6 +123,7 @@ public class AuthService {
 				: p.email().substring(0, p.email().indexOf('@'));
 		int max = body.role() == User.Role.PLAYER ? 30 : 50; // 선수 닉네임 30자 · 구단 · 주최자 이름 50자
 		User user = new User(p.email(), null, body.role(), name.length() > max ? name.substring(0, max) : name);
+		user.useLocale(body.locale());
 		user.agreeToTerms(Instant.now());
 		try {
 			users.saveAndFlush(user);
@@ -145,12 +148,12 @@ public class AuthService {
 		return new LoggedIn(sessions.create(user.getId(), userAgent, ip), user);
 	}
 
-	/** 가입 인증 코드 메일 (#104). 이미 가입된 이메일이면 409 (가입 화면도 같은 걸 알려 줌) */
-	public void sendSignupCode(String email) {
+	/** 가입 인증 코드 메일 (#104). 이미 가입된 이메일이면 409 (가입 화면도 같은 걸 알려 줌). locale = 가입 화면 언어 (#161) */
+	public void sendSignupCode(String email, String locale) {
 		if (users.existsByEmail(email.trim())) {
 			throw new ApiException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "이미 가입된 이메일입니다");
 		}
-		codes.send(email, EmailCodeService.Purpose.SIGNUP, null);
+		codes.send(email, EmailCodeService.Purpose.SIGNUP, null, Lang.of(locale));
 	}
 
 	@Transactional
@@ -168,7 +171,8 @@ public class AuthService {
 			// 인증 전에 가입한 이메일 회원 (#104) — 코드 메일을 보내고 403, 코드와 같이 다시 로그인하면 인증 · 로그인
 			if (emailCode == null || emailCode.isBlank()) {
 				try {
-					codes.send(user.getEmail(), EmailCodeService.Purpose.LOGIN, user.getDisplayName());
+					codes.send(user.getEmail(), EmailCodeService.Purpose.LOGIN, user.getDisplayName(),
+							Lang.of(user.getLocale()));
 				}
 				catch (ApiException e) { // 1분 안에 다시 누름 · 하루 횟수 · 메일 실패 — 이미 보낸 코드를 쓰면 됨
 				}

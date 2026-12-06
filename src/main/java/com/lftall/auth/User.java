@@ -49,6 +49,10 @@ public class User {
 	@Column(nullable = false)
 	private String timezone = "Asia/Seoul";
 
+	/** 알림 · DM · 메일 언어 ko · en (#161) */
+	@Column(nullable = false)
+	private String locale = "ko";
+
 	@Column(nullable = false)
 	private boolean marketingOptIn;
 
@@ -70,6 +74,16 @@ public class User {
 		this.passwordHash = passwordHash;
 		this.role = role;
 		this.displayName = displayName;
+	}
+
+	/** 가입할 때 화면 언어 (#161) — 비었거나 모르는 값은 ko */
+	public void useLocale(String locale) {
+		this.locale = com.lftall.common.Lang.of(locale).code();
+	}
+
+	/** 메일 · 알림 언어 (ko · en) */
+	public String getLocale() {
+		return locale;
 	}
 
 	public void agreeToTerms(Instant at) {

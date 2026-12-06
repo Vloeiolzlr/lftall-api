@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.notification.NotificationDtos.AccountSettings;
 import com.lftall.notification.NotificationDtos.AlertForm;
+import com.lftall.notification.NotificationDtos.LocaleForm;
 import com.lftall.notification.NotificationDtos.AppNotification;
 
 /**
@@ -60,6 +61,13 @@ public class NotificationController {
 	@PreAuthorize("isAuthenticated()")
 	public AccountSettings settings(@AuthenticationPrincipal AuthSession me) {
 		return notifications.settings(me);
+	}
+
+	/** 알림 · DM · 메일 언어 (#161) — 로그인한 채 언어 버튼을 누르거나 설정에서 바꿀 때 */
+	@PatchMapping("/api/me/settings/locale")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void updateLocale(@RequestBody(required = false) LocaleForm form, @AuthenticationPrincipal AuthSession me) {
+		notifications.updateLocale(me, form);
 	}
 
 	@PatchMapping("/api/me/settings/alerts")
