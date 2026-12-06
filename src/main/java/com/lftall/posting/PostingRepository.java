@@ -17,6 +17,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.common.ListSort;
+
 /**
  * postings · orgs 표 읽기 · 쓰기 (SQL 직접). sections(jsonb)는 JSON 문자열로 주고받음.
  * 값은 DB 모양 그대로(게임 OW2 · 지역 KR) — 화면 표시값으로 바꾸는 건 PostingService.
@@ -168,14 +170,22 @@ public class PostingRepository {
 		jdbc.update("UPDATE postings SET views = views + 1 WHERE id = ?", id);
 	}
 
-	/** GET /api/postings — 모집 중 먼저, 마감 임박순(상시모집은 뒤), 같으면 최근 등록순 */
-	public List<PostingData> search(ListFilter f, int page, int size) {
+	/**
+	 * GET /api/postings — 어떤 정렬이든 모집 중 먼저. 그다음
+	 * 기본 = 마감 임박순(상시모집은 뒤) · LATEST = 최근 등록순 · POPULAR = 조회수순, 같으면 최근 등록순
+	 */
+	public List<PostingData> search(ListFilter f, ListSort sort, int page, int size) {
 		var args = new ArrayList<Object>();
 		String where = where(f, args);
 		args.add(size);
 		args.add((long) page * size);
+		String then = switch (sort) {
+			case LATEST -> "p.created_at DESC, p.id";
+			case POPULAR -> "p.views DESC, p.created_at DESC, p.id";
+			case DEFAULT -> "p.deadline NULLS LAST, p.created_at DESC, p.id";
+		};
 		return jdbc.query(SELECT + " WHERE " + where
-				+ " ORDER BY (CASE WHEN " + LIVE + " THEN 0 ELSE 1 END), p.deadline NULLS LAST, p.created_at DESC, p.id"
+				+ " ORDER BY (CASE WHEN " + LIVE + " THEN 0 ELSE 1 END), " + then
 				+ " LIMIT ? OFFSET ?", this::map, args.toArray());
 	}
 

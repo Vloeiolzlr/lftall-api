@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.posting.PostingDtos.JobPosting;
 import com.lftall.posting.PostingDtos.JobPostingDetail;
@@ -52,9 +53,10 @@ public class PostingController {
 			@RequestParam(required = false) String type,
 			@RequestParam(required = false) String status,
 			@RequestParam(required = false) String q,
+			@RequestParam(required = false) String sort,
 			@RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "20") int size) {
-		return postings.list(kind, level, game, position, region, type, status, q, page, size);
+		return postings.list(kind, level, game, position, region, type, status, q, ListSort.parse(sort), page, size);
 	}
 
 	@GetMapping("/api/postings/{id}")
