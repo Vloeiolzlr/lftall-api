@@ -57,6 +57,7 @@ public class NotificationService {
 			Map.entry("신청함에서 보기", "View in inbox"),
 			Map.entry("LFTALL 열기", "Open LFTALL"),
 			Map.entry("결과 보기", "View result"),
+			Map.entry("결과 확인", "Confirm result"),
 			Map.entry("공고 보기", "View posting"),
 			Map.entry("공유한 대회 보기", "View shared tournament"),
 			Map.entry("공지 보기", "View notice"),

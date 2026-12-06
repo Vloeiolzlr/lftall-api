@@ -25,8 +25,11 @@ import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Labels;
+import com.lftall.common.Lang;
 import com.lftall.notification.DeliveryService.Extras;
 import com.lftall.notification.NotificationService.Msg;
+import com.lftall.notification.NotificationService.Reader;
 import com.lftall.notification.NotifierRepository.ApplicationCtx;
 import com.lftall.notification.NotifierRepository.RequestCtx;
 import com.lftall.notification.NotifierRepository.WarCtx;
@@ -49,6 +52,7 @@ import com.lftall.notification.NotifierRepository.WarTeam;
 public class Notifier {
 
 	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MM.dd");
+	private static final DateTimeFormatter DAY_EN = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 	/** KST · PDT 처럼 서머타임까지 반영한 약자 (약자가 없는 곳은 UTC+08:00) */
 	private static final DateTimeFormatter ZONE = DateTimeFormatter.ofPattern("zzz", Locale.ENGLISH);
@@ -78,19 +82,30 @@ public class Notifier {
 		}
 		// DM · 이메일에는 신청자 디스코드를 넣음 (BACKEND.md 5장)
 		var extras = new Extras(null, r.fromDiscord() == null ? null : "신청자 디스코드: " + r.fromDiscord(), null, null);
-		notifications.send(to, actor, APPLY, inbox(r), INBOX_CTA, z -> switch (r.kind()) {
-			case "MATCH" -> new Msg(subject(clan(r.fromClanTag(), r.fromClanName())) + " 「" + r.postTitle()
-					+ "」에 대전 신청을 보냈어요",
-					join(r.league() == null ? null : r.league() + " 리그", r.promo() ? "승강전" : null,
-							when(r.startsAt(), z)));
-			case "MERC" -> new Msg(r.fromNickname() + " 님이 「" + r.postTitle() + "」에 용병 신청을 보냈어요",
-					join(r.position(), r.tier()));
-			case "OFFER" -> new Msg(subject(clan(r.fromClanTag(), r.fromClanName())) + " 용병 제안을 보냈어요",
-					join("「" + r.postTitle() + "」", when(r.startsAt(), z)));
-			default -> new Msg(r.recruitTitle() != null
-					? r.fromNickname() + " 님이 「" + r.recruitTitle() + "」 모집 글로 가입을 신청했어요"
-					: r.fromNickname() + " 님이 " + gameLabel(r.joinGame()) + " 팀 가입을 신청했어요",
-					join(r.position(), r.tier()));
+		String from = clan(r.fromClanTag(), r.fromClanName());
+		notifications.sendIn(to, actor, APPLY, inbox(r), INBOX_CTA, rd -> {
+			Lang l = rd.lang();
+			return switch (r.kind()) {
+				case "MATCH" -> l == Lang.EN
+						? new Msg(from + " sent a match request to " + q(r.postTitle()),
+								join(r.league() == null ? null : Labels.en(r.league()) + " League",
+										r.promo() ? "Promotion match" : null, when(r.startsAt(), rd)))
+						: new Msg(subject(from) + " 「" + r.postTitle() + "」에 대전 신청을 보냈어요",
+								join(r.league() == null ? null : r.league() + " 리그", r.promo() ? "승강전" : null,
+										when(r.startsAt(), rd)));
+				case "MERC" -> new Msg(l.pick(r.fromNickname() + " 님이 「" + r.postTitle() + "」에 용병 신청을 보냈어요",
+						r.fromNickname() + " applied as a merc for " + q(r.postTitle())),
+						join(Labels.of(r.position(), l), Labels.of(r.tier(), l)));
+				case "OFFER" -> new Msg(l.pick(subject(from) + " 용병 제안을 보냈어요", from + " offered you a merc spot"),
+						join(l.pick("「" + r.postTitle() + "」", q(r.postTitle())), when(r.startsAt(), rd)));
+				default -> new Msg(r.recruitTitle() != null
+						? l.pick(r.fromNickname() + " 님이 「" + r.recruitTitle() + "」 모집 글로 가입을 신청했어요",
+								r.fromNickname() + " asked to join via " + q(r.recruitTitle()))
+						: l.pick(r.fromNickname() + " 님이 " + gameLabel(r.joinGame()) + " 팀 가입을 신청했어요",
+								r.fromNickname() + " asked to join your " + Labels.en(gameLabel(r.joinGame()))
+										+ " team"),
+						join(Labels.of(r.position(), l), Labels.of(r.tier(), l)));
+			};
 		}, extras);
 	}
 
@@ -101,15 +116,21 @@ public class Notifier {
 			return;
 		}
 		String to = clan(r.toClanTag(), r.toClanName());
-		notifications.send(List.of(r.fromUserId()), actor, RESULT, inbox(r),
-				"JOIN".equals(r.kind()) ? INBOX_CTA : "디스코드 보기", z -> switch (r.kind()) {
-					case "MATCH" -> new Msg(subject(to) + " 대전 신청을 수락했어요",
-							join(when(r.startsAt(), z), r.format(), "상대 디스코드가 공개됐어요"));
-					case "MERC" -> new Msg(subject(to) + " 용병 신청을 수락했어요",
-							join(when(r.startsAt(), z), "상대 디스코드가 공개됐어요"));
-					case "OFFER" -> new Msg(r.authorNickname() + " 님이 용병 제안을 수락했어요",
-							join(when(r.startsAt(), z), "상대 디스코드가 공개됐어요"));
-					default -> new Msg(to + " 가입이 승인됐어요", null);
+		notifications.sendIn(List.of(r.fromUserId()), actor, RESULT, inbox(r),
+				"JOIN".equals(r.kind()) ? INBOX_CTA : "디스코드 보기", rd -> {
+					Lang l = rd.lang();
+					String open = l.pick("상대 디스코드가 공개됐어요", "Their Discord is now visible");
+					return switch (r.kind()) {
+						case "MATCH" -> new Msg(l.pick(subject(to) + " 대전 신청을 수락했어요",
+								to + " accepted your match request"),
+								join(when(r.startsAt(), rd), Labels.of(r.format(), l), open));
+						case "MERC" -> new Msg(l.pick(subject(to) + " 용병 신청을 수락했어요",
+								to + " accepted your merc application"), join(when(r.startsAt(), rd), open));
+						case "OFFER" -> new Msg(l.pick(r.authorNickname() + " 님이 용병 제안을 수락했어요",
+								r.authorNickname() + " accepted your merc offer"), join(when(r.startsAt(), rd), open));
+						default -> new Msg(l.pick(to + " 가입이 승인됐어요", "Your request to join " + to + " was approved"),
+								null);
+					};
 				}, "JOIN".equals(r.kind()) // 가입 승인 DM 에는 클랜 디스코드 초대 링크 (봇이 1회용으로, 안 되면 저장된 링크)
 						? new Extras(null, null, r.toClanServerId(), r.toClanInvite())
 						: Extras.NONE);
@@ -118,18 +139,24 @@ public class Notifier {
 	/** 거절 · 글 마감 · 기한 만료 등으로 마감 → 신청자 (RESULT). 거절도 신청자에게는 "마감" */
 	public void requestsClosed(Collection<UUID> requestIds, UUID actor) {
 		for (RequestCtx r : repo.requests(requestIds)) {
-			String title = "JOIN".equals(r.kind())
-					? clan(r.toClanTag(), r.toClanName()) + " 가입 신청이 마감됐어요"
-					: "「" + r.postTitle() + "」 신청이 마감됐어요";
-			notifications.send(List.of(r.fromUserId()), actor, RESULT, inbox(r), INBOX_CTA, z -> new Msg(title, null));
+			boolean join = "JOIN".equals(r.kind());
+			String clan = clan(r.toClanTag(), r.toClanName());
+			notifications.sendIn(List.of(r.fromUserId()), actor, RESULT, inbox(r), INBOX_CTA,
+					rd -> new Msg(join
+							? rd.lang().pick(clan + " 가입 신청이 마감됐어요", "Your request to join " + clan + " has closed")
+							: rd.lang().pick("「" + r.postTitle() + "」 신청이 마감됐어요",
+									"Your request for " + q(r.postTitle()) + " has closed"),
+							null));
 		}
 	}
 
 	/** 게시판 글 수정 → 대기 중인 신청자 (RESULT) */
 	public void postEdited(UUID postId, UUID actor) {
 		for (RequestCtx r : repo.requests(repo.pendingForPost(postId))) {
-			notifications.send(List.of(r.fromUserId()), actor, RESULT, inbox(r), INBOX_CTA,
-					z -> new Msg("「" + r.postTitle() + "」 글이 수정됐어요", "신청한 글의 바뀐 내용을 확인해 주세요"));
+			notifications.sendIn(List.of(r.fromUserId()), actor, RESULT, inbox(r), INBOX_CTA,
+					rd -> rd.lang() == Lang.EN
+							? new Msg(q(r.postTitle()) + " was edited", "Please check the changes to the post you applied to.")
+							: new Msg("「" + r.postTitle() + "」 글이 수정됐어요", "신청한 글의 바뀐 내용을 확인해 주세요"));
 		}
 	}
 
@@ -142,9 +169,12 @@ public class Notifier {
 			return;
 		}
 		for (WarTeam t : List.of(w.a(), w.b())) {
-			WarTeam o = w.other(t.id());
-			war(t, actor, "명단 정하기", z -> new Msg(with(clan(o)) + " 클랜대전이 확정됐어요",
-					join(when(w.startsAt(), z), w.format(), "출전 명단은 경기 시작 전까지 정해요")));
+			String opp = clan(w.other(t.id()));
+			war(t, actor, "명단 정하기", rd -> rd.lang() == Lang.EN
+					? new Msg("Clan war vs " + opp + " is confirmed",
+							join(when(w.startsAt(), rd), Labels.en(w.format()), "Set your lineup before the match starts."))
+					: new Msg(with(opp) + " 클랜대전이 확정됐어요",
+							join(when(w.startsAt(), rd), w.format(), "출전 명단은 경기 시작 전까지 정해요")));
 		}
 	}
 
@@ -156,8 +186,10 @@ public class Notifier {
 		}
 		WarTeam r = w.team(reporterTeam);
 		String theirs = r.report();
-		war(w.other(reporterTeam), actor, "결과 확인",
-				z -> new Msg(subject(clan(r)) + " 결과를 먼저 입력했어요 · 확인해 주세요",
+		war(w.other(reporterTeam), actor, "결과 확인", rd -> rd.lang() == Lang.EN
+				? new Msg(clan(r) + " entered the result first · please confirm",
+						"Their entry " + theirs + " — " + flip(theirs) + " for your side")
+				: new Msg(subject(clan(r)) + " 결과를 먼저 입력했어요 · 확인해 주세요",
 						"상대 입력 " + theirs + " — 우리 기준 " + flip(theirs)));
 	}
 
@@ -169,9 +201,12 @@ public class Notifier {
 		}
 		for (WarTeam t : List.of(w.a(), w.b())) {
 			String ours = t == w.a() ? w.finalScore() : flip(w.finalScore());
-			String delta = t.delta() == null ? null : "레이팅 " + (t.delta() >= 0 ? "+" : "") + t.delta();
-			war(t, actor, "결과 보기", z -> new Msg(with(clan(w.other(t.id()))) + " 클랜대전 결과가 확정됐어요",
-					join(forfeit ? "노쇼 몰수" : null, "우리 기준 " + ours + (wins(ours) ? " 승" : " 패"), delta)));
+			String opp = clan(w.other(t.id()));
+			war(t, actor, "결과 보기", rd -> rd.lang() == Lang.EN
+					? new Msg("Clan war result vs " + opp + " is final",
+							join(forfeit ? "No-show forfeit" : null, score(ours, rd.lang()), delta(t, rd.lang())))
+					: new Msg(with(opp) + " 클랜대전 결과가 확정됐어요",
+							join(forfeit ? "노쇼 몰수" : null, score(ours, rd.lang()), delta(t, rd.lang()))));
 		}
 	}
 
@@ -182,13 +217,16 @@ public class Notifier {
 			return;
 		}
 		for (WarTeam t : List.of(w.a(), w.b())) {
-			war(t, actor, "결과 보기", z -> new Msg(with(clan(w.other(t.id()))) + " 입력한 결과가 서로 달라요",
-					"운영팀이 스크린샷을 보고 판정해요"));
+			String opp = clan(w.other(t.id()));
+			war(t, actor, "결과 보기", rd -> rd.lang() == Lang.EN
+					? new Msg("Results entered for the match vs " + opp + " don't match",
+							"Our team will review the screenshots and decide.")
+					: new Msg(with(opp) + " 입력한 결과가 서로 달라요", "운영팀이 스크린샷을 보고 판정해요"));
 		}
 	}
 
 	/**
-	 * 운영팀 분쟁 판정 (6-4) → 양쪽 (WAR). 판정 사유는 두 팀 모두에게 보임.
+	 * 운영팀 분쟁 판정 (6-4) → 양쪽 (WAR). 판정 사유는 두 팀 모두에게 보임 (관리자가 쓴 글 그대로).
 	 * voided = 무효 (경기 취소), noShow = 노쇼 분쟁 (무효면 "신고 기각", 승패면 몰수)
 	 */
 	public void warJudged(UUID warId, boolean voided, boolean noShow, String reason, UUID actor) {
@@ -197,29 +235,37 @@ public class Notifier {
 			return;
 		}
 		for (WarTeam t : List.of(w.a(), w.b())) {
-			String opp = with(clan(w.other(t.id())));
+			String opp = clan(w.other(t.id()));
 			if (voided) {
-				war(t, actor, "클랜대전 보기", z -> new Msg(opp + (noShow ? " 경기의 노쇼 신고가 기각됐어요"
-						: " 클랜대전을 운영팀이 무효로 판정했어요"), reason));
+				war(t, actor, "클랜대전 보기", rd -> new Msg(rd.lang() == Lang.EN
+						? noShow ? "The no-show report for the match vs " + opp + " was dismissed"
+								: "Our team voided the clan war vs " + opp
+						: with(opp) + (noShow ? " 경기의 노쇼 신고가 기각됐어요" : " 클랜대전을 운영팀이 무효로 판정했어요"), reason));
 				continue;
 			}
 			String ours = t == w.a() ? w.finalScore() : flip(w.finalScore());
-			String delta = t.delta() == null ? null : "레이팅 " + (t.delta() >= 0 ? "+" : "") + t.delta();
-			war(t, actor, "결과 보기", z -> new Msg(opp + " 클랜대전을 운영팀이 판정했어요",
-					join(noShow ? "노쇼 몰수" : null, "우리 기준 " + ours + (wins(ours) ? " 승" : " 패"), delta, reason)));
+			war(t, actor, "결과 보기", rd -> new Msg(rd.lang().pick(with(opp) + " 클랜대전을 운영팀이 판정했어요",
+					"Our team ruled on the clan war vs " + opp),
+					join(noShow ? rd.lang().pick("노쇼 몰수", "No-show forfeit") : null, score(ours, rd.lang()),
+							delta(t, rd.lang()), reason)));
 		}
 	}
 
-	/** 일정 변경 · 취소 요청 → 상대 (WAR). type = RESCHEDULE · CANCEL */
+	/** 일정 변경 · 취소 요청 → 상대 (WAR). type = RESCHEDULE · CANCEL. note = 요청한 팀이 쓴 글 그대로 */
 	public void warRequest(UUID warId, UUID byTeam, String type, Instant proposedAt, String note, UUID actor) {
 		WarCtx w = repo.war(warId).orElse(null);
 		if (w == null) {
 			return;
 		}
-		String by = subject(clan(w.team(byTeam)));
-		war(w.other(byTeam), actor, "요청 보기", z -> "CANCEL".equals(type)
-				? new Msg(by + " 경기 취소를 요청했어요", join(when(w.startsAt(), z), note))
-				: new Msg(by + " 경기 시각 변경을 요청했어요", when(w.startsAt(), z) + " → " + when(proposedAt, z)));
+		String by = clan(w.team(byTeam));
+		war(w.other(byTeam), actor, "요청 보기", rd -> {
+			Lang l = rd.lang();
+			return "CANCEL".equals(type)
+					? new Msg(l.pick(subject(by) + " 경기 취소를 요청했어요", by + " asked to cancel the match"),
+							join(when(w.startsAt(), rd), Labels.of(note, l)))
+					: new Msg(l.pick(subject(by) + " 경기 시각 변경을 요청했어요", by + " asked to change the match time"),
+							when(w.startsAt(), rd) + " → " + when(proposedAt, rd));
+		});
 	}
 
 	/** 요청에 답함 → 요청한 팀 (WAR) */
@@ -228,10 +274,14 @@ public class Notifier {
 		if (w == null) {
 			return;
 		}
-		String what = "CANCEL".equals(type) ? "경기 취소" : "경기 시각 변경";
-		war(w.team(requesterTeam), actor, "클랜대전 보기",
-				z -> new Msg(subject(clan(w.other(requesterTeam))) + " " + what + " 요청을 " + (accepted ? "수락" : "거절")
-						+ "했어요", accepted && !"CANCEL".equals(type) ? "새 경기 시각 " + when(w.startsAt(), z) : null));
+		boolean cancel = "CANCEL".equals(type);
+		String opp = clan(w.other(requesterTeam));
+		war(w.team(requesterTeam), actor, "클랜대전 보기", rd -> rd.lang() == Lang.EN
+				? new Msg(opp + " " + (accepted ? "accepted" : "declined") + " your request to "
+						+ (cancel ? "cancel the match" : "change the match time"),
+						accepted && !cancel ? "New match time " + when(w.startsAt(), rd) : null)
+				: new Msg(subject(opp) + " " + (cancel ? "경기 취소" : "경기 시각 변경") + " 요청을 " + (accepted ? "수락" : "거절")
+						+ "했어요", accepted && !cancel ? "새 경기 시각 " + when(w.startsAt(), rd) : null));
 	}
 
 	/** 노쇼 신고 → 신고당한 팀 (WAR) */
@@ -240,9 +290,11 @@ public class Notifier {
 		if (w == null) {
 			return;
 		}
-		war(w.other(reporterTeam), actor, "소명하기",
-				z -> new Msg(subject(clan(w.team(reporterTeam))) + " 노쇼를 신고했어요 · 24시간 안에 소명해 주세요",
-						join(when(w.startsAt(), z), w.format())));
+		String by = clan(w.team(reporterTeam));
+		war(w.other(reporterTeam), actor, "소명하기", rd -> rd.lang() == Lang.EN
+				? new Msg(by + " reported a no-show · please respond within 24 hours",
+						join(when(w.startsAt(), rd), Labels.en(w.format())))
+				: new Msg(subject(by) + " 노쇼를 신고했어요 · 24시간 안에 소명해 주세요", join(when(w.startsAt(), rd), w.format())));
 	}
 
 	// ─────────── 지원 ───────────
@@ -253,9 +305,11 @@ public class Notifier {
 		if (a == null) {
 			return;
 		}
-		notifications.send(List.of(a.orgOwnerUserId()), actor, POSTING,
+		notifications.sendIn(List.of(a.orgOwnerUserId()), actor, POSTING,
 				"/me/org/postings/" + a.postingId() + "/applicants", "지원자 보기",
-				z -> new Msg("「" + a.postingTitle() + "」에 새 지원자가 있어요", join(a.nickname(), a.position(), a.tier())),
+				rd -> new Msg(rd.lang().pick("「" + a.postingTitle() + "」에 새 지원자가 있어요",
+						"New applicant for " + q(a.postingTitle())),
+						join(a.nickname(), Labels.of(a.position(), rd.lang()), Labels.of(a.tier(), rd.lang()))),
 				new Extras(a.contactEmail(), null, null, null)); // 이메일은 공고 연락 이메일로 (없으면 로그인 이메일)
 	}
 
@@ -266,13 +320,16 @@ public class Notifier {
 			return;
 		}
 		boolean pass = "PASS".equals(status);
-		String title = changed
-				? "지원하신 「" + a.postingTitle() + "」 결과가 바뀌었어요 · " + (pass ? "합격" : "마감")
-				: pass ? "지원하신 「" + a.postingTitle() + "」 결과가 나왔어요 · 합격"
-						: "지원하신 「" + a.postingTitle() + "」 모집이 마감됐어요";
-		String body = pass ? join(a.orgName(), "이후 일정은 구단이 연락드려요") : a.orgName();
-		notifications.send(List.of(a.playerUserId()), actor, POSTING, "/postings/" + a.postingId(), "공고 보기",
-				z -> new Msg(title, body));
+		String t = a.postingTitle();
+		notifications.sendIn(List.of(a.playerUserId()), actor, POSTING, "/postings/" + a.postingId(), "공고 보기",
+				rd -> rd.lang() == Lang.EN
+						? new Msg(changed ? "The result for " + q(t) + " has changed · " + (pass ? "Passed" : "Closed")
+								: pass ? "Your result for " + q(t) + " is in · Passed"
+										: "Recruiting for " + q(t) + " has closed",
+								pass ? join(a.orgName(), "The team will contact you about next steps.") : a.orgName())
+						: new Msg(changed ? "지원하신 「" + t + "」 결과가 바뀌었어요 · " + (pass ? "합격" : "마감")
+								: pass ? "지원하신 「" + t + "」 결과가 나왔어요 · 합격" : "지원하신 「" + t + "」 모집이 마감됐어요",
+								pass ? join(a.orgName(), "이후 일정은 구단이 연락드려요") : a.orgName()));
 	}
 
 	// ─────────── 관리자 심사 (6-1) ───────────
@@ -479,8 +536,8 @@ public class Notifier {
 		return ownerUserId == null ? List.of() : List.of(ownerUserId);
 	}
 
-	private void war(WarTeam t, UUID actor, String cta, Function<ZoneId, Msg> text) {
-		notifications.send(repo.teamStaff(t.id()), actor, WAR, WAR_HREF, cta, text);
+	private void war(WarTeam t, UUID actor, String cta, Function<Reader, Msg> text) {
+		notifications.sendIn(repo.teamStaff(t.id()), actor, WAR, WAR_HREF, cta, text);
 	}
 
 	private static String inbox(RequestCtx r) {
@@ -495,6 +552,32 @@ public class Notifier {
 		var t = at.atZone(zone);
 		return t.format(DAY) + "(" + t.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN) + ") "
 				+ t.format(TIME) + " " + t.format(ZONE).replace("GMT", "UTC");
+	}
+
+	/** 10.11(토) 20:00 KST · 영어는 Oct 11 (Sat) 20:00 KST — 받는 사람 시간대 · 언어 */
+	static String when(Instant at, Reader r) {
+		if (at == null || r.lang() == Lang.KO) {
+			return when(at, r.zone());
+		}
+		var t = at.atZone(r.zone());
+		return t.format(DAY_EN) + " (" + t.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + ") "
+				+ t.format(TIME) + " " + t.format(ZONE).replace("GMT", "UTC");
+	}
+
+	/** 영어 문구의 제목 따옴표 — “제목” */
+	static String q(String title) {
+		return "\u201C" + title + "\u201D";
+	}
+
+	/** 우리 기준 점수 + 승패 — "우리 기준 3 : 2 승" · "Your side 3 : 2 · Win" */
+	private static String score(String ours, Lang l) {
+		return l == Lang.EN ? "Your side " + ours + (wins(ours) ? " · Win" : " · Loss")
+				: "우리 기준 " + ours + (wins(ours) ? " 승" : " 패");
+	}
+
+	/** 레이팅 변화 — "레이팅 +12" · "Rating +12" (리그전이 아니면 null) */
+	private static String delta(WarTeam t, Lang l) {
+		return t.delta() == null ? null : l.pick("레이팅 ", "Rating ") + (t.delta() >= 0 ? "+" : "") + t.delta();
 	}
 
 	private static String clan(WarTeam t) {
