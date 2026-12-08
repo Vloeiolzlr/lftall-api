@@ -13,6 +13,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * - 시간은 전부 UTC ISO 8601
  * - images = 이미지 0~3장, 올린 순서 (#148). posterUrl 은 옛 웹 화면용 첫 장 (요청은 images 가 없을 때만 봄)
  * - prize · conditions = 편집기 서식(HTML, #148). 목록 카드의 prize 는 서식을 뺀 글
+ * - hostName = 주최(필수) · organizerName = 주관(선택) · sponsorName = 후원(선택) (#165).
+ *   posterName = 올린 사람 이름 — 주최자 등록(HOST) 글만, 상세에서만. 빈 값은 응답에서 빠짐
  */
 public final class TournamentDtos {
 
@@ -24,7 +26,8 @@ public final class TournamentDtos {
 	/** POST /api/tournaments · PATCH /api/tournaments/{id} — 수정도 전체를 보냄 */
 	public record TournamentForm(String title, String game, String gameName, String hostName, String sourceUrl,
 			String signupUrl, Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize, String conditions,
-			String body, String posterUrl, List<String> images, String tipId) {
+			String body, String posterUrl, List<String> images, String tipId, String organizerName,
+			String sponsorName) {
 	}
 
 	/** POST /api/tournaments/tips — 원문 링크(https 필수)만, 게임 · 메모(200자)는 선택 (#150) */
@@ -52,7 +55,7 @@ public final class TournamentDtos {
 			String hostName, String sourceUrl, String signupUrl, Instant signupEndsAt, Instant startsAt,
 			Instant endsAt, String prize, String conditions, String body, String posterUrl, List<String> images,
 			boolean closed, boolean canceled, Instant createdAt, Instant updatedAt, String status, String rejectReason,
-			Boolean hidden, Boolean mine) {
+			Boolean hidden, Boolean mine, String organizerName, String sponsorName, String posterName) {
 	}
 
 	/**

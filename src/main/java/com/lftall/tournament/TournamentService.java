@@ -40,6 +40,7 @@ import com.lftall.upload.FileStorage;
  * - 공개 목록 · 상세는 승인 · 안 숨긴 글만. 승인 전 · 반려 · 숨김 글은 등록자 · 관리자만 (그 외 404)
  * - 이미지 0~3장 순서대로, 첫 장이 목록 대표. 상금 · 참가 조건은 편집기 서식 (#148)
  * - 관리자는 제보(tipId)로 글을 쓸 수 있음. 관리자 글은 원문 링크가 같은 공개 글이 있으면 409 DUPLICATE_SOURCE (#150)
+ * - 주최(필수) · 주관 · 후원(선택) 따로. 주최자 등록 글은 상세에 올린 사람 이름(posterName)도 (#165)
  */
 @Service
 public class TournamentService {
@@ -48,6 +49,8 @@ public class TournamentService {
 	static final int TITLE_MAX = 100;
 	static final int GAME_NAME_MAX = 30;
 	static final int HOST_MAX = 50;
+	static final int ORGANIZER_MAX = 50;
+	static final int SPONSOR_MAX = 100;
 	static final int URL_MAX = 500;
 	static final int PRIZE_MAX = 300;
 	static final int CONDITIONS_MAX = 300;
@@ -104,7 +107,8 @@ public class TournamentService {
 				t.sourceUrl(), t.signupUrl(), t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.conditions(),
 				t.body(), t.cover(), t.images(), t.closed(Instant.now()), t.canceledAt() != null, t.createdAt(),
 				t.updatedAt(), extra ? t.status() : null, extra ? t.rejectReason() : null,
-				extra ? t.hiddenAt() != null : null, owner ? true : null);
+				extra ? t.hiddenAt() != null : null, owner ? true : null, t.organizerName(), t.sponsorName(),
+				"HOST".equals(t.badge()) ? repo.posterName(t.userId()).orElse(null) : null);
 	}
 
 	/** 내가 올린 글 전부 (승인 대기 · 반려 · 숨김 포함) */
@@ -217,6 +221,8 @@ public class TournamentService {
 		String game = game(f.game());
 		String gameName = "ETC".equals(game) ? required(f.gameName(), GAME_NAME_MAX, "게임 이름(gameName)") : null;
 		String hostName = required(f.hostName(), HOST_MAX, "주최(hostName)");
+		String organizerName = optional(f.organizerName(), ORGANIZER_MAX, "주관(organizerName)");
+		String sponsorName = optional(f.sponsorName(), SPONSOR_MAX, "후원(sponsorName)");
 		String sourceUrl = https(f.sourceUrl(), "원문 링크(sourceUrl)");
 		if (sourceUrl == null) {
 			throw invalid("원문 링크(sourceUrl)를 넣어 주세요");
@@ -237,7 +243,7 @@ public class TournamentService {
 		String body = RichText.clean(f.body(), BODY_MAX, "본문(body)");
 		List<String> images = images(f, current, userId);
 		return new Fields(title, game, gameName, hostName, sourceUrl, signupUrl, f.signupEndsAt(), f.startsAt(),
-				f.endsAt(), prize, conditions, body == null ? "" : body, images);
+				f.endsAt(), prize, conditions, body == null ? "" : body, images, organizerName, sponsorName);
 	}
 
 	/** 승인 뒤 수정에서 뭐라도 바뀌었는지 (링크는 따로 봄) */
@@ -247,7 +253,8 @@ public class TournamentService {
 				|| !v.signupEndsAt().equals(t.signupEndsAt()) || !Objects.equals(v.startsAt(), t.startsAt())
 				|| !Objects.equals(v.endsAt(), t.endsAt()) || !Objects.equals(v.prize(), t.prize())
 				|| !Objects.equals(v.conditions(), t.conditions()) || !v.body().equals(t.body())
-				|| !v.images().equals(t.images());
+				|| !v.images().equals(t.images()) || !Objects.equals(v.organizerName(), t.organizerName())
+				|| !Objects.equals(v.sponsorName(), t.sponsorName());
 	}
 
 	/** OW2 · VAL · LOL (표시값도 받음) 또는 ETC · 기타 */
@@ -339,6 +346,15 @@ public class TournamentService {
 			throw invalid(label + "은(는) 1~" + max + "자입니다");
 		}
 		return s;
+	}
+
+	/** 빈 값은 null, 있으면 max 자까지 */
+	private static String optional(String value, int max, String label) {
+		String s = value == null ? "" : value.strip();
+		if (s.length() > max) {
+			throw invalid(label + "은(는) " + max + "자까지입니다");
+		}
+		return s.isEmpty() ? null : s;
 	}
 
 	static void requireLogin(AuthSession me) {

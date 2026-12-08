@@ -33,6 +33,7 @@ import jakarta.servlet.http.Cookie;
 // #146 대회 게시판: 등록(승인 대기, 관리자 알림) → 승인(공개 · 등록자 알림) → 수정(수정됨 / 링크 바뀌면 다시 대기) ·
 // 반려(사유 필수 · 고치면 다시 대기) · 숨김 · 삭제(최고관리자만) · 취소 · 배지 · 마감 뒤로 · 하루 10건 · 주최자 역할 변경 409
 // #148 이미지 3장(순서 · 첫 장 대표) · 상금 · 참가 조건 서식 · #150 제보하기 · 같은 원문 승인 막기
+// #165 주관 · 후원(선택) · 올린 사람 이름(주최자 등록 글만)
 @SpringBootTest(properties = "lftall.test.db=tournament")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -189,7 +190,7 @@ class TournamentFlowTest {
 				.andExpect(jsonPath("$.content[2].title").value("TnPast"))
 				.andExpect(jsonPath("$.content[2].closed").value(true))
 				.andExpect(jsonPath("$.content[0].badge").value("HOST"));
-		mvc.perform(get("/api/tournaments?excludeClosed=true&badge=HOST")).andExpect(jsonPath("$.totalElements").value(2));
+		mvc.perform(get("/api/tournaments?excludeClosed=true&badge=HOST&game=LOL")).andExpect(jsonPath("$.totalElements").value(2));
 		mvc.perform(get("/api/tournaments?badge=REPORT&game=LOL")).andExpect(jsonPath("$.totalElements").value(0));
 		mvc.perform(get("/api/tournaments?badge=NOPE")).andExpect(status().isBadRequest());
 
@@ -325,6 +326,50 @@ class TournamentFlowTest {
 		// 다른 테스트의 "마감 제외 0건" · 순서가 깨지지 않게: 공개 글은 숨기고, 남은 대기 글은 반려
 		reason(post("/api/admin/tournaments/" + tid + "/hide"), op, "테스트 정리").andExpect(status().isNoContent());
 		reason(post("/api/admin/tournaments/" + dup + "/reject"), op, "중복").andExpect(status().isNoContent());
+	}
+
+	@Test
+	void 주관_후원은_선택이고_주최자_글만_올린_사람_이름이_보임() throws Exception {
+		Cookie op = admin("tn-op6@lftall.gg", "가람", "OPERATOR");
+		Cookie host = signup("tn-h6@lftall.gg", "\"role\":\"HOST\",\"hostName\":\"TnAsher\"");
+		Cookie player = signup("tn-p6@lftall.gg", "\"role\":\"PLAYER\",\"nickname\":\"TnPosterSix\"");
+
+		// 주관 · 후원 넣어 올림 (앞뒤 공백 정리) → 상세에 따로 + 올린 사람 이름
+		String hid = id(create(host, form("TnOrg", "OW2",
+				"\"organizerName\":\"  e스포츠 협회 \",\"sponsorName\":\"A사, B사\",", "https://o.example/1", null,
+				days(5))).andExpect(status().isCreated()));
+		mvc.perform(post("/api/admin/tournaments/" + hid + "/approve").cookie(op)).andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments/" + hid)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.hostName").value("주최팀"))
+				.andExpect(jsonPath("$.organizerName").value("e스포츠 협회"))
+				.andExpect(jsonPath("$.sponsorName").value("A사, B사"))
+				.andExpect(jsonPath("$.posterName").value("TnAsher"));
+		mvc.perform(get("/api/admin/tournaments?status=APPROVED").cookie(op))
+				.andExpect(jsonPath("$[?(@.id=='" + hid + "')].organizerName").value("e스포츠 협회"));
+
+		// 주관 지우기 → 응답에서 빠짐, 승인 뒤 수정이라 「수정됨」 (다시 대기 아님)
+		update(host, hid, form("TnOrg", "OW2", "\"organizerName\":\" \",", "https://o.example/1", null, days(5)))
+				.andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments/" + hid)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.organizerName").doesNotExist())
+				.andExpect(jsonPath("$.sponsorName").doesNotExist());
+		assertThat(jdbc.queryForObject("SELECT status FROM tournaments WHERE id = ?::uuid", String.class, hid))
+				.isEqualTo("APPROVED");
+		assertThat(jdbc.queryForObject("SELECT edited_at IS NOT NULL FROM tournaments WHERE id = ?::uuid",
+				Boolean.class, hid)).isTrue();
+
+		// 길이 초과 400 (주관 50 · 후원 100)
+		create(host, form("TnLong", "OW2", "\"organizerName\":\"" + "가".repeat(51) + "\",", "https://o.example/2",
+				null, days(5))).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		create(host, form("TnLong", "OW2", "\"sponsorName\":\"" + "가".repeat(101) + "\",", "https://o.example/3",
+				null, days(5))).andExpect(status().isBadRequest());
+
+		// 선수(제보 배지) 글은 올린 사람 이름 없음
+		String pid = id(create(player, form("TnReport", "OW2", null, "https://o.example/4", null, days(5))));
+		mvc.perform(post("/api/admin/tournaments/" + pid + "/approve").cookie(op)).andExpect(status().isNoContent());
+		mvc.perform(get("/api/tournaments/" + pid)).andExpect(jsonPath("$.badge").value("REPORT"))
+				.andExpect(jsonPath("$.posterName").doesNotExist());
 	}
 
 	// ─────────── 도우미 ───────────

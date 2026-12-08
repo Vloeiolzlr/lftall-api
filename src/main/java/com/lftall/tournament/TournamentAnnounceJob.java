@@ -43,7 +43,7 @@ public class TournamentAnnounceJob {
 	private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm");
 
 	record Row(UUID id, String badge, String title, String game, String gameName, String hostName,
-			Instant signupEndsAt, Instant startsAt, String prize, Instant approvedAt) {
+			Instant signupEndsAt, Instant startsAt, String prize, Instant approvedAt, String organizerName) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -91,7 +91,8 @@ public class TournamentAnnounceJob {
 
 	private List<Row> due() {
 		return jdbc.query("""
-				SELECT id, badge, title, game, game_name, host_name, signup_ends_at, starts_at, prize, first_approved_at
+				SELECT id, badge, title, game, game_name, host_name, signup_ends_at, starts_at, prize, first_approved_at,
+				       organizer_name
 				  FROM tournaments
 				 WHERE discord_posted_at IS NULL AND first_approved_at IS NOT NULL
 				   AND first_approved_at > now() - interval '1 day'
@@ -101,11 +102,12 @@ public class TournamentAnnounceJob {
 				rs.getString("title"), rs.getString("game"), rs.getString("game_name"), rs.getString("host_name"),
 				rs.getTimestamp("signup_ends_at").toInstant(),
 				rs.getTimestamp("starts_at") == null ? null : rs.getTimestamp("starts_at").toInstant(),
-				rs.getString("prize"), rs.getTimestamp("first_approved_at").toInstant()), BATCH);
+				rs.getString("prize"), rs.getTimestamp("first_approved_at").toInstant(), rs.getString("organizer_name")),
+				BATCH);
 	}
 
 	/**
-	 * 박스 위 한 줄 = "새 대회 · 게임", 박스 = 대회 이름(누르면 사이트) · 주최 · 주최자 등록/제보 · 신청 마감 · 시작 · 상금,
+	 * 박스 위 한 줄 = "새 대회 · 게임", 박스 = 대회 이름(누르면 사이트) · 주최 · 주최자 등록/제보 · 주관(있으면) · 신청 마감 · 시작 · 상금,
 	 * 버튼 = 대회 보기
 	 */
 	Dm message(Row r) {
@@ -114,6 +116,9 @@ public class TournamentAnnounceJob {
 		var body = new StringBuilder();
 		body.append("🏆 주최: ").append(r.hostName()).append("HOST".equals(r.badge()) ? " · 주최자 등록" : " · 회원 등록")
 			.append('\n');
+		if (r.organizerName() != null && !r.organizerName().isBlank()) { // 주관은 있을 때만 (#165)
+			body.append("🤝 주관: ").append(r.organizerName()).append('\n');
+		}
 		body.append("🎮 ").append(game).append('\n');
 		body.append("신청 마감: ").append(WHEN.format(r.signupEndsAt().atZone(KST))).append(" (KST)");
 		if (r.startsAt() != null) {

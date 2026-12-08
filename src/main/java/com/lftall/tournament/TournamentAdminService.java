@@ -52,7 +52,8 @@ public class TournamentAdminService {
 			Instant endsAt, String prize, String conditions, String body, String posterUrl, List<String> images,
 			String status,
 			String rejectReason, Instant editedAt, boolean hidden, String hiddenReason, boolean closed,
-			boolean canceled, Poster poster, Instant createdAt, Instant updatedAt) {
+			boolean canceled, Poster poster, Instant createdAt, Instant updatedAt, String organizerName,
+			String sponsorName) {
 	}
 
 	/** 등록자 — role 은 지금 역할 (PLAYER · ORG · HOST · ADMIN) */
@@ -157,7 +158,8 @@ public class TournamentAdminService {
 				t.sourceUrl(), t.signupUrl(), t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.conditions(),
 				t.body(), t.cover(), t.images(), t.status(), t.rejectReason(), t.editedAt(), t.hiddenAt() != null,
 				t.hiddenReason(), t.closed(now), t.canceledAt() != null,
-				new Poster(t.userId().toString(), a.posterName(), a.posterRole()), t.createdAt(), t.updatedAt());
+				new Poster(t.userId().toString(), a.posterName(), a.posterRole()), t.createdAt(), t.updatedAt(),
+				t.organizerName(), t.sponsorName());
 	}
 
 	/** 처리 기록 대상 — "대회 · OO컵", 바로가기 /admin/tournaments */
