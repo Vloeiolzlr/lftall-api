@@ -114,7 +114,7 @@ class ErrorAlertFlowTest {
 		assertThat(posts("web boom")).hasSize(5);
 		assertThat(mine.get(0)).satisfies(p -> {
 			assertThat(p.userId()).isEqualTo(WEB);
-			assertThat(p.dm().text()).isEqualTo("🧯 웹 화면 에러");
+			assertThat(p.dm().text()).isEqualTo("🟡 낮음 · 웹 화면 에러");
 			assertThat(p.dm().body()).contains("`/players/1`", "global-error", "Chrome 131 / Windows").doesNotContain("tab=x");
 		});
 	}
