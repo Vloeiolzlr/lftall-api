@@ -46,15 +46,7 @@
 
 ## 기술 스택
 
-| 영역 | 사용 |
-|---|---|
-| 언어 · 프레임워크 | Java 25 · Spring Boot 4.1 · Spring Security 7 · Spring Data JPA (Hibernate 7) |
-| DB | PostgreSQL 18 (`uuidv7()` 기본 키) · PgBouncer (transaction 모드) · HikariCP · Flyway |
-| 파일 | S3 호환 저장소 — 로컬 RustFS · 운영 Cloudflare R2 (AWS SDK v2) |
-| 인증 | DB 세션 + httpOnly 쿠키 · OAuth2 (Google · Discord) · 관리자 TOTP |
-| 외부 연동 | Discord REST API (봇 DM · 채널 알림) · Resend (메일) |
-| 빌드 · 테스트 | Gradle 9 (Kotlin DSL) · JUnit 5 · Testcontainers |
-| 운영 | Docker Compose · Caddy (HTTPS) · AWS Lightsail (서울) · Cloudflare |
+![LFT ALL 기술 스택](docs/images/stack.png)
 
 ## 아키텍처
 
