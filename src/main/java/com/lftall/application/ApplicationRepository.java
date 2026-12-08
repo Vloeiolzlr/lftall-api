@@ -136,6 +136,47 @@ public class ApplicationRepository {
 	}
 
 	/** 지원자 목록 — 취소 빼고 최근 지원순. 연락처는 지금 값 (가입 이메일 · 연결한 디스코드) */
+	/**
+	 * 구단이 지원자 화면을 열었음 (#181) — 그 공고의 취소 안 한 지원 중 처음 보는 것에 org_viewed_at,
+	 * 구단 계정의 그 공고 "새 지원자" · "검토 안 한 지원" 알림(같은 주소)을 읽음으로
+	 */
+	public void markOrgViewed(UUID postingId, UUID orgUserId) {
+		jdbc.update("""
+				UPDATE applications SET org_viewed_at = now()
+				 WHERE posting_id = ? AND canceled_at IS NULL AND org_viewed_at IS NULL""", postingId);
+		jdbc.update("""
+				UPDATE notifications SET read_at = now()
+				 WHERE user_id = ? AND kind = 'POSTING' AND read_at IS NULL AND href = ?""",
+				orgUserId, "/me/org/postings/" + postingId + "/applicants");
+	}
+
+	/** 7일 넘게 검토 중인 지원 — 공고마다 묶음 (모집 중 · 숨기지 않음 · 대신 올린 공고 아님, #181) */
+	public record Waiting(UUID postingId, int count) {
+	}
+
+	public List<Waiting> waitingReview(int days) {
+		return jdbc.query("""
+				SELECT a.posting_id, count(*) AS n
+				  FROM applications a
+				  JOIN postings p ON p.id = a.posting_id
+				  JOIN orgs o ON o.id = p.org_id
+				 WHERE a.status = 'REVIEW' AND a.canceled_at IS NULL AND a.review_reminded_at IS NULL
+				   AND a.applied_at < now() - make_interval(days => ?)
+				   AND p.status = 'OPEN' AND (p.closes_at IS NULL OR p.closes_at > now()) AND p.hidden_at IS NULL
+				   AND o.owner_user_id IS NOT NULL
+				 GROUP BY a.posting_id
+				 ORDER BY a.posting_id""",
+				(rs, i) -> new Waiting(rs.getObject("posting_id", UUID.class), rs.getInt("n")), days);
+	}
+
+	/** 알림 보낸 지원 표시 (위와 같은 조건, 그 공고만) */
+	public int markReminded(UUID postingId, int days) {
+		return jdbc.update("""
+				UPDATE applications SET review_reminded_at = now()
+				 WHERE posting_id = ? AND status = 'REVIEW' AND canceled_at IS NULL AND review_reminded_at IS NULL
+				   AND applied_at < now() - make_interval(days => ?)""", postingId, days);
+	}
+
 	public List<ListRow> findByPosting(UUID postingId) {
 		return jdbc.query("""
 				SELECT a.*, u.email,

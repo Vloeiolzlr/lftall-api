@@ -136,10 +136,28 @@ public class ApplicationService {
 		}
 	}
 
-	/** GET /api/org/postings/{id}/applications */
-	@Transactional(readOnly = true)
+	/** 검토 안 한 지원 알림까지 기다리는 날 (#181) */
+	static final int REMIND_DAYS = 7;
+
+	/**
+	 * 7일 넘게 「검토 중」인 지원을 공고마다 묶어 구단에 알림 한 번 (ApplicationReminderJob, #181).
+	 * 모집 중 · 숨기지 않은 · 구단 계정이 있는 공고만, 지원마다 한 번만. 보낸 공고 수
+	 */
+	@Transactional
+	public int remindWaiting() {
+		var waiting = applications.waitingReview(REMIND_DAYS);
+		for (var w : waiting) {
+			notifier.applicationsWaiting(w.postingId(), w.count());
+			applications.markReminded(w.postingId(), REMIND_DAYS);
+		}
+		return waiting.size();
+	}
+
+	/** GET /api/org/postings/{id}/applications — 열면 구단 확인 시각 · 그 공고 지원 알림 읽음 (#181) */
+	@Transactional
 	public List<ApplicationItem> list(String postingId, AuthSession viewer) {
 		PostingRef posting = ownedPosting(postingId, viewer);
+		applications.markOrgViewed(posting.id(), viewer.userId());
 		Map<UUID, List<Notice>> notices = applications.findNotices(posting.id()).stream()
 				.collect(Collectors.groupingBy(NoticeRow::applicationId,
 						Collectors.mapping(n -> new Notice(n.kind(), n.sentAt()), Collectors.toList())));

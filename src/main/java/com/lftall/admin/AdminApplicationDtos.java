@@ -35,7 +35,8 @@ public final class AdminApplicationDtos {
 			Instant appliedAt,
 			String status,         // REVIEW · HOLD · PASS · FAIL
 			Instant canceledAt,
-			String message) {
+			String message,
+			Instant orgViewedAt) { // 구단이 지원자 화면에서 처음 본 시각 (#181). 없으면 아직 안 봄 (그 전 지원은 기록 없음)
 	}
 
 	/**

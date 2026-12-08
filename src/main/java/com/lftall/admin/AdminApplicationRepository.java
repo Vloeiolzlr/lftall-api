@@ -23,12 +23,13 @@ public class AdminApplicationRepository {
 	/** 지원 한 줄 + 공고 제목 · 구단 */
 	record Row(UUID id, UUID postingId, String postingTitle, UUID orgId, String orgName, UUID memberId,
 			String snapshotJson, String message, String status, String memo, Instant appliedAt, Instant canceledAt,
-			String answersJson, Instant answersPurgedAt) {
+			String answersJson, Instant answersPurgedAt, Instant orgViewedAt) {
 	}
 
 	private static final String SELECT = """
 			SELECT a.id, a.posting_id, p.title, o.id AS org_id, o.name AS org_name, a.player_user_id,
-			       a.snapshot, a.message, a.status, a.memo, a.applied_at, a.canceled_at, a.answers, a.answers_purged_at
+			       a.snapshot, a.message, a.status, a.memo, a.applied_at, a.canceled_at, a.answers, a.answers_purged_at,
+			       a.org_viewed_at
 			  FROM applications a
 			  JOIN postings p ON p.id = a.posting_id
 			  JOIN orgs o ON o.id = p.org_id
@@ -104,7 +105,7 @@ public class AdminApplicationRepository {
 				rs.getObject("org_id", UUID.class), rs.getString("org_name"),
 				rs.getObject("player_user_id", UUID.class), rs.getString("snapshot"), rs.getString("message"),
 				rs.getString("status"), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"),
-				rs.getString("answers"), instant(rs, "answers_purged_at"));
+				rs.getString("answers"), instant(rs, "answers_purged_at"), instant(rs, "org_viewed_at"));
 	}
 
 	private static Instant instant(ResultSet rs, String col) throws SQLException {
