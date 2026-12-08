@@ -32,7 +32,7 @@ import com.lftall.upload.FileStorage;
 
 /**
  * 대회 게시판 등록 · 수정 · 취소 (#146, 2026-12-02 결정).
- * - 로그인한 회원 누구나 (선수 · 구단 · 주최자 · 관리자). 주최자 글은 HOST(주최자 등록), 나머지는 REPORT(제보)
+ * - 로그인한 회원 누구나 (선수 · 구단 · 주최자 · 관리자). 주최자 계정 글은 HOST(운영진 등록), 나머지는 REPORT(회원 등록)
  * - 회원은 승인 대기로 등록, 관리자가 올리면 바로 승인. 회원 1명당 하루(24시간) 10건
  * - 승인 뒤 수정은 바로 반영 + 관리자 "수정됨"(edited_at). 원문 · 신청 링크가 바뀌면 다시 승인 대기
  * - 반려된 글을 고치면 다시 승인 대기
@@ -40,7 +40,7 @@ import com.lftall.upload.FileStorage;
  * - 공개 목록 · 상세는 승인 · 안 숨긴 글만. 승인 전 · 반려 · 숨김 글은 등록자 · 관리자만 (그 외 404)
  * - 이미지 0~3장 순서대로, 첫 장이 목록 대표. 상금 · 참가 조건은 편집기 서식 (#148)
  * - 관리자는 제보(tipId)로 글을 쓸 수 있음. 관리자 글은 원문 링크가 같은 공개 글이 있으면 409 DUPLICATE_SOURCE (#150)
- * - 주최(필수) · 주관 · 후원(선택) 따로. 주최자 등록 글은 상세에 올린 사람 이름(posterName)도 (#165)
+ * - 주최(필수) · 주관 · 후원(선택) 따로. 운영진 등록 글은 상세에 올린 사람 이름(posterName)도 (#165)
  */
 @Service
 public class TournamentService {
@@ -267,7 +267,7 @@ public class TournamentService {
 			.orElseThrow(() -> invalid("게임(game)은 OW2 · VAL · LOL · ETC 중 하나입니다"));
 	}
 
-	/** 목록 필터 배지: HOST(주최자 등록) · REPORT(제보) */
+	/** 목록 필터 배지: HOST(운영진 등록) · REPORT(회원 등록) */
 	static String badge(String value) {
 		return switch (value.strip().toUpperCase()) {
 			case "HOST" -> "HOST";

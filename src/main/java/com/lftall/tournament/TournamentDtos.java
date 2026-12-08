@@ -8,13 +8,13 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 /**
  * 대회 게시판 요청 · 응답 (#146). 프론트 src/lib/tournaments.ts 는 웹 이슈에서 이 이름 · 모양으로 만듦.
  * - game: OW2 · VAL · LOL · ETC (ETC 면 gameName 에 게임 이름)
- * - badge: HOST(주최자 등록) · REPORT(제보)
+ * - badge: HOST(운영진 등록) · REPORT(회원 등록)
  * - closed: 신청 마감이 지났거나 대회 취소 → 화면은 "마감" (취소면 canceled 도 true)
  * - 시간은 전부 UTC ISO 8601
  * - images = 이미지 0~3장, 올린 순서 (#148). posterUrl 은 옛 웹 화면용 첫 장 (요청은 images 가 없을 때만 봄)
  * - prize · conditions = 편집기 서식(HTML, #148). 목록 카드의 prize 는 서식을 뺀 글
  * - hostName = 주최(필수) · organizerName = 주관(선택) · sponsorName = 후원(선택) (#165).
- *   posterName = 올린 사람 이름 — 주최자 등록(HOST) 글만, 상세에서만. 빈 값은 응답에서 빠짐
+ *   posterName = 올린 사람 이름 — 운영진 등록(HOST) 글만, 상세에서만. 빈 값은 응답에서 빠짐
  */
 public final class TournamentDtos {
 
