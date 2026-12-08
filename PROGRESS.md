@@ -407,6 +407,7 @@
 - [x] 주요 요원 · 영웅 · 챔피언을 목록에서 고르기 — V41 `game_characters` (게임 · slug · 한국어 · 영어 이름 · AUTO/ADMIN · 지움) + `player_profiles.characters text[]`, V42 옮길 때 `updated_at` 그대로 (트리거). `GET /api/characters?game=` → `[{ id, name, nameEn }]` (로그인 없이, 지운 것 빼고). 자동 갱신 `CharacterSyncJob` 매일 19:20 UTC + 켤 때 목록이 비면 30초 뒤 (LoL Data Dragon · valorant-api.com · 오버워치 공식 영웅 페이지 ko-kr/en-us, `HttpCharacterSource`, 너무 적게 읽히면 실패 → #api-에러), 새 캐릭터만 추가 · 지운 건 안 살림. 관리자 `GET · POST · DELETE /api/admin/characters` (`CharacterAdminController`, 지운 id 다시 추가 = 되살림, 같은 id · 한국어 이름 409 `CHARACTER_EXISTS`, 처리 기록 "캐릭터 추가 · 삭제"). 프로필 `PATCH` `characters: string[]` (최대 3개, 없는 id 400 `INVALID_CHARACTER`, 게임 바꾸면 비움, 지운 캐릭터는 다음 저장 때 빠짐), 응답 `PlayerProfile.characters` · `PlayerSummary.characters`(선수 줄) 추가, `picks` 는 웹이 바뀔 때까지 "키리코 · 아나". 예전 자유 입력은 자동 갱신 끝에 `LegacyPicks` 가 맞춘 것만 옮김 (띄어쓰기 · 점 · 쉼표 · 영어 이름 무시, 못 맞춘 건 버림). 테스트는 고정 목록 (`TestcontainersConfiguration.fakeCharacters`), `CharacterFlowTest` (#163, 프론트 lftall-web 따로 · api 먼저 배포)
 - [x] 대회 주관 · 후원 칸과 올린 사람 이름 — V43 `tournaments.organizer_name`(50) · `sponsor_name`(100), 요청 `organizerName?` · `sponsorName?` (빈 값 = 비움, 넘으면 400), 응답 `TournamentDetail` · `AdminTournament` 에 `organizerName?` · `sponsorName?`, `TournamentDetail.posterName?` (주최자 등록 HOST 글만, 탈퇴 대기 · 삭제 계정 빼고). 기존 글은 주최 그대로 · 주관 · 후원 빈 값. 승인 뒤 수정은 「수정됨」, #새-대회 공지에 주관 줄 (있을 때만). `TournamentFlowTest` +1 (#165, 프론트 lftall-web 따로 · api 먼저 배포)
 - [x] 방문 흐름 (이탈 화면 · 퍼널) — V44 `site_pageviews` (시각 · 탭 id · 순서 · 정리된 경로 `/players/:id` · event · 들어온 곳 도메인 · 언어 · 로그인 여부) + `site_page_daily` (날짜 · 화면 · 언어 · 로그인별 합계). `POST /api/visits` 에 선택 `tab` · `seq` · `ref` · `event`(`SIGNUP_DONE` · `APPLY_OPEN` · `APPLY_DONE`, 그 밖은 무시) — `path` 만 보내면 예전처럼 방문자 수만, event 줄은 방문자 수에 안 셈. 관리자 `GET /api/admin/visits/flow?from&to&loggedIn&locale` (한국 날짜, 기본 최근 7일, 최대 400일, 틀린 값 400 `VALIDATION_FAILED`) → `{ from, to, rawFrom, visits, views, bounces, pages[{ path, views, entries, exits, bounces }] TOP 50, referrers[{ host|null, visits }] TOP 20, signup{ visits, signupPage, done }, apply{ postingPage, opened, done } }` — 화면 표는 원본 + 합계, 들어온 곳 · 퍼널은 최근 90일 원본만. `VisitPurgeJob` 이 90일 지난 원본을 합계로 옮기고 삭제 (`VisitFlowService.rollup`). `VisitPageviewFlowTest` (#173, 프론트 lftall-web 따로 · api 먼저 배포)
+- [x] 관리자 지원 내역 — `GET /api/admin/members/{id}/applications` · `GET /api/admin/postings/{id}/applications` → `AdminApplication[]` (취소한 지원 포함 `canceledAt`, 최근 지원순 500건, 공고 제목 · 구단 이름은 지금 값, 닉네임 · 게임 · 지원 포지션은 지원 시점, 지원 메시지 포함, 목록은 처리 기록 안 남김). `GET /api/admin/applications/{id}` → `{ application, answers?, answersPurgedAt?, memo? }` (구단 메모 포함, 파일 답은 관리자용 `/api/admin/applications/files/{uploadId}` 주소로), 열 때마다 처리 기록 「지원서 열람」(CONTENT · `APPLICATION`). `GET /api/admin/applications/files/{id}` → 302 5분 서명 URL, 지원서 FILE 답에 든 파일만 (아니면 404), 처리 기록 「지원서 첨부 열람」. 모든 관리자, 비관리자 404. 예전 지원서도 보임 (2026-12-08 결정). `AdminApplicationController` · `AdminApplicationService`, `ApplyQuestionFlowTest` +1 (#175, 프론트 lftall-web 따로 · 개인정보처리방침 · 지원 동의 문구 같이 바꿈)
 ## 진행 중
 - (없음)
 
@@ -420,6 +421,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-08
-- 한 일: 방문 흐름 기록 · 관리자 이탈 화면 · 퍼널 API (#173)
-- 그 전: 에러 알림 심각도 · DB 풀 상태 · 로그 줄 (#160)
-- 남은 것: 프론트(lftall-web) — VisitBeacon 에 tab · seq · ref, 가입 완료 · 지원 창 · 지원 완료 event, 관리자 「방문 흐름」 화면, 개인정보처리방침 보관 기간 (legal.ts · legal-en.ts)
+- 한 일: 관리자 지원 내역 · 지원서 열람 기록 (#175)
+- 그 전: 방문 흐름 기록 · 관리자 이탈 화면 · 퍼널 API (#173)
+- 남은 것: 프론트(lftall-web) — 회원 상세 「지원 내역」 · 공고 관리 「지원자」 · 지원서 상세, 개인정보처리방침(legal.ts · legal-en.ts) · 지원 동의 문구(한/영) "그 구단과 운영자"
