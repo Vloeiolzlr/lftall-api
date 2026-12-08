@@ -64,6 +64,20 @@ public class DeliveryRepository {
 	}
 
 	/**
+	 * 안 보낸 기록 한 줄 (관리자 알림 발송 기록) — reason = SWITCH_OFF · NO_DISCORD · INACTIVE · NO_EMAIL.
+	 * emailTo = 이메일이었다면 보냈을 곳 (비면 회원 이메일). 같은 알림 · 같은 채널이 이미 있으면 그대로
+	 */
+	public void skip(UUID notificationId, Instant notificationAt, UUID userId, String channel, String emailTo,
+			String reason) {
+		jdbc.update("""
+				INSERT INTO notification_deliveries (notification_id, notification_at, user_id, channel, email_to, status, reason)
+				VALUES (?, ?, ?, ?, ?, 'SKIPPED', ?)
+				ON CONFLICT (notification_id, channel) DO NOTHING""",
+				notificationId, OffsetDateTime.ofInstant(notificationAt, java.time.ZoneOffset.UTC), userId, channel,
+				emailTo, reason);
+	}
+
+	/**
 	 * 보낼 차례인 줄을 limit 개 가져가면서 시도 횟수 +1, 다음 시도 시각을 미리 미룸 (1분 · 5분 · 30분).
 	 * 서버가 보내다 죽어도 그 시각에 다시 시도됨. SKIP LOCKED 라 서버가 여러 대여도 한 줄은 한 대만 가져감
 	 */
@@ -115,10 +129,16 @@ public class DeliveryRepository {
 				id);
 	}
 
-	/** FAILED (다시 안 함) · SKIPPED (보낼 곳이 없음) */
-	public void close(UUID id, String status, String error) {
-		jdbc.update("UPDATE notification_deliveries SET status = ?, last_error = left(?, 500) WHERE id = ?", status,
+	/** FAILED (다시 안 함, error = 실패 원문) */
+	public void fail(UUID id, String error) {
+		jdbc.update("UPDATE notification_deliveries SET status = 'FAILED', last_error = left(?, 500) WHERE id = ?",
 				error, id);
+	}
+
+	/** SKIPPED (보낼 때 보니 보낼 곳이 없음) — reason = NO_DISCORD · NO_EMAIL */
+	public void skipped(UUID id, String reason) {
+		jdbc.update("UPDATE notification_deliveries SET status = 'SKIPPED', reason = ?, last_error = NULL WHERE id = ?",
+				reason, id);
 	}
 
 	/** 다음 시도로 넘김 (시각은 claim 때 이미 미뤄 둠) */
