@@ -31,7 +31,7 @@ public class TournamentRepository {
 			String sourceUrl, String signupUrl, Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize,
 			String conditions, String body, String posterUrl, String status, String rejectReason, Instant reviewedAt,
 			Instant editedAt, Instant firstApprovedAt, Instant canceledAt, Instant hiddenAt, String hiddenReason,
-			Instant createdAt, Instant updatedAt, List<String> images) {
+			Instant createdAt, Instant updatedAt, List<String> images, String organizerName, String sponsorName) {
 
 		/** 대표 이미지 = 첫 장 */
 		String cover() {
@@ -50,7 +50,7 @@ public class TournamentRepository {
 	/** 저장할 칸 (검사 · 정리 끝난 값). images = 0~3장, 순서대로 */
 	record Fields(String title, String game, String gameName, String hostName, String sourceUrl, String signupUrl,
 			Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize, String conditions, String body,
-			List<String> images) {
+			List<String> images, String organizerName, String sponsorName) {
 
 		String cover() {
 			return images.isEmpty() ? null : images.getFirst();
@@ -72,12 +72,13 @@ public class TournamentRepository {
 		return jdbc.queryForObject("""
 				INSERT INTO tournaments (user_id, badge, title, game, game_name, host_name, source_url, signup_url,
 				                         signup_ends_at, starts_at, ends_at, prize, conditions, body, poster_url,
-				                         images, status, reviewed_at, first_approved_at)
+				                         images, status, reviewed_at, first_approved_at, organizer_name, sponsor_name)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?,
-				        CASE WHEN ? THEN now() END, CASE WHEN ? THEN now() END)
+				        CASE WHEN ? THEN now() END, CASE WHEN ? THEN now() END, ?, ?)
 				RETURNING id""", UUID.class, userId, badge, f.title(), f.game(), f.gameName(), f.hostName(),
 				f.sourceUrl(), f.signupUrl(), ts(f.signupEndsAt()), ts(f.startsAt()), ts(f.endsAt()), f.prize(),
-				f.conditions(), f.body(), f.cover(), json(f.images()), approved ? "APPROVED" : "PENDING", approved, approved);
+				f.conditions(), f.body(), f.cover(), json(f.images()), approved ? "APPROVED" : "PENDING", approved, approved,
+				f.organizerName(), f.sponsorName());
 	}
 
 	/** 등록자 수정 — status · edited_at 은 서비스가 정한 값. PENDING 으로 가면 반려 사유는 지움 */
@@ -86,10 +87,11 @@ public class TournamentRepository {
 				UPDATE tournaments SET title = ?, game = ?, game_name = ?, host_name = ?, source_url = ?,
 				       signup_url = ?, signup_ends_at = ?, starts_at = ?, ends_at = ?, prize = ?, conditions = ?,
 				       body = ?, poster_url = ?, images = ?::jsonb, status = ?, edited_at = ?,
-				       reject_reason = CASE WHEN ? = 'PENDING' THEN NULL ELSE reject_reason END
+				       reject_reason = CASE WHEN ? = 'PENDING' THEN NULL ELSE reject_reason END,
+				       organizer_name = ?, sponsor_name = ?
 				WHERE id = ?""", f.title(), f.game(), f.gameName(), f.hostName(), f.sourceUrl(), f.signupUrl(),
 				ts(f.signupEndsAt()), ts(f.startsAt()), ts(f.endsAt()), f.prize(), f.conditions(), f.body(),
-				f.cover(), json(f.images()), status, ts(editedAt), status, id);
+				f.cover(), json(f.images()), status, ts(editedAt), status, f.organizerName(), f.sponsorName(), id);
 	}
 
 	/** 등록자 "대회 취소" — 이미 취소면 그대로 */
@@ -102,6 +104,12 @@ public class TournamentRepository {
 	public Optional<Row> find(UUID id) {
 		return jdbc.query("SELECT * FROM tournaments WHERE id = ?", TournamentRepository::row, id).stream()
 			.findFirst();
+	}
+
+	/** 올린 사람의 지금 이름 (#165) — 탈퇴 대기 · 삭제된 계정이면 없음 */
+	public Optional<String> posterName(UUID userId) {
+		return jdbc.queryForList("SELECT display_name FROM users WHERE id = ? AND status IN ('ACTIVE', 'SUSPENDED')",
+				String.class, userId).stream().findFirst();
 	}
 
 	/** 조회수 +1 (updated_at 은 안 바뀜 — V39 트리거) */
@@ -264,7 +272,7 @@ public class TournamentRepository {
 				rs.getString("reject_reason"), instant(rs, "reviewed_at"), instant(rs, "edited_at"),
 				instant(rs, "first_approved_at"), instant(rs, "canceled_at"), instant(rs, "hidden_at"),
 				rs.getString("hidden_reason"), instant(rs, "created_at"), instant(rs, "updated_at"),
-				images(rs.getString("images")));
+				images(rs.getString("images")), rs.getString("organizer_name"), rs.getString("sponsor_name"));
 	}
 
 	private static List<String> images(String json) {
