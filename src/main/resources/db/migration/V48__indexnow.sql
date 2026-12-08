@@ -9,3 +9,19 @@ CREATE TABLE indexnow_state (
     last_error  text                              -- 마지막 실패 이유 (성공하면 비움)
 );
 INSERT INTO indexnow_state (id, sent_until) VALUES (1, '1970-01-01T00:00:00Z');
+
+-- 클랜원 모집 글: 조회수만 오를 때는 updated_at 을 안 바꿈 (공고 V9 · 대회 V39 와 같은 방식).
+-- 안 그러면 누가 글을 열 때마다 "바뀐 글"로 잡혀서 IndexNow 로 계속 다시 보냄
+CREATE FUNCTION set_recruit_updated_at() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF (to_jsonb(NEW) - 'views' - 'updated_at') IS DISTINCT FROM (to_jsonb(OLD) - 'views' - 'updated_at') THEN
+        NEW.updated_at := now();
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER trg_clan_recruits_updated ON clan_recruits;
+CREATE TRIGGER trg_clan_recruits_updated BEFORE UPDATE ON clan_recruits
+    FOR EACH ROW EXECUTE FUNCTION set_recruit_updated_at();
