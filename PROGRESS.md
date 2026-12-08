@@ -411,6 +411,7 @@
 - [x] 관리자 전체 지원 목록 — `GET /api/admin/applications?q=&status=` → `AdminApplication[]` (최근 지원순 200건, 취소 포함, q = 지원 시점 닉네임 · 공고 제목 · 구단 이름 일부 100자, status = `REVIEW` · `HOLD` · `PASS` · `FAIL`(취소 안 한 것) · `CANCELED`, 틀린 값 400 `VALIDATION_FAILED`, 목록은 처리 기록 안 남김). `ApplyQuestionFlowTest` 보강 (#177, 프론트 lftall-web #163 「지원 관리」)
 - [x] 관리자 알림 발송 기록 — V45 `notification_deliveries.reason` (`SWITCH_OFF` · `NO_DISCORD` · `INACTIVE` · `NO_EMAIL`). 알림을 쌓을 때 DM · 이메일을 안 보내면 SKIPPED 줄 + 이유를 남김 (정지 · 탈퇴 대기 > 스위치 꺼짐 > 디스코드 미연결, 그 역할에 없는 종류 · 원래 DM 없는 알림은 안 남김), 보낼 때 디스코드 해제 · 이메일 없음도 이유 코드. `GET /api/admin/notification-logs?q=&kind=&channel=DM|EMAIL&result=PENDING|SENT|FAILED|SKIPPED` (최근 90일) · `GET /api/admin/members/{id}/notification-logs` · `GET /api/admin/applications/{id}/notification-logs` (그 지원으로 구단에 간 새 지원자 알림 = 지원 시각 · 구단 계정 · 지원자 화면 주소로 찾음) → `AdminNotificationLog[]` `{ notificationId, at, member{ memberId, role, name, email }, kind, title, href, read, dm?, email? }`, 채널 = `{ status, reason?, error?, attempts, sentAt?, to? }` (최근 알림순 200건, 틀린 값 400 `VALIDATION_FAILED`, 열람은 처리 기록 안 남김, 다시 보내기 없음). 모든 관리자, 비관리자 404. `NotificationLogFlowTest` (#179, 프론트 lftall-web 따로 · 개인정보처리방침 보관 표 한 줄)
 - [x] 구단 지원 확인 개선 — 구단(ORG) 「공고 · 지원」(POSTING) 이메일 스위치 기본 켜짐 (스위치를 저장한 구단은 그대로, 선수 · 주최자 이메일은 그대로 꺼짐). V46 `applications.org_viewed_at` · `review_reminded_at`. `GET /api/org/postings/{id}/applications` 를 열면 그 공고 지원 중 처음 보는 것에 `org_viewed_at`, 구단의 그 공고 지원 알림(주소 `/me/org/postings/{id}/applicants`) 읽음. 관리자 `AdminApplication.orgViewedAt?` (없으면 아직 안 봄, 그 전 지원은 기록 없음). `ApplicationReminderJob` 매일 01:00 UTC(10:00 KST): 7일 넘게 「검토 중」인 지원이 있는 공고마다 구단에 POSTING 알림 한 번 ("「제목」에 일주일 넘게 검토하지 않은 지원이 N건 있어요", 이메일은 공고 연락 이메일), 지원마다 한 번만, 모집 중 · 숨기지 않은 · 구단 계정이 있는 공고만, 선수에겐 안 보냄. `OrgApplicationCheckFlowTest` (#181, 프론트 lftall-web 따로)
+- [x] 관리자 서버 상태 — `GET /api/admin/server-status?days=7` (1~30) → `ServerStatus` `{ at, warnings[], server{ jvm, disk }, db{ sizeBytes, tables[10], connections, pool?, longQueries[], cacheHitRatio? }, traffic{ days, hours[], total, last24h, slowRoutes[5], busyRoutes[5] }, jobs[], lightsail, r2 }` (크기 바이트 · 비율 0~1). 새 패키지 `com.lftall.ops`. 요청 수: `TrafficCounter` 필터가 메모리에서 세고 (actuator · OPTIONS 제외, 주소 모양별 횟수 · 시간 · 5xx) `TrafficJob` 이 매시 1분 · 꺼질 때 V47 `traffic_hourly` · `traffic_route_hourly` 에 더함 (서버 2대여도 같은 줄에 더해짐), 매일 03:40 UTC 30일 지난 줄 삭제. DB: 크기 · 큰 표 10개 (파티션 합계) · 연결 수 · Hikari · 5초 넘는 쿼리 · 캐시 적중률. 예약 작업: Spring 마지막 실행 결과 (이 서버가 켜진 뒤) + ShedLock 마지막 시작 시각 · 다음 실행. 바깥 사용량: `UsageFetcher` 매시 7분 (한 대만) Lightsail 월 전송량 한도 + 하루 전송량 (2주 보관이라 V47 `lightsail_transfer_daily` 에 모음, 400일) · R2 저장 용량 · 이번 달 Class A/B (Cloudflare GraphQL), V47 `external_usage`, 키 없으면 `NOT_CONFIGURED`. 경고 코드: 디스크 80% · 힙(GC 뒤) 85% · DB 연결 80% · 풀 대기 · 긴 쿼리 · 작업 실패 · 24시간 5xx 1% (100건 이상) · Lightsail · R2 무료 한도 80% · 가져오기 실패 — 화면 표시만, 알림 없음. 모든 관리자, 비관리자 404. 새 환경 변수 `LIGHTSAIL_ACCESS_KEY` · `LIGHTSAIL_SECRET_KEY` · `LIGHTSAIL_INSTANCE` · `CLOUDFLARE_ACCOUNT_ID` · `CLOUDFLARE_API_TOKEN`. `ServerStatusFlowTest` (#183, 프론트 lftall-web 따로)
 ## 진행 중
 - (없음)
 
@@ -424,6 +425,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-09
-- 한 일: 구단 지원 확인 개선 (#181)
-- 그 전: 관리자 알림 발송 기록 (#179)
-- 남은 것: 프론트(lftall-web) — 관리자 지원서 창 「구단 확인」 시각, 설정 목업 구단 이메일 기본값
+- 한 일: 관리자 서버 상태 (#183)
+- 그 전: 구단 지원 확인 개선 (#181)
+- 남은 것: 운영 서버 .env.prod 에 Lightsail · Cloudflare 읽기 전용 키, 프론트(lftall-web) 관리자 「서버 상태」 화면
