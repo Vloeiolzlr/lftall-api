@@ -7,16 +7,22 @@ import org.springframework.stereotype.Component;
 
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
-/** 지난 날 방문자 무작위 값 · 400일 지난 방문 기록 삭제 — 매일 15:10 UTC (한국 00:10), 서버가 여러 대여도 한 대만 (#98) */
+/**
+ * 매일 15:10 UTC (한국 00:10), 서버가 여러 대여도 한 대만.
+ * - 지난 날 방문자 무작위 값 · 400일 지난 방문 기록 삭제 (#98)
+ * - 90일 지난 방문 흐름 원본 → 날짜별 화면 합계로 옮기고 삭제 (#173)
+ */
 @Component
 public class VisitPurgeJob {
 
 	private static final Logger log = LoggerFactory.getLogger(VisitPurgeJob.class);
 
 	private final VisitService visits;
+	private final VisitFlowService flow;
 
-	public VisitPurgeJob(VisitService visits) {
+	public VisitPurgeJob(VisitService visits, VisitFlowService flow) {
 		this.visits = visits;
+		this.flow = flow;
 	}
 
 	@Scheduled(cron = "${lftall.jobs.visit-purge-cron:0 10 15 * * *}", zone = "UTC")
@@ -25,6 +31,10 @@ public class VisitPurgeJob {
 		int[] n = visits.purge();
 		if (n[0] + n[1] > 0) {
 			log.info("방문자 무작위 값 {}개 · 오래된 방문 기록 {}줄을 지웠습니다", n[0], n[1]);
+		}
+		int[] r = flow.rollup();
+		if (r[1] > 0) {
+			log.info("방문 흐름 원본 {}줄을 합계 {}줄로 옮기고 지웠습니다", r[1], r[0]);
 		}
 	}
 
