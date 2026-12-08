@@ -33,6 +33,7 @@ dependencies {
 	implementation("org.flywaydb:flyway-database-postgresql")
 	implementation(platform("software.amazon.awssdk:bom:2.39.6")) // AWS SDK v2 버전 묶음
 	implementation("software.amazon.awssdk:s3") // S3 호환 저장소 (RustFS · AWS S3 · R2)
+	implementation("software.amazon.awssdk:lightsail") // 서버 상태 페이지: Lightsail 월 전송량 읽기 (#183)
 	implementation("net.javacrumbs.shedlock:shedlock-spring:7.10.1") // 예약 작업이 서버 여러 대에서 한 번만 돌게
 	implementation("net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.10.1") // 잠금은 V1 의 shedlock 표에
 	implementation("org.jsoup:jsoup:1.21.2") // 글 편집기 HTML 에서 허용한 태그만 남기기 (#136)
