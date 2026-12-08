@@ -1,5 +1,7 @@
 package com.lftall.site;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -9,6 +11,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.common.error.ApiException;
 
@@ -156,9 +159,14 @@ public class VisitFlowService {
 	}
 
 	private Base base(LocalDate from, LocalDate to, Boolean loggedIn, String locale) {
+		return base(from.atStartOfDay(OFFICE).toInstant(), to.plusDays(1).atStartOfDay(OFFICE).toInstant(), loggedIn,
+				locale);
+	}
+
+	private Base base(Instant from, Instant to, Boolean loggedIn, String locale) {
 		List<Object> args = new ArrayList<>();
-		args.add(java.sql.Timestamp.from(from.atStartOfDay(OFFICE).toInstant()));
-		args.add(java.sql.Timestamp.from(to.plusDays(1).atStartOfDay(OFFICE).toInstant()));
+		args.add(Timestamp.from(from));
+		args.add(Timestamp.from(to));
 		StringBuilder filter = new StringBuilder("true");
 		if (loggedIn != null) {
 			filter.append(" AND v_logged_in = ?");
@@ -188,6 +196,28 @@ public class VisitFlowService {
 				    FROM f WHERE event IS NULL)
 				""".formatted(filter);
 		return new Base(sql, args);
+	}
+
+	/**
+	 * 90일 지난 원본을 날짜(한국) · 화면 · 언어 · 로그인별 합계로 옮기고 지움 (VisitPurgeJob, #173). [옮긴 합계 줄, 지운 원본 줄]
+	 * 방문의 언어 · 로그인은 첫 화면 기준 (flow 와 같음). 이미 있는 합계 줄에는 더함
+	 */
+	@Transactional
+	public int[] rollup() {
+		Instant cutoff = LocalDate.now(OFFICE).minusDays(RAW_DAYS - 1).atStartOfDay(OFFICE).toInstant();
+		Base old = base(Instant.EPOCH, cutoff, null, null);
+		int rows = jdbc.update(old.sql() + """
+				INSERT INTO site_page_daily (day, path, locale, logged_in, views, entries, exits, bounces)
+				SELECT (at AT TIME ZONE 'Asia/Seoul')::date, path, v_locale, v_logged_in, count(*),
+				       count(*) FILTER (WHERE i = 1), count(*) FILTER (WHERE j = 1), count(*) FILTER (WHERE n = 1)
+				FROM pv GROUP BY 1, 2, 3, 4
+				ON CONFLICT (day, path, locale, logged_in) DO UPDATE SET
+				    views = site_page_daily.views + EXCLUDED.views,
+				    entries = site_page_daily.entries + EXCLUDED.entries,
+				    exits = site_page_daily.exits + EXCLUDED.exits,
+				    bounces = site_page_daily.bounces + EXCLUDED.bounces""", old.args().toArray());
+		int deleted = jdbc.update("DELETE FROM site_pageviews WHERE at < ?", Timestamp.from(cutoff));
+		return new int[] { rows, deleted };
 	}
 
 	private static ApiException invalid(String message) {

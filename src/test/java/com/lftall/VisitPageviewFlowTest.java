@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.jayway.jsonpath.JsonPath;
 import com.lftall.admin.Totp;
+import com.lftall.site.VisitFlowService;
 
 import jakarta.servlet.http.Cookie;
 
@@ -48,6 +49,9 @@ class VisitPageviewFlowTest {
 
 	@Autowired
 	PasswordEncoder encoder;
+
+	@Autowired
+	VisitFlowService flowService;
 
 	@Test
 	void 방문_흐름_집계() throws Exception {
@@ -129,6 +133,21 @@ class VisitPageviewFlowTest {
 		assertThat((Integer) JsonPath.read(old, "$.visits")).isEqualTo(9);
 		assertThat((String) JsonPath.read(old, "$.rawFrom")).isEqualTo(today.minusDays(89).toString());
 		assertThat((Integer) JsonPath.read(old, "$.signup.visits")).isEqualTo(4);
+
+		// 정리 job: 90일 지난 원본 → 날짜별 합계에 더하고 원본 삭제, 최근 원본은 그대로
+		String old1 = UUID.randomUUID().toString();
+		jdbc.update("""
+				INSERT INTO site_pageviews (at, tab, seq, path, locale, logged_in) VALUES
+				  (now() - interval '100 days', ?::uuid, 1, '/', 'ko', false),
+				  (now() - interval '100 days' + interval '1 minute', ?::uuid, 2, '/players/:id', 'ko', false)""",
+				old1, old1);
+		assertThat(flowService.rollup()).containsExactly(2, 2);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM site_pageviews", Integer.class)).isEqualTo(9);
+		assertThat(jdbc.queryForList("""
+				SELECT views || '/' || entries || '/' || exits || '/' || bounces FROM site_page_daily
+				WHERE day = ? ORDER BY path""", String.class, today.minusDays(100)))
+				.containsExactly("6/6/5/5", "1/0/1/0");
+		assertThat(flowService.rollup()).containsExactly(0, 0);
 
 		// 실패: 틀린 locale · 거꾸로 된 기간 400, 비로그인 · 일반 회원 404
 		flow(op, "?locale=jp").andExpect(status().isBadRequest());
