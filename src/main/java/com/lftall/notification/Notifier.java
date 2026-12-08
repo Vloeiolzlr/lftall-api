@@ -313,6 +313,25 @@ public class Notifier {
 				new Extras(a.contactEmail(), null, null, null)); // 이메일은 공고 연락 이메일로 (없으면 로그인 이메일)
 	}
 
+	/**
+	 * 7일 넘게 검토 중인 지원 → 구단 (POSTING, #181). 공고마다 한 번에 묶어서, 지원마다 한 번만 (ApplicationReminderJob).
+	 * 주소는 새 지원자 알림과 같음 → 구단이 지원자 화면을 열면 함께 읽음
+	 */
+	public void applicationsWaiting(UUID postingId, int count) {
+		var p = repo.postingOwner(postingId).orElse(null);
+		if (p == null || p.ownerUserId() == null) {
+			return;
+		}
+		notifications.sendIn(List.of(p.ownerUserId()), null, POSTING,
+				"/me/org/postings/" + postingId + "/applicants", "지원자 보기",
+				rd -> new Msg(rd.lang().pick("「" + p.title() + "」에 일주일 넘게 검토하지 않은 지원이 " + count + "건 있어요",
+						count + (count == 1 ? " application" : " applications") + " waiting over a week for "
+								+ q(p.title())),
+						rd.lang().pick("지원자가 결과를 기다리고 있어요. 확인 후 상태를 바꿔 주세요.",
+								"Applicants are waiting. Please review and update their status.")),
+				new Extras(p.contactEmail(), null, null, null)); // 이메일은 공고 연락 이메일로 (없으면 로그인 이메일)
+	}
+
 	/** 합격 · 불합격 (선수에게는 "마감") → 선수 (POSTING). changed = 앞서 보낸 결과가 뒤집힘 */
 	public void applicationResult(UUID applicationId, String status, boolean changed, UUID actor) {
 		ApplicationCtx a = repo.application(applicationId).orElse(null);
