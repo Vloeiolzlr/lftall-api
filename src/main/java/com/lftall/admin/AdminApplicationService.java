@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 관리자 지원 내역 (2026-12-08 결정, #175) — 모든 관리자 (SUPER · OPERATOR)
+ * - 전체 목록(#177): ?q= 닉네임 · 공고 제목 · 구단 이름, ?status= REVIEW · HOLD · PASS · FAIL · CANCELED, 200건
  * - 회원별 · 공고별 목록: 취소한 지원 포함, 최근 지원순 500건. 목록 조회는 처리 기록에 안 남김
  * - 지원서 상세(답 · 구단 메모)와 첨부 파일을 열면 처리 기록에 한 줄씩 ("지원서 열람" · "지원서 첨부 열람")
  * - 첨부 파일은 지원서 FILE 답에 든 것만 열림 (아니면 404). 동의 시점과 상관없이 예전 지원서도 보임 (사용자 결정)
@@ -67,6 +69,20 @@ public class AdminApplicationService {
 			throw ApiException.notFound();
 		}
 		return repo.byPosting(id).stream().map(this::item).toList();
+	}
+
+	/** GET /api/admin/applications?q=&status= (#177) — 전체 지원, 최근 지원순 200건. 틀린 값 400 VALIDATION_FAILED */
+	@Transactional(readOnly = true)
+	public List<AdminApplication> search(String q, String status) {
+		String query = q == null || q.isBlank() ? null : q.strip();
+		if (query != null && query.length() > 100) {
+			throw invalid("검색어는 100자까지입니다");
+		}
+		String st = status == null || status.isBlank() ? null : status.strip().toUpperCase(java.util.Locale.ROOT);
+		if (st != null && !List.of("REVIEW", "HOLD", "PASS", "FAIL", "CANCELED").contains(st)) {
+			throw invalid("status 는 REVIEW · HOLD · PASS · FAIL · CANCELED 중 하나입니다");
+		}
+		return repo.search(query, st).stream().map(this::item).toList();
 	}
 
 	/** GET /api/admin/applications/{id} — 열람 기록을 같은 트랜잭션에 남김 */
@@ -120,6 +136,10 @@ public class AdminApplicationService {
 	private static Entry viewed(String action, Row r, AdminApplication item) {
 		return new Entry(action, Category.CONTENT, Tone.banner, "APPLICATION", r.id().toString(),
 				"지원서 · " + item.nickname() + " → " + r.postingTitle(), "구단 · " + r.orgName(), "members");
+	}
+
+	private static ApiException invalid(String message) {
+		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 	private static UUID uuid(String id) {

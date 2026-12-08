@@ -4,6 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Repository;
 public class AdminApplicationRepository {
 
 	static final int LIST_LIMIT = 500;
+	/** 전체 목록 (#177) 최대 건수 */
+	static final int SEARCH_LIMIT = 200;
 
 	/** 지원 한 줄 + 공고 제목 · 구단 */
 	record Row(UUID id, UUID postingId, String postingTitle, UUID orgId, String orgName, UUID memberId,
@@ -55,6 +58,32 @@ public class AdminApplicationRepository {
 	public List<Row> byPosting(UUID postingId) {
 		return jdbc.query(SELECT + " WHERE a.posting_id = ? ORDER BY a.applied_at DESC, a.id DESC LIMIT "
 				+ LIST_LIMIT, this::map, postingId);
+	}
+
+	/**
+	 * 전체 목록 (#177). q = 닉네임(지원 시점) · 공고 제목 · 구단 이름 일부,
+	 * status = REVIEW · HOLD · PASS · FAIL (취소 안 한 것만) · CANCELED (취소한 것만). 최근 지원순 SEARCH_LIMIT 건
+	 */
+	public List<Row> search(String q, String status) {
+		var where = new ArrayList<String>();
+		var args = new ArrayList<Object>();
+		if (q != null) {
+			String like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+			where.add("(a.snapshot->>'nickname' ILIKE ? OR p.title ILIKE ? OR o.name ILIKE ?)");
+			args.add(like);
+			args.add(like);
+			args.add(like);
+		}
+		if ("CANCELED".equals(status)) {
+			where.add("a.canceled_at IS NOT NULL");
+		}
+		else if (status != null) {
+			where.add("a.canceled_at IS NULL AND a.status = ?");
+			args.add(status);
+		}
+		String filter = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
+		return jdbc.query(SELECT + filter + " ORDER BY a.applied_at DESC, a.id DESC LIMIT " + SEARCH_LIMIT, this::map,
+				args.toArray());
 	}
 
 	public Optional<Row> find(UUID applicationId) {
