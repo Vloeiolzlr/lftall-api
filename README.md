@@ -58,21 +58,7 @@
 
 ## 아키텍처
 
-```mermaid
-flowchart LR
-    U[사용자 브라우저] --> CF[Cloudflare<br/>DNS]
-    CF --> V[Vercel<br/>Next.js 프론트]
-    V -- /api 프록시 --> C
-    subgraph L[AWS Lightsail 서울]
-        C[Caddy<br/>HTTPS] --> A[Spring Boot<br/>API]
-        A --> P[PgBouncer]
-        P --> DB[(PostgreSQL 18)]
-        A -. Flyway 마이그레이션 .-> DB
-    end
-    A --> R2[(Cloudflare R2<br/>파일)]
-    A --> M[Resend<br/>메일]
-    A --> D[Discord<br/>봇 DM · 채널]
-```
+![LFT ALL 서버 구조](docs/images/architecture.png)
 
 ## 기술 결정
 
