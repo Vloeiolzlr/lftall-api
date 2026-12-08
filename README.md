@@ -101,20 +101,7 @@ docker compose up -d     # PostgreSQL · PgBouncer · RustFS · Mailpit
 
 ## 프로젝트 구조
 
-```
-src/main/java/com/lftall
-├── auth · account        # 가입 · 로그인 · 세션 · OAuth · 탈퇴
-├── player · org          # 선수 프로필 · 구단
-├── posting · application # 모집 공고 · 지원
-├── clan · war · board    # 클랜 · 클랜대전 · 대전 게시판
-├── tournament            # 대회 정보
-├── inbox · notification · discord  # 쪽지 · 알림 · 디스코드 봇
-├── admin · report        # 관리자 · 신고
-├── upload                # 파일 업로드 · 정리 작업
-└── common                # 보안 설정 · 에러 응답 · 공통
-src/main/resources/db/migration   # Flyway V1 ~
-deploy/                           # 운영 배포 스크립트 · Caddy 설정
-```
+![LFT ALL API 프로젝트 구조](docs/images/structure.png)
 
 ## 만든 방식
 
