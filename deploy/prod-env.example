@@ -60,6 +60,9 @@ LIGHTSAIL_INSTANCE=lftall-api          # Lightsail 인스턴스 이름
 CLOUDFLARE_ACCOUNT_ID=                 # Cloudflare 계정 ID (R2 개요 화면 오른쪽)
 CLOUDFLARE_API_TOKEN=                  # API 토큰 (권한: Account Analytics Read 만)
 
+# IndexNow (#185) — 새 글 주소를 네이버 · Bing 에 알림. lftall-web public/{키}.txt 와 같은 값. 비면 안 보냄
+INDEXNOW_KEY=d0367f848467df79e75905718d3c3ded
+
 # 첫 SUPER 관리자 (처음 한 번만. 만든 뒤엔 지워도 됨)
 ADMIN_BOOTSTRAP_EMAIL=
 ADMIN_BOOTSTRAP_PASSWORD=

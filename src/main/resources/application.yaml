@@ -122,6 +122,11 @@ lftall:
     posting-announce-interval: PT1M           # 새 공고 디스코드 채널에 올리는 작업 간격
     tournament-announce-interval: PT1M        # 승인된 대회 디스코드 채널에 올리는 작업 간격 (#146)
     notice-announce-interval: PT1M            # 사이트 공지 디스코드 채널에 올리는 작업 간격
+  # IndexNow (#185) — 새로 생기거나 바뀐 공개 글 주소를 네이버 · Bing 에 알림. 키가 비면 안 보냄
+  # 키는 lftall-web 의 public/{키}.txt 와 같은 값 (공개돼도 되는 값)
+  indexnow:
+    key: ${INDEXNOW_KEY:}
+    endpoint: ${INDEXNOW_ENDPOINT:https://api.indexnow.org/indexnow}
   # 관리자 서버 상태 페이지 (#183). 키가 비면 그 칸만 비고 나머지는 정상
   ops:
     disk-path: ${OPS_DISK_PATH:/}          # 남은 용량을 볼 디스크 (컨테이너 안 / = 서버 디스크)
