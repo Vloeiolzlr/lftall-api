@@ -10,16 +10,21 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+
+import javax.sql.DataSource;
 import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.lftall.discord.DiscordClient;
 import com.lftall.discord.DiscordClient.Dm;
+import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * 에러 → 공식 디스코드 비공개 채널 (#158, 2026-12-06 결정).
@@ -29,6 +34,8 @@ import com.lftall.discord.DiscordClient.Dm;
  * - 보내기는 뒤(전용 스레드)에서 — 요청을 느리게 하지 않고, 디스코드가 안 돼도 로그만 남김 (다시 알리지 않음)
  * - 이메일처럼 보이는 글자는 가림. 쿠키 · 토큰 · 쿼리 문자열은 애초에 넘기지 않음
  * 채널 id 가 비면 그 채널은 안 보냄. 기억은 메모리에만 (재시작하면 처음부터 — 알림이라 괜찮음)
+ * 심각도 (#160): 🔴 심각 = DB 연결 · 메모리 부족 같은 서버 전체 문제, 🟠 보통 = 그 밖의 api 500 · 예약 작업, 🟡 낮음 = 웹 화면.
+ * 10분에 10번 넘게 났으면 한 단계 올림. DB 에러면 커넥션 풀 상태(사용 중 · 전체 · 대기)를 붙임. 비밀번호 · 접속 주소는 절대 안 붙임
  */
 @Component
 public class ErrorAlerter {
@@ -39,9 +46,28 @@ public class ErrorAlerter {
 		API, WEB
 	}
 
+	/** 심각도 — 박스 색 · 맨 앞 글자 */
+	public enum Severity {
+		CRITICAL("🔴 심각", 0xDC2626), MEDIUM("🟠 보통", 0xF97316), LOW("🟡 낮음", 0xEAB308);
+
+		final String label;
+		final int color;
+
+		Severity(String label, int color) {
+			this.label = label;
+			this.color = color;
+		}
+
+		Severity up() {
+			return this == LOW ? MEDIUM : CRITICAL;
+		}
+	}
+
+	/** 10분 동안 이만큼 넘게 나면 심각도 한 단계 올림 */
+	static final int BUMP_AT = 10;
+
 	static final Duration DEDUPE = Duration.ofMinutes(10);
 	static final int HOURLY_CAP = 30;
-	static final int RED = 0xEF4444;
 	private static final int MAX_KEYS = 1000;
 	private static final Pattern EMAIL = Pattern.compile("[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+");
 
@@ -62,21 +88,27 @@ public class ErrorAlerter {
 	private final Map<Channel, String> channels;
 	private final Executor executor;
 	private final Clock clock;
+	private final Supplier<String> dbState;
 	private final Map<String, Seen> seen = new ConcurrentHashMap<>();
 	private final Map<Channel, Window> windows = new ConcurrentHashMap<>();
 
 	@Autowired
 	public ErrorAlerter(DiscordClient discord,
 			@Value("${lftall.discord.api-error-channel-id:}") String apiChannel,
-			@Value("${lftall.discord.web-error-channel-id:}") String webChannel) {
+			@Value("${lftall.discord.web-error-channel-id:}") String webChannel, ObjectProvider<DataSource> dataSource) {
 		this(discord, apiChannel, webChannel, Executors.newSingleThreadExecutor(r -> {
 			Thread t = new Thread(r, "error-alert");
 			t.setDaemon(true);
 			return t;
-		}), Clock.systemUTC());
+		}), Clock.systemUTC(), () -> poolState(dataSource.getIfAvailable()));
 	}
 
 	ErrorAlerter(DiscordClient discord, String apiChannel, String webChannel, Executor executor, Clock clock) {
+		this(discord, apiChannel, webChannel, executor, clock, () -> null);
+	}
+
+	ErrorAlerter(DiscordClient discord, String apiChannel, String webChannel, Executor executor, Clock clock,
+			Supplier<String> dbState) {
 		this.discord = discord;
 		this.channels = new ConcurrentHashMap<>();
 		if (apiChannel != null && !apiChannel.isBlank()) {
@@ -87,6 +119,7 @@ public class ErrorAlerter {
 		}
 		this.executor = executor;
 		this.clock = clock;
+		this.dbState = dbState;
 	}
 
 	/**
@@ -103,12 +136,23 @@ public class ErrorAlerter {
 		if (root != e) {
 			body.append("\n원인: ").append(root.getClass().getSimpleName()).append(": ").append(clean(root.getMessage(), 300));
 		}
-		List<String> frames = ourFrames(e, 5);
+		boolean db = isDb(e);
+		Severity severity = db || isFatal(e) ? Severity.CRITICAL : Severity.MEDIUM;
+		if (db) {
+			String pool = dbState.get();
+			if (pool != null) {
+				body.append("\nDB 연결: ").append(pool);
+			}
+		}
+		List<String> frames = ourFrames(e, 10);
 		if (!frames.isEmpty()) {
-			body.append("\n```\n").append(String.join("\n", frames)).append("\n```");
+			body.append("\n우리 코드\n```\n").append(String.join("\n", frames)).append("\n```");
+		}
+		if (root != e || frames.isEmpty()) {
+			body.append("\n원인 위치\n```\n").append(String.join("\n", topFrames(root, 5))).append("\n```");
 		}
 		String title = e.getClass().getSimpleName() + ": " + clean(e.getMessage(), 200);
-		send(Channel.API, key, "🚨 api 에러", title, body.toString());
+		send(Channel.API, severity, key, "api 에러", title, body.toString());
 	}
 
 	/** 웹 화면 에러 (브라우저가 보고한 값 — 꾸며졌을 수 있음). kind = PAGE · GLOBAL */
@@ -126,10 +170,10 @@ public class ErrorAlerter {
 		if (userId != null) {
 			body.append("\n회원 `").append(userId).append('`');
 		}
-		send(Channel.WEB, key, "🧯 웹 화면 에러", msg.isEmpty() ? "(메시지 없음)" : msg, body.toString());
+		send(Channel.WEB, Severity.LOW, key, "웹 화면 에러", msg.isEmpty() ? "(메시지 없음)" : msg, body.toString());
 	}
 
-	private void send(Channel channel, String key, String text, String title, String body) {
+	private void send(Channel channel, Severity severity, String key, String text, String title, String body) {
 		String channelId = channels.get(channel);
 		if (channelId == null) {
 			return;
@@ -167,8 +211,9 @@ public class ErrorAlerter {
 		if (dropped > 0) {
 			notes.add("상한으로 " + dropped + "건 생략");
 		}
-		Dm dm = new Dm(text, cut(title, 250), body, RED, null, notes.isEmpty() ? null : String.join(" · ", notes),
-				null, now, List.of());
+		Severity level = skipped >= BUMP_AT ? severity.up() : severity;
+		Dm dm = new Dm(level.label + " · " + text, cut(title, 250), body, level.color, null,
+				notes.isEmpty() ? null : String.join(" · ", notes), null, now, List.of());
 		executor.execute(() -> {
 			try {
 				discord.sendToChannel(channelId, dm);
@@ -184,6 +229,61 @@ public class ErrorAlerter {
 		if (seen.size() > MAX_KEYS) {
 			seen.values().removeIf(s -> s.sentAt == null || !s.sentAt.plus(DEDUPE).isAfter(now));
 		}
+	}
+
+	/** DB 에 못 붙거나 연결이 끊긴 에러 (이름으로 판단 — 원인 사슬 전체) */
+	static boolean isDb(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+			String n = t.getClass().getName();
+			if (n.endsWith("CannotCreateTransactionException") || n.endsWith("DataAccessResourceFailureException")
+					|| n.endsWith("SQLTransientConnectionException") || n.endsWith("JDBCConnectionException")
+					|| n.endsWith("CannotGetJdbcConnectionException") || n.endsWith("PSQLException")
+							&& String.valueOf(t.getMessage()).toLowerCase().contains("connection")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 서버 전체가 위험한 에러 (메모리 · 스택 넘침 등 Error) */
+	private static boolean isFatal(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+			if (t instanceof VirtualMachineError) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Hikari 커넥션 풀 상태 — "사용 중 10 / 전체 10 · 대기 4". 풀이 아직 없으면 null. 주소 · 계정은 안 씀 */
+	static String poolState(DataSource ds) {
+		try {
+			if (ds instanceof HikariDataSource h && h.getHikariPoolMXBean() != null) {
+				var p = h.getHikariPoolMXBean();
+				return "사용 중 " + p.getActiveConnections() + " / 전체 " + p.getTotalConnections() + " (최대 "
+						+ h.getMaximumPoolSize() + ") · 대기 " + p.getThreadsAwaitingConnection();
+			}
+		}
+		catch (RuntimeException ignored) {
+			// 상태를 못 읽어도 알림은 보냄
+		}
+		return null;
+	}
+
+	/** 아무 패키지나 위에서부터 n줄 (원인 에러가 어디서 났는지) */
+	private static List<String> topFrames(Throwable t, int n) {
+		List<String> out = new ArrayList<>();
+		for (StackTraceElement el : t.getStackTrace()) {
+			String cls = el.getClassName().substring(el.getClassName().lastIndexOf('.') + 1);
+			out.add(cls + "." + el.getMethodName() + ":" + el.getLineNumber());
+			if (out.size() >= n) {
+				break;
+			}
+		}
+		if (out.isEmpty()) {
+			out.add("(위치 정보 없음)");
+		}
+		return out;
 	}
 
 	private static Throwable root(Throwable e) {
