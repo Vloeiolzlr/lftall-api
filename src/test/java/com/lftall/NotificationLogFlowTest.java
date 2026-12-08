@@ -52,9 +52,9 @@ class NotificationLogFlowTest {
 		completeProfile(player);
 		String appA = apply(player, createPosting(orgA));
 		String appB = apply(player, createPosting(orgB));
-		// 구단 B 가 이메일 스위치를 켠 뒤 지원
+		// 구단 B 가 이메일 스위치를 끈 뒤 지원 (구단 이메일 기본 켜짐, #181)
 		mvc.perform(patch("/api/me/settings/alerts").cookie(orgB).contentType(MediaType.APPLICATION_JSON)
-				.content("{\"alertId\":\"POSTING\",\"channel\":\"email\",\"on\":true}"))
+				.content("{\"alertId\":\"POSTING\",\"channel\":\"email\",\"on\":false}"))
 				.andExpect(status().isNoContent());
 		String appB2 = apply(player, createPosting(orgB));
 		String orgAId = jdbc.queryForObject("SELECT id::text FROM users WHERE email = 'nlog-org-a@lftall.gg'",
@@ -83,21 +83,21 @@ class NotificationLogFlowTest {
 				.andExpect(jsonPath("$[0].dm.sentAt").exists())
 				.andExpect(jsonPath("$[0].dm.reason").doesNotExist())
 				.andExpect(jsonPath("$[0].dm.to").doesNotExist())
-				.andExpect(jsonPath("$[0].email.status").value("SKIPPED"))
-				.andExpect(jsonPath("$[0].email.reason").value("SWITCH_OFF"))
+				.andExpect(jsonPath("$[0].email.status").value("SENT"))
 				.andExpect(jsonPath("$[0].email.to").value("nlog-org-a@lftall.gg"));
-		// B = 디스코드 미연결 · 이메일 꺼짐
+		// B = 디스코드 미연결 · 이메일 기본 켜짐 → 보냄
 		mvc.perform(get("/api/admin/applications/" + appB + "/notification-logs").cookie(admin))
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].dm.status").value("SKIPPED"))
 				.andExpect(jsonPath("$[0].dm.reason").value("NO_DISCORD"))
-				.andExpect(jsonPath("$[0].email.reason").value("SWITCH_OFF"));
-		// B 이메일 켠 뒤 = 이메일 보냄
+				.andExpect(jsonPath("$[0].email.status").value("SENT"))
+				.andExpect(jsonPath("$[0].email.to").value("nlog-org-b@lftall.gg"));
+		// B 이메일 끈 뒤 = 안 보냄 (스위치 꺼짐)
 		mvc.perform(get("/api/admin/applications/" + appB2 + "/notification-logs").cookie(admin))
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].dm.reason").value("NO_DISCORD"))
-				.andExpect(jsonPath("$[0].email.status").value("SENT"))
-				.andExpect(jsonPath("$[0].email.to").value("nlog-org-b@lftall.gg"));
+				.andExpect(jsonPath("$[0].email.status").value("SKIPPED"))
+				.andExpect(jsonPath("$[0].email.reason").value("SWITCH_OFF"));
 
 		// 회원별 · 전체 (검색 · 채널 · 결과 · 종류)
 		mvc.perform(get("/api/admin/members/" + orgAId + "/notification-logs").cookie(admin))
@@ -107,9 +107,9 @@ class NotificationLogFlowTest {
 		mvc.perform(get("/api/admin/notification-logs").param("q", "nlog bravo").cookie(admin))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(2))
-				.andExpect(jsonPath("$[0].email.status").value("SENT"));
+				.andExpect(jsonPath("$[0].email.status").value("SKIPPED"));
 		mvc.perform(get("/api/admin/notification-logs").param("q", "Nlog").param("channel", "EMAIL")
-				.param("result", "SENT").cookie(admin))
+				.param("result", "SKIPPED").cookie(admin))
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].member.name").value("Nlog Bravo"));
 		mvc.perform(get("/api/admin/notification-logs").param("q", "Nlog").param("result", "SENT").param("kind",

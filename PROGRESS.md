@@ -410,6 +410,7 @@
 - [x] 관리자 지원 내역 — `GET /api/admin/members/{id}/applications` · `GET /api/admin/postings/{id}/applications` → `AdminApplication[]` (취소한 지원 포함 `canceledAt`, 최근 지원순 500건, 공고 제목 · 구단 이름은 지금 값, 닉네임 · 게임 · 지원 포지션은 지원 시점, 지원 메시지 포함, 목록은 처리 기록 안 남김). `GET /api/admin/applications/{id}` → `{ application, answers?, answersPurgedAt?, memo? }` (구단 메모 포함, 파일 답은 관리자용 `/api/admin/applications/files/{uploadId}` 주소로), 열 때마다 처리 기록 「지원서 열람」(CONTENT · `APPLICATION`). `GET /api/admin/applications/files/{id}` → 302 5분 서명 URL, 지원서 FILE 답에 든 파일만 (아니면 404), 처리 기록 「지원서 첨부 열람」. 모든 관리자, 비관리자 404. 예전 지원서도 보임 (2026-12-08 결정). `AdminApplicationController` · `AdminApplicationService`, `ApplyQuestionFlowTest` +1 (#175, 프론트 lftall-web 따로 · 개인정보처리방침 · 지원 동의 문구 같이 바꿈)
 - [x] 관리자 전체 지원 목록 — `GET /api/admin/applications?q=&status=` → `AdminApplication[]` (최근 지원순 200건, 취소 포함, q = 지원 시점 닉네임 · 공고 제목 · 구단 이름 일부 100자, status = `REVIEW` · `HOLD` · `PASS` · `FAIL`(취소 안 한 것) · `CANCELED`, 틀린 값 400 `VALIDATION_FAILED`, 목록은 처리 기록 안 남김). `ApplyQuestionFlowTest` 보강 (#177, 프론트 lftall-web #163 「지원 관리」)
 - [x] 관리자 알림 발송 기록 — V45 `notification_deliveries.reason` (`SWITCH_OFF` · `NO_DISCORD` · `INACTIVE` · `NO_EMAIL`). 알림을 쌓을 때 DM · 이메일을 안 보내면 SKIPPED 줄 + 이유를 남김 (정지 · 탈퇴 대기 > 스위치 꺼짐 > 디스코드 미연결, 그 역할에 없는 종류 · 원래 DM 없는 알림은 안 남김), 보낼 때 디스코드 해제 · 이메일 없음도 이유 코드. `GET /api/admin/notification-logs?q=&kind=&channel=DM|EMAIL&result=PENDING|SENT|FAILED|SKIPPED` (최근 90일) · `GET /api/admin/members/{id}/notification-logs` · `GET /api/admin/applications/{id}/notification-logs` (그 지원으로 구단에 간 새 지원자 알림 = 지원 시각 · 구단 계정 · 지원자 화면 주소로 찾음) → `AdminNotificationLog[]` `{ notificationId, at, member{ memberId, role, name, email }, kind, title, href, read, dm?, email? }`, 채널 = `{ status, reason?, error?, attempts, sentAt?, to? }` (최근 알림순 200건, 틀린 값 400 `VALIDATION_FAILED`, 열람은 처리 기록 안 남김, 다시 보내기 없음). 모든 관리자, 비관리자 404. `NotificationLogFlowTest` (#179, 프론트 lftall-web 따로 · 개인정보처리방침 보관 표 한 줄)
+- [x] 구단 지원 확인 개선 — 구단(ORG) 「공고 · 지원」(POSTING) 이메일 스위치 기본 켜짐 (스위치를 저장한 구단은 그대로, 선수 · 주최자 이메일은 그대로 꺼짐). V46 `applications.org_viewed_at` · `review_reminded_at`. `GET /api/org/postings/{id}/applications` 를 열면 그 공고 지원 중 처음 보는 것에 `org_viewed_at`, 구단의 그 공고 지원 알림(주소 `/me/org/postings/{id}/applicants`) 읽음. 관리자 `AdminApplication.orgViewedAt?` (없으면 아직 안 봄, 그 전 지원은 기록 없음). `ApplicationReminderJob` 매일 01:00 UTC(10:00 KST): 7일 넘게 「검토 중」인 지원이 있는 공고마다 구단에 POSTING 알림 한 번 ("「제목」에 일주일 넘게 검토하지 않은 지원이 N건 있어요", 이메일은 공고 연락 이메일), 지원마다 한 번만, 모집 중 · 숨기지 않은 · 구단 계정이 있는 공고만, 선수에겐 안 보냄. `OrgApplicationCheckFlowTest` (#181, 프론트 lftall-web 따로)
 ## 진행 중
 - (없음)
 
@@ -423,6 +424,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-09
-- 한 일: 관리자 알림 발송 기록 (#179)
-- 그 전: 관리자 전체 지원 목록 · 검색 (#177)
-- 남은 것: 프론트(lftall-web) — 「사용자 → 알림 발송 기록」 페이지 · 회원 상세 「알림 기록」 · 지원서 상세 한 줄, 개인정보처리방침(legal.ts · legal-en.ts) 보관 표 "알림 발송 기록 90일"
+- 한 일: 구단 지원 확인 개선 (#181)
+- 그 전: 관리자 알림 발송 기록 (#179)
+- 남은 것: 프론트(lftall-web) — 관리자 지원서 창 「구단 확인」 시각, 설정 목업 구단 이메일 기본값
