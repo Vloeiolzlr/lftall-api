@@ -9,6 +9,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.lftall.admin.AdminApplicationDtos.AdminApplication;
@@ -19,6 +20,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * 관리자 지원 내역 (#175) — 모든 관리자. 비관리자는 404 (SecurityConfig + admins.current)
+ * GET /api/admin/applications?q=&status=    → AdminApplication[] (전체, 최근 지원순 200건, #177)
  * GET /api/admin/members/{id}/applications   → AdminApplication[] (그 회원이 낸 지원, 취소 포함)
  * GET /api/admin/postings/{id}/applications  → AdminApplication[] (그 공고의 지원자, 취소 포함)
  * GET /api/admin/applications/{id}           → AdminApplicationDetail (처리 기록 "지원서 열람")
@@ -34,6 +36,13 @@ public class AdminApplicationController {
 	public AdminApplicationController(AdminService admins, AdminApplicationService applications) {
 		this.admins = admins;
 		this.applications = applications;
+	}
+
+	@GetMapping("/applications")
+	public List<AdminApplication> search(@AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String q, @RequestParam(required = false) String status) {
+		admins.current(me);
+		return applications.search(q, status);
 	}
 
 	@GetMapping("/members/{id}/applications")

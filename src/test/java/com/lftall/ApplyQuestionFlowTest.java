@@ -36,7 +36,7 @@ import com.lftall.application.ApplyAnswerPurgeJob;
 import jakarta.servlet.http.Cookie;
 
 // #102 지원서 질문: 공고에 질문 만들기 · 검사 → 답 + 동의로 지원 → 구단이 답 · 파일을 봄 → 취소 · 마감 90일 뒤 삭제
-// #175 관리자 지원 내역: 회원별 · 공고별 목록 → 지원서 상세 · 첨부 열람은 처리 기록
+// #175 관리자 지원 내역: 회원별 · 공고별 목록 (#177 전체 목록) → 지원서 상세 · 첨부 열람은 처리 기록
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -309,6 +309,21 @@ class ApplyQuestionFlowTest {
 				.andExpect(jsonPath("$[1].status").value("REVIEW"))
 				.andExpect(jsonPath("$[1].canceledAt").doesNotExist())
 				.andExpect(jsonPath("$[1].answers").doesNotExist());
+		// 전체 목록 (#177): 검색 · 상태 · 취소만 · 틀린 값 400 · 비관리자 404
+		mvc.perform(get("/api/admin/applications").param("q", "questmem").cookie(admin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(2));
+		mvc.perform(get("/api/admin/applications").param("q", "Quest Member").param("status", "canceled").cookie(admin))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].postingId").value(plain));
+		mvc.perform(get("/api/admin/applications").param("q", "Quest Member").param("status", "REVIEW").cookie(admin))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].postingId").value(postingId));
+		mvc.perform(get("/api/admin/applications").param("status", "DONE").cookie(admin))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		mvc.perform(get("/api/admin/applications").cookie(player)).andExpect(status().isNotFound());
+
 		// 공고별
 		String list = mvc.perform(get("/api/admin/postings/" + postingId + "/applications").cookie(admin))
 				.andExpect(status().isOk())
