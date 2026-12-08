@@ -143,6 +143,19 @@ public class NotifierRepository {
 
 	// ─────────── 지원 ───────────
 
+	/** 공고 제목 · 구단 계정 · 연락 이메일 (#181 검토 안 한 지원 알림) */
+	public record PostingOwner(String title, UUID ownerUserId, String contactEmail) {
+	}
+
+	public Optional<PostingOwner> postingOwner(UUID postingId) {
+		return jdbc.query("""
+				SELECT p.title, o.owner_user_id, p.contact_email
+				FROM postings p JOIN orgs o ON o.id = p.org_id WHERE p.id = ?""",
+				(rs, i) -> new PostingOwner(rs.getString("title"), rs.getObject("owner_user_id", UUID.class),
+						rs.getString("contact_email")),
+				postingId).stream().findFirst();
+	}
+
 	public Optional<ApplicationCtx> application(UUID id) {
 		return jdbc.query("""
 				SELECT a.id, p.id AS posting_id, p.title, o.owner_user_id, o.name AS org_name, a.player_user_id,

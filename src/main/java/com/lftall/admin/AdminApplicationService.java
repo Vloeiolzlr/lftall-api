@@ -111,7 +111,7 @@ public class AdminApplicationService {
 		return new AdminApplication(r.id().toString(), r.postingId().toString(), r.postingTitle(),
 				r.orgId().toString(), r.orgName(), r.memberId().toString(), s.playerId(), s.nickname(),
 				s.game() == null ? null : Game.valueOf(s.game()).label(), s.appliedPosition(), r.appliedAt(),
-				r.status(), r.canceledAt(), r.message());
+				r.status(), r.canceledAt(), r.message(), r.orgViewedAt());
 	}
 
 	/** 저장된 답 → 파일 주소만 관리자용으로 바꿈 */

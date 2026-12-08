@@ -83,7 +83,11 @@ public class NotificationService {
 		return ko == null || lang == Lang.KO ? ko : CTA_EN.getOrDefault(ko, ko);
 	}
 
-	/** 역할별 스위치 기본값 — 이메일은 전부 꺼짐 (8-6), 회원이 켜야 감 */
+	/**
+	 * 역할별 스위치 기본값 — 이메일은 전부 꺼짐 (8-6), 회원이 켜야 감.
+	 * 예외: 구단 「공고 · 지원」 이메일은 켜짐 (#181, 2026-12-09) — 디스코드 미연결 구단은 새 지원자를 사이트 알림으로만 받아 놓쳤음.
+	 * 스위치를 한 번이라도 저장한 구단은 저장한 값 그대로 (alert_prefs 줄)
+	 */
 	static final Map<String, Map<String, AlertPref>> DEFAULTS = Map.of(
 			"PLAYER", ordered(
 					NotificationDtos.APPLY, new AlertPref(false, true),
@@ -93,7 +97,7 @@ public class NotificationService {
 					NotificationDtos.NOTICE, new AlertPref(false, false),
 					NotificationDtos.REPORT, new AlertPref(false, false)),
 			"ORG", ordered(
-					NotificationDtos.POSTING, new AlertPref(false, true),
+					NotificationDtos.POSTING, new AlertPref(true, true),
 					NotificationDtos.NOTICE, new AlertPref(false, false),
 					NotificationDtos.REPORT, new AlertPref(false, false)),
 			// 주최자 (#142) — 대회 알림 스위치는 대회 게시판 이슈에서 추가
