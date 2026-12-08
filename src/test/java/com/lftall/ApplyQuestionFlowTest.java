@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -35,6 +36,7 @@ import com.lftall.application.ApplyAnswerPurgeJob;
 import jakarta.servlet.http.Cookie;
 
 // #102 지원서 질문: 공고에 질문 만들기 · 검사 → 답 + 동의로 지원 → 구단이 답 · 파일을 봄 → 취소 · 마감 90일 뒤 삭제
+// #175 관리자 지원 내역: 회원별 · 공고별 목록 → 지원서 상세 · 첨부 열람은 처리 기록
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -254,7 +256,105 @@ class ApplyQuestionFlowTest {
 		mvc.perform(get("/api/applications/files/" + id).cookie(admin)).andExpect(status().isNotFound());
 	}
 
+	@Test
+	void 관리자_지원_내역_목록과_지원서_열람_기록() throws Exception {
+		Cookie org = signupOrg("quest-org-m@lftall.gg", "Quest Member");
+		Cookie player = signupPlayer("quest-player-m@lftall.gg", "QuestMember");
+		completeProfile(player);
+		String postingId = createPosting(org, QUESTIONS);
+		String plain = createPosting(org, null);
+		String q0 = JsonPath.read(mvc.perform(get("/api/postings/" + postingId)).andReturn().getResponse()
+				.getContentAsString(), "$.questions[0].id");
+		String file1 = uploadApplyFile(player);
+		String unused = uploadApplyFile(player);
+		mvc.perform(apply(player, "/api/postings/" + postingId + "/applications", answers(q0, "홍길동", "탱커", file1),
+				true)).andExpect(status().isCreated());
+		mvc.perform(post("/api/postings/" + plain + "/applications").cookie(player)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"hello\"}"))
+				.andExpect(status().isCreated());
+		mvc.perform(delete("/api/postings/" + plain + "/applications/me").cookie(player))
+				.andExpect(status().isNoContent());
+		mvc.perform(put("/api/org/postings/" + postingId + "/applications/" + JsonPath.read(mvc.perform(
+				get("/api/org/postings/" + postingId + "/applications").cookie(org)).andReturn().getResponse()
+				.getContentAsString(), "$[0].applicationId") + "/memo").cookie(org)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"memo\":\"call\"}"))
+				.andExpect(status().is2xxSuccessful());
+		String memberId = jdbc.queryForObject("SELECT id::text FROM users WHERE email = 'quest-player-m@lftall.gg'",
+				String.class);
+		Cookie admin = admin("quest-admin-m@lftall.gg");
+
+		// 관리자 아님 → 404
+		mvc.perform(get("/api/admin/members/" + memberId + "/applications").cookie(player))
+				.andExpect(status().isNotFound());
+		mvc.perform(get("/api/admin/postings/" + postingId + "/applications").cookie(org))
+				.andExpect(status().isNotFound());
+		// 없는 회원 · 공고 → 404
+		mvc.perform(get("/api/admin/members/00000000-0000-0000-0000-000000000000/applications").cookie(admin))
+				.andExpect(status().isNotFound());
+		mvc.perform(get("/api/admin/postings/nope/applications").cookie(admin)).andExpect(status().isNotFound());
+
+		// 회원별: 취소한 것도 최신순 · 공고 · 구단 · 상태
+		mvc.perform(get("/api/admin/members/" + memberId + "/applications").cookie(admin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(2))
+				.andExpect(jsonPath("$[0].postingId").value(plain))
+				.andExpect(jsonPath("$[0].canceledAt").exists())
+				.andExpect(jsonPath("$[0].message").value("hello"))
+				.andExpect(jsonPath("$[1].postingId").value(postingId))
+				.andExpect(jsonPath("$[1].postingTitle").value("영입"))
+				.andExpect(jsonPath("$[1].orgName").value("Quest Member"))
+				.andExpect(jsonPath("$[1].memberId").value(memberId))
+				.andExpect(jsonPath("$[1].nickname").value("QuestMember"))
+				.andExpect(jsonPath("$[1].gameTitle").value("오버워치 2"))
+				.andExpect(jsonPath("$[1].status").value("REVIEW"))
+				.andExpect(jsonPath("$[1].canceledAt").doesNotExist())
+				.andExpect(jsonPath("$[1].answers").doesNotExist());
+		// 공고별
+		String list = mvc.perform(get("/api/admin/postings/" + postingId + "/applications").cookie(admin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andReturn().getResponse().getContentAsString();
+		String applicationId = JsonPath.read(list, "$[0].applicationId");
+		// 목록은 처리 기록 안 남김
+		assertThat(viewLogs(applicationId)).isZero();
+
+		// 상세: 답 · 메모, 파일 주소는 관리자용 → 처리 기록 한 줄
+		String fileId = file1.substring(file1.lastIndexOf('/') + 1);
+		mvc.perform(get("/api/admin/applications/" + applicationId).cookie(admin))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.application.nickname").value("QuestMember"))
+				.andExpect(jsonPath("$.answers.length()").value(3))
+				.andExpect(jsonPath("$.answers[0].value").value("홍길동"))
+				.andExpect(jsonPath("$.answers[2].values[0]")
+						.value("http://localhost:8080/api/admin/applications/files/" + fileId))
+				.andExpect(jsonPath("$.memo").value("call"));
+		mvc.perform(get("/api/admin/applications/" + applicationId).cookie(player)).andExpect(status().isNotFound());
+		assertThat(viewLogs(applicationId)).isEqualTo(1);
+
+		// 첨부: 지원서에 든 파일 → 302 + 기록, 안 쓴 파일 · 비관리자 → 404
+		mvc.perform(get("/api/admin/applications/files/" + fileId).cookie(admin))
+				.andExpect(status().isFound()).andExpect(header().exists("Location"));
+		assertThat(viewLogs(applicationId)).isEqualTo(2);
+		mvc.perform(get("/api/admin/applications/files/" + unused.substring(unused.lastIndexOf('/') + 1))
+				.cookie(admin)).andExpect(status().isNotFound());
+		mvc.perform(get("/api/admin/applications/files/" + fileId).cookie(org)).andExpect(status().isNotFound());
+	}
+
 	// ─────────── 도우미 ───────────
+
+	private int viewLogs(String applicationId) {
+		return jdbc.queryForObject("SELECT count(*) FROM audit_log WHERE target_type = 'APPLICATION' AND target_id = ?",
+				Integer.class, applicationId);
+	}
+
+	private Cookie admin(String email) throws Exception {
+		Cookie c = signupPlayer(email, "Adm" + Math.abs(email.hashCode() % 100000));
+		jdbc.update("UPDATE users SET role = 'ADMIN' WHERE email = ?", email);
+		jdbc.update("""
+				INSERT INTO admin_accounts (user_id, name, email, level, status, joined_at)
+				SELECT id, '지원서', email, 'OPERATOR', 'ACTIVE', now() FROM users WHERE email = ?""", email);
+		return c;
+	}
 
 	private boolean applyFileExists(String url) {
 		String id = url.substring(url.lastIndexOf('/') + 1);
