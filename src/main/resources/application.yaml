@@ -122,6 +122,17 @@ lftall:
     posting-announce-interval: PT1M           # 새 공고 디스코드 채널에 올리는 작업 간격
     tournament-announce-interval: PT1M        # 승인된 대회 디스코드 채널에 올리는 작업 간격 (#146)
     notice-announce-interval: PT1M            # 사이트 공지 디스코드 채널에 올리는 작업 간격
+  # 관리자 서버 상태 페이지 (#183). 키가 비면 그 칸만 비고 나머지는 정상
+  ops:
+    disk-path: ${OPS_DISK_PATH:/}          # 남은 용량을 볼 디스크 (컨테이너 안 / = 서버 디스크)
+    lightsail:                              # Lightsail 월 전송량 (IAM 읽기 전용 키: GetInstance · GetInstanceMetricData)
+      access-key: ${LIGHTSAIL_ACCESS_KEY:}
+      secret-key: ${LIGHTSAIL_SECRET_KEY:}
+      region: ${LIGHTSAIL_REGION:ap-northeast-2}
+      instance: ${LIGHTSAIL_INSTANCE:lftall-api}
+    cloudflare:                             # R2 사용량 (API 토큰 권한: Account Analytics Read)
+      account-id: ${CLOUDFLARE_ACCOUNT_ID:}
+      api-token: ${CLOUDFLARE_API_TOKEN:}
   # 파일 저장소 (S3 호환). 기본값은 로컬 RustFS (compose.yaml)
   storage:
     endpoint: ${STORAGE_ENDPOINT:http://localhost:9000}   # AWS S3 는 비워 둠, R2 는 https://<계정ID>.r2.cloudflarestorage.com

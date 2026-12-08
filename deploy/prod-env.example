@@ -53,6 +53,13 @@ STORAGE_PUBLIC_BUCKET=lftall-public
 STORAGE_PRIVATE_BUCKET=lftall-private
 STORAGE_PUBLIC_BASE_URL=
 
+# 관리자 서버 상태 페이지 (#183) — 읽기 전용 키. 비면 그 칸만 "키 없음"
+LIGHTSAIL_ACCESS_KEY=                  # IAM 사용자 lftall-status (lightsail:GetInstance · GetInstanceMetricData 만)
+LIGHTSAIL_SECRET_KEY=
+LIGHTSAIL_INSTANCE=lftall-api          # Lightsail 인스턴스 이름
+CLOUDFLARE_ACCOUNT_ID=                 # Cloudflare 계정 ID (R2 개요 화면 오른쪽)
+CLOUDFLARE_API_TOKEN=                  # API 토큰 (권한: Account Analytics Read 만)
+
 # 첫 SUPER 관리자 (처음 한 번만. 만든 뒤엔 지워도 됨)
 ADMIN_BOOTSTRAP_EMAIL=
 ADMIN_BOOTSTRAP_PASSWORD=
