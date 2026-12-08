@@ -412,12 +412,13 @@
 - [x] 관리자 알림 발송 기록 — V45 `notification_deliveries.reason` (`SWITCH_OFF` · `NO_DISCORD` · `INACTIVE` · `NO_EMAIL`). 알림을 쌓을 때 DM · 이메일을 안 보내면 SKIPPED 줄 + 이유를 남김 (정지 · 탈퇴 대기 > 스위치 꺼짐 > 디스코드 미연결, 그 역할에 없는 종류 · 원래 DM 없는 알림은 안 남김), 보낼 때 디스코드 해제 · 이메일 없음도 이유 코드. `GET /api/admin/notification-logs?q=&kind=&channel=DM|EMAIL&result=PENDING|SENT|FAILED|SKIPPED` (최근 90일) · `GET /api/admin/members/{id}/notification-logs` · `GET /api/admin/applications/{id}/notification-logs` (그 지원으로 구단에 간 새 지원자 알림 = 지원 시각 · 구단 계정 · 지원자 화면 주소로 찾음) → `AdminNotificationLog[]` `{ notificationId, at, member{ memberId, role, name, email }, kind, title, href, read, dm?, email? }`, 채널 = `{ status, reason?, error?, attempts, sentAt?, to? }` (최근 알림순 200건, 틀린 값 400 `VALIDATION_FAILED`, 열람은 처리 기록 안 남김, 다시 보내기 없음). 모든 관리자, 비관리자 404. `NotificationLogFlowTest` (#179, 프론트 lftall-web 따로 · 개인정보처리방침 보관 표 한 줄)
 - [x] 구단 지원 확인 개선 — 구단(ORG) 「공고 · 지원」(POSTING) 이메일 스위치 기본 켜짐 (스위치를 저장한 구단은 그대로, 선수 · 주최자 이메일은 그대로 꺼짐). V46 `applications.org_viewed_at` · `review_reminded_at`. `GET /api/org/postings/{id}/applications` 를 열면 그 공고 지원 중 처음 보는 것에 `org_viewed_at`, 구단의 그 공고 지원 알림(주소 `/me/org/postings/{id}/applicants`) 읽음. 관리자 `AdminApplication.orgViewedAt?` (없으면 아직 안 봄, 그 전 지원은 기록 없음). `ApplicationReminderJob` 매일 01:00 UTC(10:00 KST): 7일 넘게 「검토 중」인 지원이 있는 공고마다 구단에 POSTING 알림 한 번 ("「제목」에 일주일 넘게 검토하지 않은 지원이 N건 있어요", 이메일은 공고 연락 이메일), 지원마다 한 번만, 모집 중 · 숨기지 않은 · 구단 계정이 있는 공고만, 선수에겐 안 보냄. `OrgApplicationCheckFlowTest` (#181, 프론트 lftall-web 따로)
 - [x] 관리자 서버 상태 — `GET /api/admin/server-status?days=7` (1~30) → `ServerStatus` `{ at, warnings[], server{ jvm, disk }, db{ sizeBytes, tables[10], connections, pool?, longQueries[], cacheHitRatio? }, traffic{ days, hours[], total, last24h, slowRoutes[5], busyRoutes[5] }, jobs[], lightsail, r2 }` (크기 바이트 · 비율 0~1). 새 패키지 `com.lftall.ops`. 요청 수: `TrafficCounter` 필터가 메모리에서 세고 (actuator · OPTIONS 제외, 주소 모양별 횟수 · 시간 · 5xx) `TrafficJob` 이 매시 1분 · 꺼질 때 V47 `traffic_hourly` · `traffic_route_hourly` 에 더함 (서버 2대여도 같은 줄에 더해짐), 매일 03:40 UTC 30일 지난 줄 삭제. DB: 크기 · 큰 표 10개 (파티션 합계) · 연결 수 · Hikari · 5초 넘는 쿼리 · 캐시 적중률. 예약 작업: Spring 마지막 실행 결과 (이 서버가 켜진 뒤) + ShedLock 마지막 시작 시각 · 다음 실행. 바깥 사용량: `UsageFetcher` 매시 7분 (한 대만) Lightsail 월 전송량 한도 + 하루 전송량 (2주 보관이라 V47 `lightsail_transfer_daily` 에 모음, 400일) · R2 저장 용량 · 이번 달 Class A/B (Cloudflare GraphQL), V47 `external_usage`, 키 없으면 `NOT_CONFIGURED`. 경고 코드: 디스크 80% · 힙(GC 뒤) 85% · DB 연결 80% · 풀 대기 · 긴 쿼리 · 작업 실패 · 24시간 5xx 1% (100건 이상) · Lightsail · R2 무료 한도 80% · 가져오기 실패 — 화면 표시만, 알림 없음. 모든 관리자, 비관리자 404. 새 환경 변수 `LIGHTSAIL_ACCESS_KEY` · `LIGHTSAIL_SECRET_KEY` · `LIGHTSAIL_INSTANCE` · `CLOUDFLARE_ACCOUNT_ID` · `CLOUDFLARE_API_TOKEN`. `ServerStatusFlowTest` (#183, 프론트 lftall-web 따로)
+- [x] IndexNow 알림 — 새로 생기거나 바뀐 공개 글 주소를 api.indexnow.org 로 보내 네이버 · Bing 이 바로 수집 (2026-12-08 SEO 점검: 네이버 하루 2~7페이지 수집 · 색인 3페이지). 새 패키지 `com.lftall.indexnow`: `IndexNowClient` (host · key · keyLocation `{web-url}/{키}.txt` · urlList, 결과 SENT · RETRY(429 · 5xx · 연결) · REJECTED(400 · 403 · 422) · OFF), `IndexNowRepository` (공개 화면과 같은 조건 — 모집 중 공고 · 인증 클랜의 모집 글 · 승인 대회 · 게시 공지 · 선수 찾기에 나오는 선수 · 등록 마친 구단 · 인증 클랜, `updated_at` 기준), `IndexNowJob` (10분마다 · ShedLock, 한국어 + `/en` 주소, 1분 안에 바뀐 글은 다음 차례, 한 번에 글 5000개, 실패면 그대로 두고 다음에 다시, 거절이면 예외 → #api-에러). V48 `indexnow_state` (한 줄, `sent_until` 처음 1970 → 첫 차례에 공개 글 전부) + 클랜원 모집 글 트리거가 조회수만 오를 땐 `updated_at` 안 바꿈 (공고 V9 · 대회 V39 와 같게). 설정 `lftall.indexnow.key` = 환경 변수 `INDEXNOW_KEY` (비면 꺼짐, 값은 lftall-web `public/{키}.txt` 와 같음 — 공개 값), `lftall.indexnow.endpoint`. `IndexNowFlowTest` (설정을 달리해 DB 따로) (#185, 웹 lftall-web #172 RSS · 키 파일)
 ## 진행 중
 - (없음)
 
 ## 다음
 - 목록 정렬 버튼 웹 (lftall-web: 선수 · 공고 · 클랜 모집 · 대회 목록, `?sort=`)
-- SEO (lftall-web, 도메인 정해져서 다시 시작)
+- 배포 뒤: Bing 웹마스터 도구 → IndexNow 메뉴에서 받은 주소 확인 (#185)
 - 운영 안정 뒤 DMARC `p=quarantine`
 
 ## 막힌 것 · 물어볼 것
@@ -425,6 +426,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-09
-- 한 일: 관리자 서버 상태 (#183)
-- 그 전: 구단 지원 확인 개선 (#181)
-- 남은 것: 운영 서버 .env.prod 에 Lightsail · Cloudflare 읽기 전용 키, 프론트(lftall-web) 관리자 「서버 상태」 화면
+- 한 일: IndexNow 알림 (#185)
+- 그 전: 관리자 서버 상태 (#183)
+- 남은 것: 운영 서버 .env.prod 에 INDEXNOW_KEY 넣고 배포 · Lightsail · Cloudflare 읽기 전용 키
