@@ -107,14 +107,14 @@ public class TournamentAnnounceJob {
 	}
 
 	/**
-	 * 박스 위 한 줄 = "새 대회 · 게임", 박스 = 대회 이름(누르면 사이트) · 주최 · 주최자 등록/제보 · 주관(있으면) · 신청 마감 · 시작 · 상금,
+	 * 박스 위 한 줄 = "새 대회 · 게임", 박스 = 대회 이름(누르면 사이트) · 주최 · 운영진 등록/회원 등록 · 주관(있으면) · 신청 마감 · 시작 · 상금,
 	 * 버튼 = 대회 보기
 	 */
 	Dm message(Row r) {
 		String link = webUrl + "/tournaments/" + r.id();
 		String game = "ETC".equals(r.game()) ? r.gameName() : Game.valueOf(r.game()).label();
 		var body = new StringBuilder();
-		body.append("🏆 주최: ").append(r.hostName()).append("HOST".equals(r.badge()) ? " · 주최자 등록" : " · 회원 등록")
+		body.append("🏆 주최: ").append(r.hostName()).append("HOST".equals(r.badge()) ? " · 운영진 등록" : " · 회원 등록")
 			.append('\n');
 		if (r.organizerName() != null && !r.organizerName().isBlank()) { // 주관은 있을 때만 (#165)
 			body.append("🤝 주관: ").append(r.organizerName()).append('\n');
