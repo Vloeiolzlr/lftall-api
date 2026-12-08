@@ -160,7 +160,7 @@ class DeliveryFlowTest {
 		assertThat(mailer.sentTo("dlv-e@lftall.gg")).isEmpty();
 		assertThat(jdbc.queryForObject("""
 				SELECT count(*) FROM notification_deliveries d JOIN users u ON u.id = d.user_id
-				WHERE u.email = 'dlv-e@lftall.gg' AND d.channel = 'EMAIL'""", Integer.class)).isZero();
+				WHERE u.email = 'dlv-e@lftall.gg' AND d.channel = 'EMAIL' AND d.status <> 'SKIPPED'""", Integer.class)).isZero();
 		mvc.perform(get("/api/notifications").cookie(e)).andExpect(jsonPath("$[0].dm").value(false));
 
 		// 다시 돌려도 더 안 보냄

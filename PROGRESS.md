@@ -409,6 +409,7 @@
 - [x] 방문 흐름 (이탈 화면 · 퍼널) — V44 `site_pageviews` (시각 · 탭 id · 순서 · 정리된 경로 `/players/:id` · event · 들어온 곳 도메인 · 언어 · 로그인 여부) + `site_page_daily` (날짜 · 화면 · 언어 · 로그인별 합계). `POST /api/visits` 에 선택 `tab` · `seq` · `ref` · `event`(`SIGNUP_DONE` · `APPLY_OPEN` · `APPLY_DONE`, 그 밖은 무시) — `path` 만 보내면 예전처럼 방문자 수만, event 줄은 방문자 수에 안 셈. 관리자 `GET /api/admin/visits/flow?from&to&loggedIn&locale` (한국 날짜, 기본 최근 7일, 최대 400일, 틀린 값 400 `VALIDATION_FAILED`) → `{ from, to, rawFrom, visits, views, bounces, pages[{ path, views, entries, exits, bounces }] TOP 50, referrers[{ host|null, visits }] TOP 20, signup{ visits, signupPage, done }, apply{ postingPage, opened, done } }` — 화면 표는 원본 + 합계, 들어온 곳 · 퍼널은 최근 90일 원본만. `VisitPurgeJob` 이 90일 지난 원본을 합계로 옮기고 삭제 (`VisitFlowService.rollup`). `VisitPageviewFlowTest` (#173, 프론트 lftall-web 따로 · api 먼저 배포)
 - [x] 관리자 지원 내역 — `GET /api/admin/members/{id}/applications` · `GET /api/admin/postings/{id}/applications` → `AdminApplication[]` (취소한 지원 포함 `canceledAt`, 최근 지원순 500건, 공고 제목 · 구단 이름은 지금 값, 닉네임 · 게임 · 지원 포지션은 지원 시점, 지원 메시지 포함, 목록은 처리 기록 안 남김). `GET /api/admin/applications/{id}` → `{ application, answers?, answersPurgedAt?, memo? }` (구단 메모 포함, 파일 답은 관리자용 `/api/admin/applications/files/{uploadId}` 주소로), 열 때마다 처리 기록 「지원서 열람」(CONTENT · `APPLICATION`). `GET /api/admin/applications/files/{id}` → 302 5분 서명 URL, 지원서 FILE 답에 든 파일만 (아니면 404), 처리 기록 「지원서 첨부 열람」. 모든 관리자, 비관리자 404. 예전 지원서도 보임 (2026-12-08 결정). `AdminApplicationController` · `AdminApplicationService`, `ApplyQuestionFlowTest` +1 (#175, 프론트 lftall-web 따로 · 개인정보처리방침 · 지원 동의 문구 같이 바꿈)
 - [x] 관리자 전체 지원 목록 — `GET /api/admin/applications?q=&status=` → `AdminApplication[]` (최근 지원순 200건, 취소 포함, q = 지원 시점 닉네임 · 공고 제목 · 구단 이름 일부 100자, status = `REVIEW` · `HOLD` · `PASS` · `FAIL`(취소 안 한 것) · `CANCELED`, 틀린 값 400 `VALIDATION_FAILED`, 목록은 처리 기록 안 남김). `ApplyQuestionFlowTest` 보강 (#177, 프론트 lftall-web #163 「지원 관리」)
+- [x] 관리자 알림 발송 기록 — V45 `notification_deliveries.reason` (`SWITCH_OFF` · `NO_DISCORD` · `INACTIVE` · `NO_EMAIL`). 알림을 쌓을 때 DM · 이메일을 안 보내면 SKIPPED 줄 + 이유를 남김 (정지 · 탈퇴 대기 > 스위치 꺼짐 > 디스코드 미연결, 그 역할에 없는 종류 · 원래 DM 없는 알림은 안 남김), 보낼 때 디스코드 해제 · 이메일 없음도 이유 코드. `GET /api/admin/notification-logs?q=&kind=&channel=DM|EMAIL&result=PENDING|SENT|FAILED|SKIPPED` (최근 90일) · `GET /api/admin/members/{id}/notification-logs` · `GET /api/admin/applications/{id}/notification-logs` (그 지원으로 구단에 간 새 지원자 알림 = 지원 시각 · 구단 계정 · 지원자 화면 주소로 찾음) → `AdminNotificationLog[]` `{ notificationId, at, member{ memberId, role, name, email }, kind, title, href, read, dm?, email? }`, 채널 = `{ status, reason?, error?, attempts, sentAt?, to? }` (최근 알림순 200건, 틀린 값 400 `VALIDATION_FAILED`, 열람은 처리 기록 안 남김, 다시 보내기 없음). 모든 관리자, 비관리자 404. `NotificationLogFlowTest` (#179, 프론트 lftall-web 따로 · 개인정보처리방침 보관 표 한 줄)
 ## 진행 중
 - (없음)
 
@@ -421,7 +422,7 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-12-08
-- 한 일: 관리자 전체 지원 목록 · 검색 (#177)
-- 그 전: 관리자 지원 내역 · 지원서 열람 기록 (#175)
-- 남은 것: 프론트(lftall-web #163) — 「지원 관리」 전체 목록 · 회원 상세 「지원 내역」 · 공고 관리 「지원자」 · 지원서 상세, 개인정보처리방침(legal.ts · legal-en.ts) · 지원 동의 문구(한/영) "그 구단과 운영자"
+- 날짜: 2026-12-09
+- 한 일: 관리자 알림 발송 기록 (#179)
+- 그 전: 관리자 전체 지원 목록 · 검색 (#177)
+- 남은 것: 프론트(lftall-web) — 「사용자 → 알림 발송 기록」 페이지 · 회원 상세 「알림 기록」 · 지원서 상세 한 줄, 개인정보처리방침(legal.ts · legal-en.ts) 보관 표 "알림 발송 기록 90일"

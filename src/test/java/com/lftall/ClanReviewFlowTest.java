@@ -100,7 +100,7 @@ class ClanReviewFlowTest {
 				.andExpect(jsonPath("$[0].href").value("/clans/" + clanId));
 		assertThat(jdbc.queryForList("""
 				SELECT d.channel FROM notification_deliveries d JOIN users u ON u.id = d.user_id
-				WHERE u.email = 'review-leader1@lftall.gg'""", String.class)).containsExactly("EMAIL");
+				WHERE u.email = 'review-leader1@lftall.gg' AND d.status <> 'SKIPPED'""", String.class)).containsExactly("EMAIL");
 
 		// 처리 기록 · 목록의 decision · 다시 누르면 409
 		Map<String, Object> log = jdbc.queryForMap("""

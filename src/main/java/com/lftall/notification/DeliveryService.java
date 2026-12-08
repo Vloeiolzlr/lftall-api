@@ -54,6 +54,9 @@ public class DeliveryService {
 	static final String APPLICANT_DISCORD = "신청자 디스코드: ";
 
 	static final int MAX_ATTEMPTS = 4;
+	/** 안 보낸 이유 (notification_deliveries.reason, V45) */
+	static final String SWITCH_OFF = "SWITCH_OFF", NO_DISCORD = "NO_DISCORD", INACTIVE = "INACTIVE",
+			NO_EMAIL = "NO_EMAIL";
 	static final int BATCH = 50;
 
 	/**
@@ -108,23 +111,36 @@ public class DeliveryService {
 		Map<UUID, Recipient> who = deliveries.recipients(created.stream().map(Created::userId).toList());
 		for (Created c : created) {
 			Recipient r = who.get(c.userId());
-			if (r == null || (!r.active() && !extras.always())) {
+			if (r == null) {
 				continue;
 			}
 			AlertPref pref = extras.always() ? new AlertPref(true, true) : prefs(r).get(kind);
-			if (pref == null) { // 관리자 · 그 역할에 없는 종류
+			if (pref == null) { // 관리자 · 그 역할에 없는 종류 → DM · 이메일 대상 아님 (기록도 안 남김)
 				continue;
 			}
-			boolean dm = extras.dm() && pref.dm() && r.discordId() != null;
-			boolean email = extras.email() && pref.email();
-			if (dm) {
-				deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "DM", null, extras.note(),
-						extras.inviteServerId(), extras.inviteFallback());
+			String to = extras.emailTo() != null || r.active() ? extras.emailTo() : r.email();
+			// 안 보낸 이유 — 관리자 알림 발송 기록 (V45). 정지 · 탈퇴 대기 > 스위치 꺼짐 > 디스코드 미연결
+			String inactive = !r.active() && !extras.always() ? INACTIVE : null;
+			if (extras.dm()) {
+				String skip = inactive != null ? inactive
+						: !pref.dm() ? SWITCH_OFF : r.discordId() == null ? NO_DISCORD : null;
+				if (skip == null) {
+					deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "DM", null, extras.note(),
+							extras.inviteServerId(), extras.inviteFallback());
+				}
+				else {
+					deliveries.skip(c.notificationId(), c.createdAt(), c.userId(), "DM", null, skip);
+				}
 			}
-			if (email) {
-				String to = extras.emailTo() != null || r.active() ? extras.emailTo() : r.email();
-				deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "EMAIL", to, extras.note(), null,
-						extras.inviteFallback());
+			if (extras.email()) {
+				String skip = inactive != null ? inactive : !pref.email() ? SWITCH_OFF : null;
+				if (skip == null) {
+					deliveries.insert(c.notificationId(), c.createdAt(), c.userId(), "EMAIL", to, extras.note(), null,
+							extras.inviteFallback());
+				}
+				else {
+					deliveries.skip(c.notificationId(), c.createdAt(), c.userId(), "EMAIL", to, skip);
+				}
 			}
 		}
 	}
@@ -158,7 +174,7 @@ public class DeliveryService {
 	private void deliver(Due d) {
 		Content c = deliveries.content(d.notificationId(), d.notificationAt()).orElse(null);
 		if (c == null) { // 90일이 지나 알림이 지워짐
-			deliveries.close(d.id(), "FAILED", "알림이 없음");
+			deliveries.fail(d.id(), "알림이 없음");
 			return;
 		}
 		if ("DM".equals(d.channel())) {
@@ -172,7 +188,7 @@ public class DeliveryService {
 	private void dm(Due d, Content c) {
 		String discordId = deliveries.discordId(d.userId()).orElse(null);
 		if (discordId == null) { // 그사이 연결 해제
-			deliveries.close(d.id(), "SKIPPED", "디스코드 미연결");
+			deliveries.skipped(d.id(), NO_DISCORD);
 			return;
 		}
 		try {
@@ -191,7 +207,7 @@ public class DeliveryService {
 	private void email(Due d, Content c) {
 		String to = d.emailTo() != null ? d.emailTo() : deliveries.email(d.userId()).orElse(null);
 		if (to == null) {
-			deliveries.close(d.id(), "SKIPPED", "보낼 이메일 없음");
+			deliveries.skipped(d.id(), NO_EMAIL);
 			return;
 		}
 		try {
@@ -208,7 +224,7 @@ public class DeliveryService {
 	private void fail(Due d, String error, boolean permanent) {
 		if (permanent || d.attempts() >= MAX_ATTEMPTS) {
 			log.warn("{} 발송 포기 ({}회): {}", d.channel(), d.attempts(), error);
-			deliveries.close(d.id(), "FAILED", error);
+			deliveries.fail(d.id(), error);
 		}
 		else {
 			deliveries.retryLater(d.id(), error);

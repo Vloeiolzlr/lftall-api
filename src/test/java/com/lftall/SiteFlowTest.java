@@ -356,7 +356,7 @@ class SiteFlowTest {
 	private List<String> channels(String email) {
 		return jdbc.queryForList("""
 				SELECT d.channel FROM notification_deliveries d JOIN users u ON u.id = d.user_id
-				 WHERE u.email = ? ORDER BY d.channel""", String.class, email);
+				 WHERE u.email = ? AND d.status <> 'SKIPPED' ORDER BY d.channel""", String.class, email);
 	}
 
 	private long notificationCount() {
