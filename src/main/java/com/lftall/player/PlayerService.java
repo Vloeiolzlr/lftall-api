@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -115,13 +116,13 @@ public class PlayerService {
 			if (p.roles.contains("PLAYER")) {
 				List<GameCharacter> chars = resolve(p, byGame.computeIfAbsent(p.game, this::characterMap));
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "PLAYER", p.level, game, p.position,
-						p.subPositions, p.currentTier, region, p.career == null ? "" : p.career, picksText(p, chars), chars,
+						p.subPositions, p.currentTier, p.rankPoints, p.rankServer, region, p.career == null ? "" : p.career, picksText(p, chars), chars,
 						p.openToOffers, p.avatarUrl, managed));
 			}
 			if (p.roles.contains("STAFF")) {
 				String career = p.staffCareer == null ? "" : p.staffCareer;
 				out.add(new PlayerSummary(p.id.toString(), p.nickname, "STAFF", p.level, game, p.staffPosition,
-						null, career, region, career, p.staffNote, null, p.openToOffers, p.avatarUrl, managed));
+						null, career, null, null, region, career, p.staffNote, null, p.openToOffers, p.avatarUrl, managed));
 			}
 		}
 		return out;
@@ -284,6 +285,8 @@ public class PlayerService {
 		if (body.containsKey("subPositions")) p.subPositions = text(body, "subPositions", 100);
 		if (body.containsKey("currentTier")) p.currentTier = text(body, "currentTier", 30);
 		if (body.containsKey("tierDivision")) p.tierDivision = text(body, "tierDivision", 10);
+		if (body.containsKey("rankPoints")) p.rankPoints = rankPoints(body.get("rankPoints"));
+		if (body.containsKey("rankServer")) p.rankServer = text(body, "rankServer", 10);
 		if (body.containsKey("subTiers")) p.subTiers = items(body, "subTiers", SubTier[].class);
 		if (body.containsKey("staffPosition")) p.staffPosition = text(body, "staffPosition", 30);
 		if (body.containsKey("staffCareer")) p.staffCareer = text(body, "staffCareer", 100);
@@ -332,6 +335,7 @@ public class PlayerService {
 			p.openToOffers = on;
 		}
 		p.subPositions = subPositions(p.position, p.subPositions);
+		rank(p);
 		// playerId · views · updatedAt · isNew · clan · discord · managed 는 보내도 무시 (contact · permissionNote 는 대신 등록에서)
 
 		if (p.managed && p.birthYear != null && Year.now(ZoneOffset.UTC).getValue() - p.birthYear < MIN_AGE) {
@@ -394,7 +398,7 @@ public class PlayerService {
 				? Map.of() : characterMap(p.game, p.characters));
 		return new PlayerProfile(p.id.toString(), p.nickname, p.realName, p.birthYear,
 				p.game == null ? null : Game.valueOf(p.game).label(), p.roles,
-				p.position, p.subPositions, p.currentTier, p.tierDivision, p.subTiers,
+				p.position, p.subPositions, p.currentTier, p.tierDivision, p.rankPoints, p.rankServer, p.subTiers,
 				p.staffPosition, p.staffCareer, p.staffNote, picksText(p, chars), chars, p.peakTier,
 				p.level, p.region == null ? null : Region.valueOf(p.region).label(), p.career, p.bio,
 				p.teamHistory, p.awards, p.links, p.avatarUrl, p.highlightThumbUrl,
@@ -564,6 +568,47 @@ public class PlayerService {
 			throw invalid(key + " 는 " + maxLength + "자까지입니다");
 		}
 		return t.isEmpty() ? null : t;
+	}
+
+	// ─────────── 랭크 점수 · 서버 (#187) ───────────
+
+	/** 점수(RR · LP)를 받는 티어. 다른 티어 · 오버워치는 점수를 저장하지 않음 */
+	private static final Map<String, Set<String>> POINT_TIERS = Map.of(
+			"VAL", Set.of("불멸", "레디언트"),
+			"LOL", Set.of("마스터", "그랜드마스터", "챌린저"));
+
+	/** 게임마다 고를 수 있는 랭크 서버. 오버워치는 서버가 하나라 없음 */
+	private static final Map<String, Set<String>> RANK_SERVERS = Map.of(
+			"VAL", Set.of("KR", "AP"),
+			"LOL", Set.of("KR", "OTHER"));
+
+	/**
+	 * 저장 전에 정리: 서버가 그 게임 값이 아니면 400, 오버워치 · 게임 없음이면 서버를 비움.
+	 * 점수는 점수 받는 티어(선수 역할)일 때만 남김 — 티어를 내리거나 게임을 바꾸면 조용히 비움
+	 */
+	static void rank(PlayerData p) {
+		Set<String> servers = p.game == null ? null : RANK_SERVERS.get(p.game);
+		if (servers == null) {
+			p.rankServer = null;
+		}
+		else if (p.rankServer != null && !servers.contains(p.rankServer)) {
+			throw invalid("랭크 서버(rankServer)는 " + String.join(" · ", servers.stream().sorted().toList()) + " 중 하나입니다");
+		}
+		Set<String> tiers = p.game == null ? null : POINT_TIERS.get(p.game);
+		if (tiers == null || p.currentTier == null || !tiers.contains(p.currentTier)
+				|| p.roles == null || !p.roles.contains("PLAYER")) {
+			p.rankPoints = null;
+		}
+	}
+
+	private static Integer rankPoints(Object v) {
+		if (v == null) {
+			return null;
+		}
+		if (!(v instanceof Number n) || n.doubleValue() != n.intValue() || n.intValue() < 0 || n.intValue() > 9999) {
+			throw invalid("랭크 점수(rankPoints)는 0~9999 정수입니다");
+		}
+		return n.intValue();
 	}
 
 	private static Integer birthYear(Object v) {
