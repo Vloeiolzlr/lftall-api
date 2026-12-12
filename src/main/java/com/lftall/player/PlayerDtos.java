@@ -29,6 +29,8 @@ public final class PlayerDtos {
 			String subPositions,
 			String currentTier,
 			String tierDivision,
+			Integer rankPoints,        // 발로란트 불멸 · 레디언트 RR, 롤 마스터 이상 LP (#187) — 없으면 빠짐
+			String rankServer,         // KR · AP · OTHER (#187) — 오버워치 · 미입력은 빠짐
 			List<SubTier> subTiers,
 			String staffPosition,
 			String staffCareer,
@@ -89,6 +91,8 @@ public final class PlayerDtos {
 			String position,
 			String subPositions,       // 가능 포지션 "감시자 · 전략가" (#128) — 선수 줄만, 없으면 빠짐
 			String tier,
+			Integer rankPoints,        // #187 선수 줄만, 없으면 빠짐
+			String rankServer,         // #187 선수 줄만, 없으면 빠짐
 			String region,
 			String career,
 			String picks,              // 비어 있으면 빠짐. 선수 줄은 예전 표시용 "키리코 · 아나" (#163)

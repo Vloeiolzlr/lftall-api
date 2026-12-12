@@ -41,6 +41,8 @@ public class PlayerRepository {
 		String subPositions;
 		String currentTier;
 		String tierDivision;
+		Integer rankPoints;       // 발로란트 RR · 롤 LP (#187) — 점수 받는 티어만
+		String rankServer;        // KR · AP · OTHER (#187) — 오버워치는 없음
 		List<SubTier> subTiers;
 		String staffPosition;
 		String staffCareer;
@@ -166,7 +168,7 @@ public class PlayerRepository {
 		jdbc.update("""
 				UPDATE player_profiles SET
 				    nickname = ?, real_name = ?, birth_year = ?, game = ?, roles = string_to_array(?, ','),
-				    position = ?, sub_positions = ?, current_tier = ?, tier_division = ?, sub_tiers = ?::jsonb,
+				    position = ?, sub_positions = ?, current_tier = ?, tier_division = ?, rank_points = ?, rank_server = ?, sub_tiers = ?::jsonb,
 				    staff_position = ?, staff_career = ?, staff_note = ?, picks = ?, characters = ?::text[], peak_tier = ?,
 				    level = ?, region = ?, career = ?, bio = ?,
 				    team_history = ?::jsonb, awards = ?::jsonb, links = ?::jsonb,
@@ -174,7 +176,7 @@ public class PlayerRepository {
 				    first_saved_at = COALESCE(first_saved_at, now())
 				WHERE id = ?""",
 				p.nickname, p.realName, p.birthYear, p.game, String.join(",", p.roles),
-				p.position, p.subPositions, p.currentTier, p.tierDivision, json.writeValueAsString(p.subTiers),
+				p.position, p.subPositions, p.currentTier, p.tierDivision, p.rankPoints, p.rankServer, json.writeValueAsString(p.subTiers),
 				p.staffPosition, p.staffCareer, p.staffNote, p.picks,
 				p.characters == null ? null : p.characters.toArray(String[]::new), p.peakTier,
 				p.level, p.region, p.career, p.bio,
@@ -239,6 +241,8 @@ public class PlayerRepository {
 		p.subPositions = rs.getString("sub_positions");
 		p.currentTier = rs.getString("current_tier");
 		p.tierDivision = rs.getString("tier_division");
+		p.rankPoints = rs.getObject("rank_points") == null ? null : rs.getInt("rank_points");
+		p.rankServer = rs.getString("rank_server");
 		p.subTiers = list(rs.getString("sub_tiers"), SubTier[].class);
 		p.staffPosition = rs.getString("staff_position");
 		p.staffCareer = rs.getString("staff_career");
