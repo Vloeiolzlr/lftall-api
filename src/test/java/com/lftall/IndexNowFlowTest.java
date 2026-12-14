@@ -173,10 +173,12 @@ class IndexNowFlowTest {
 	}
 
 	private Cookie signupOrg(String email, String orgName) throws Exception {
-		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
+		Cookie c = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
 				{"email":"%s","password":"Passw0rd!23","role":"ORG","orgName":"%s","gameTitles":["OW2"],"agreedToTerms":true}
 				""".formatted(email, orgName)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");
+		TestOrgs.ready(jdbc, email);
+		return c;
 	}
 }
