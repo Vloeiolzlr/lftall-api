@@ -61,6 +61,7 @@ public class AuthService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "TERMS_REQUIRED", "약관에 동의해 주세요");
 		}
 		String email = body.email().trim();
+		requireOrgName(body.role(), body.orgName());
 		if (users.existsByEmail(email)) {
 			throw new ApiException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "이미 가입된 이메일입니다");
 		}
@@ -109,6 +110,7 @@ public class AuthService {
 		if (!body.agreedToTerms()) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "TERMS_REQUIRED", "약관에 동의해 주세요");
 		}
+		requireOrgName(body.role(), body.orgName());
 		if (users.existsByEmail(p.email())) { // 30분 사이에 같은 이메일로 따로 가입함
 			throw new ApiException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "이미 가입된 이메일입니다. 다시 로그인해 주세요");
 		}
@@ -242,6 +244,13 @@ public class AuthService {
 		}
 		jdbc.update("INSERT INTO orgs (owner_user_id, name, games) VALUES (?, ?, string_to_array(?, ','))",
 				user.getId(), user.getDisplayName(), String.join(",", games));
+	}
+
+	/** 구단 이름은 꼭 직접 적기 — 이메일 앞부분 · 소셜 이름이 구단명으로 공개되지 않게 (#191) */
+	private static void requireOrgName(User.Role role, String orgName) {
+		if (role == User.Role.ORG && (orgName == null || orgName.isBlank())) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "ORG_NAME_REQUIRED", "구단 이름을 입력해 주세요");
+		}
 	}
 
 	private static String displayName(SignupBody b, String email) {

@@ -87,6 +87,9 @@ public class PostingService {
 	@Transactional
 	public Saved create(PostingForm form, AuthSession viewer) {
 		OrgData org = myOrg(viewer);
+		if (org.region() == null) { // 구단 정보 폼을 아직 저장 안 함 → 가입 때 이름만 있는 구단이 공고로 공개되지 않게 (#191)
+			throw new ApiException(HttpStatus.CONFLICT, "ORG_PROFILE_REQUIRED", "구단 정보를 먼저 저장해 주세요");
+		}
 		PostingData p = new PostingData();
 		p.orgId = org.id();
 		fill(p, form, viewer.userId(), null, false);
