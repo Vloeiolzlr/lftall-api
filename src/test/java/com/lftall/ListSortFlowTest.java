@@ -123,11 +123,13 @@ class ListSortFlowTest {
 	}
 
 	private Cookie signup(String email, String fields) throws Exception {
-		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
+		Cookie c = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
 				{"email":"%s","password":"Passw0rd!23",%s,"agreedToTerms":true}
 				""".formatted(email, fields)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");
+		TestOrgs.ready(jdbc, email);
+		return c;
 	}
 
 }

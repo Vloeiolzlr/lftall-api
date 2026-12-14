@@ -140,11 +140,13 @@ class LocaleFlowTest {
 		String who = "ORG".equals(role) ? "\"orgName\":\"%s\",\"gameTitles\":[\"OW2\"]".formatted(name)
 				: "\"nickname\":\"%s\"".formatted(name);
 		String lang = locale == null ? "" : ",\"locale\":\"%s\"".formatted(locale);
-		return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
+		Cookie c = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
 				{"email":"%s","password":"Passw0rd!23","role":"%s",%s,"agreedToTerms":true%s}"""
 				.formatted(email, role, who, lang)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getCookie("lftall_session");
+		TestOrgs.ready(jdbc, email);
+		return c;
 	}
 
 	private ResultActions locale(Cookie who, String locale) throws Exception {
