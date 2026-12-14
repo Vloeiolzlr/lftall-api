@@ -129,6 +129,11 @@ class OAuthLoginTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_ROLE"));
 
+		// 구단 이름을 비우면 소셜 이름으로 채우지 않고 400 (#191)
+		finish(pending, "{\"role\":\"ORG\",\"orgName\":\" \",\"gameTitles\":[\"VAL\"],\"agreedToTerms\":true}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("ORG_NAME_REQUIRED"));
+
 		finish(pending, """
 				{"role":"ORG","orgName":"Team Dawn","gameTitles":["VAL"],"agreedToTerms":true}
 				""")
