@@ -26,6 +26,7 @@ import com.lftall.site.VisitController.VisitRequest;
  * - 무작위 값은 날짜마다 DB 에 하나 (앱이 2개여도 같은 값), 지난 날 값은 VisitPurgeJob 이 지움
  * - 봇 · 빈 User-Agent · /admin 화면은 안 셈
  * 방문 흐름 (#173): tab · seq 가 오면 site_pageviews 에 화면 하나씩 남김 (관리자 계정 · 봇 · /admin 제외)
+ * 재방문 (#189): vid(브라우저 익명 ID)가 오면 sha256(서버 키 + vid) 를 visitor 로 같이 남김. vid 원문은 저장 안 함
  */
 @Service
 public class VisitService {
@@ -39,7 +40,7 @@ public class VisitService {
 			"(?i)bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|curl|wget|python|java/|okhttp|go-http");
 
 	/** 받는 event (그 외는 무시) */
-	static final Set<String> EVENTS = Set.of("SIGNUP_DONE", "APPLY_OPEN", "APPLY_DONE");
+	static final Set<String> EVENTS = Set.of("SIGNUP_DONE", "APPLY_OPEN", "APPLY_DONE", "LEAVE");
 
 	/** uuid 또는 숫자 조각 → :id */
 	private static final Pattern ID_SEGMENT = Pattern.compile(
@@ -55,6 +56,9 @@ public class VisitService {
 
 	/** 오늘 무작위 값 (날짜가 바뀌면 다시 읽음) */
 	private volatile Salt salt;
+
+	/** 재방문용 서버 키 (한 번 읽으면 계속 씀) */
+	private volatile byte[] visitorKey;
 
 	private record Salt(LocalDate day, byte[] value) {
 	}
@@ -97,10 +101,12 @@ public class VisitService {
 		if (page == null) {
 			return false;
 		}
+		UUID vid = parseUuid(req.vid());
+		byte[] visitor = vid == null ? null : sha256(visitorKey(), vid.toString());
 		jdbc.update("""
-				INSERT INTO site_pageviews (tab, seq, path, event, ref_host, locale, logged_in)
-				VALUES (?, ?, ?, ?, ?, ?, ?)""",
-				tab, seq, page.path(), event, refHost(req.ref()), page.locale(), me != null);
+				INSERT INTO site_pageviews (tab, seq, path, event, ref_host, locale, logged_in, visitor)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+				tab, seq, page.path(), event, refHost(req.ref()), page.locale(), me != null, visitor);
 		return true;
 	}
 
@@ -203,6 +209,20 @@ public class VisitService {
 		byte[] value = jdbc.queryForObject("SELECT salt FROM site_visit_salts WHERE day = ?", byte[].class, day);
 		salt = new Salt(day, value);
 		return value;
+	}
+
+	/** 서버 키: 없으면 무작위로 만들어 저장 (앱이 2개여도 같은 값) */
+	private byte[] visitorKey() {
+		byte[] k = visitorKey;
+		if (k != null) {
+			return k;
+		}
+		byte[] fresh = new byte[32];
+		random.nextBytes(fresh);
+		jdbc.update("INSERT INTO site_visitor_key (id, key) VALUES (1, ?) ON CONFLICT (id) DO NOTHING", fresh);
+		k = jdbc.queryForObject("SELECT key FROM site_visitor_key WHERE id = 1", byte[].class);
+		visitorKey = k;
+		return k;
 	}
 
 	private static byte[] sha256(byte[] salt, String text) {

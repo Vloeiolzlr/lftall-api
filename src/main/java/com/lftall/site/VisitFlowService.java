@@ -20,6 +20,8 @@ import com.lftall.common.error.ApiException;
  * - 방문 = 같은 tab 에서 30분 안에 이어진 화면들. 30분 넘게 조용하면 새 방문
  * - 로그인 · 언어 거르기는 방문의 첫 화면 기준 (가입하면서 로그인돼도 비로그인 방문으로 셈)
  * - 화면 표(pages)는 원본 + 합계, 들어온 곳 · 퍼널은 원본(최근 90일)만 → rawFrom 으로 알려 줌
+ * - 화면 열기가 하나도 없는 방문(LEAVE · 이벤트만)은 방문으로 안 셈
+ * 세션 시간 · 사람 수 (#189): engagement 는 원본(rawFrom~to, 거르기 적용), months 는 최근 12개월 (거르기 없음)
  */
 @Service
 public class VisitFlowService {
@@ -52,6 +54,29 @@ public class VisitFlowService {
 	}
 
 	/**
+	 * 세션 시간 · 사람 수 (#189). 비율은 웹이 계산 (방문당 시간 = durationSec / visits, 사용자당 조회 = visitorViews / visitors,
+	 * 사용자당 시간 = visitorDurationSec / visitors, 재방문률 = returning / visitors)
+	 * @param visits             방문 수 (ID 없는 방문 포함)
+	 * @param views              화면 열기 수
+	 * @param durationSec        방문 시간 합 (초). 방문 시간 = 그 방문의 첫 기록 ~ 마지막 기록 (LEAVE 포함)
+	 * @param visitors           순 방문자 (ID 있는 사람)
+	 * @param returning          그중 기간 안 첫 방문일 전에 (최근 90일) 온 적 있는 사람
+	 * @param visitorViews       ID 있는 방문의 화면 열기 수
+	 * @param visitorDurationSec ID 있는 방문의 시간 합 (초)
+	 */
+	public record Engagement(long visits, long views, long durationSec, long visitors, long returning,
+			long visitorViews, long visitorDurationSec) {
+	}
+
+	/** 한 달 숫자. month = 그 달 1일 (한국 날짜). 이번 달은 실시간 */
+	public record MonthRow(LocalDate month, long visitors, long returning, long visits, long views,
+			long durationSec) {
+	}
+
+	/** months 에 담는 달 수 (이번 달 포함) */
+	static final int MONTHS = 12;
+
+	/**
 	 * @param from     시작 날짜 (한국 날짜, 포함)
 	 * @param to       끝 날짜 (포함)
 	 * @param rawFrom  들어온 곳 · 퍼널이 다루는 첫 날짜 (from 이 90일보다 오래되면 from 보다 늦음)
@@ -59,9 +84,12 @@ public class VisitFlowService {
 	 * @param views    화면 열기 수
 	 * @param bounces  화면 하나만 보고 나간 방문 수
 	 * @param pages    화면 TOP 50 (views 많은 순)
+	 * @param engagement 세션 시간 · 사람 수 (rawFrom~to)
+	 * @param months   최근 12개월 (새 달부터, 거르기 없음, 기록 없는 달은 빠짐)
 	 */
 	public record VisitFlow(LocalDate from, LocalDate to, LocalDate rawFrom, long visits, long views, long bounces,
-			List<PageRow> pages, List<RefRow> referrers, SignupFunnel signup, ApplyFunnel apply) {
+			List<PageRow> pages, List<RefRow> referrers, SignupFunnel signup, ApplyFunnel apply,
+			Engagement engagement, List<MonthRow> months) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -137,7 +165,7 @@ public class VisitFlowService {
 				           bool_or(event IS NULL AND path = '/postings/:id') AS posting,
 				           bool_or(event = 'APPLY_OPEN') AS apply_open,
 				           bool_or(event = 'APPLY_DONE') AS apply_done
-				    FROM f GROUP BY tab, vn)
+				    FROM f GROUP BY tab, vn HAVING bool_or(event IS NULL))
 				SELECT count(*) FILTER (WHERE true),
 				       count(*) FILTER (WHERE signup),
 				       count(*) FILTER (WHERE signup_done),
@@ -151,7 +179,72 @@ public class VisitFlowService {
 
 		return new VisitFlow(f, t, rawFrom, visits, views, bounces, pages, referrers,
 				new SignupFunnel((long) funnel[0], (long) funnel[1], (long) funnel[2]),
-				new ApplyFunnel((long) funnel[3], (long) funnel[4], (long) funnel[5]));
+				new ApplyFunnel((long) funnel[3], (long) funnel[4], (long) funnel[5]),
+				engagement(raw), months(today));
+	}
+
+	/** 방문(v) → 사람(p) 으로 묶어 셈. 재방문 = 기간 안 첫 방문일(한국) 전에 원본 기록이 있는 사람 */
+	private Engagement engagement(Base b) {
+		return jdbc.queryForObject(b.sql() + """
+				, v AS (
+				    SELECT (array_agg(visitor ORDER BY at, seq) FILTER (WHERE visitor IS NOT NULL))[1] AS visitor,
+				           count(*) FILTER (WHERE event IS NULL) AS views, min(at) AS t0,
+				           extract(epoch FROM max(at) - min(at))::bigint AS sec
+				    FROM f GROUP BY tab, vn HAVING bool_or(event IS NULL)),
+				p AS (
+				    SELECT visitor, min(t0) AS first_at, sum(views) AS views, sum(sec) AS sec
+				    FROM v WHERE visitor IS NOT NULL GROUP BY visitor)
+				SELECT (SELECT count(*) FROM v) AS visits,
+				       (SELECT coalesce(sum(views), 0) FROM v) AS views,
+				       (SELECT coalesce(sum(sec), 0) FROM v) AS sec,
+				       count(*) AS visitors,
+				       count(*) FILTER (WHERE EXISTS (
+				           SELECT 1 FROM site_pageviews o WHERE o.visitor = p.visitor
+				           AND o.at < (date_trunc('day', p.first_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')
+				       )) AS returners,
+				       coalesce(sum(views), 0) AS visitor_views,
+				       coalesce(sum(sec), 0) AS visitor_sec
+				FROM p""",
+				(rs, i) -> new Engagement(rs.getLong("visits"), rs.getLong("views"), rs.getLong("sec"),
+						rs.getLong("visitors"), rs.getLong("returners"), rs.getLong("visitor_views"),
+						rs.getLong("visitor_sec")),
+				b.args().toArray());
+	}
+
+	/** 한 달 전체 (거르기 없음) */
+	private MonthRow month(LocalDate first) {
+		LocalDate last = first.plusMonths(1).minusDays(1);
+		Engagement e = engagement(base(first, last, null, null));
+		return new MonthRow(first, e.visitors(), e.returning(), e.visits(), e.views(), e.durationSec());
+	}
+
+	/** 이번 달은 실시간 + 지난 11개월은 저장된 숫자 */
+	private List<MonthRow> months(LocalDate today) {
+		LocalDate thisMonth = today.withDayOfMonth(1);
+		List<MonthRow> out = new ArrayList<>();
+		out.add(month(thisMonth));
+		out.addAll(jdbc.query("""
+				SELECT month, visitors, returners, visits, views, duration_sec FROM site_visitor_monthly
+				WHERE month >= ? AND month < ? ORDER BY month DESC""",
+				(rs, i) -> new MonthRow(rs.getObject("month", LocalDate.class), rs.getLong("visitors"),
+						rs.getLong("returners"), rs.getLong("visits"), rs.getLong("views"), rs.getLong("duration_sec")),
+				thisMonth.minusMonths(MONTHS - 1), thisMonth));
+		return out;
+	}
+
+	/** 지난 달 숫자를 저장 (VisitPurgeJob, 원본이 지워지기 전에). 이미 있으면 그대로. 저장했으면 true */
+	public boolean saveLastMonth() {
+		LocalDate first = LocalDate.now(OFFICE).withDayOfMonth(1).minusMonths(1);
+		Integer has = jdbc.queryForObject("SELECT count(*) FROM site_visitor_monthly WHERE month = ?", Integer.class,
+				first);
+		if (has != null && has > 0) {
+			return false;
+		}
+		MonthRow m = month(first);
+		return jdbc.update("""
+				INSERT INTO site_visitor_monthly (month, visitors, returners, visits, views, duration_sec)
+				VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (month) DO NOTHING""",
+				first, m.visitors(), m.returning(), m.visits(), m.views(), m.durationSec()) > 0;
 	}
 
 	/** 공통 CTE: f = 거른 원본 줄(event 포함, tab · vn = 방문), pv = 화면 열기만 + i(처음부터) · j(끝부터) · n(방문의 화면 수) */
@@ -178,7 +271,7 @@ public class VisitFlowService {
 		}
 		String sql = """
 				WITH r AS (
-				    SELECT tab, seq, at, path, event, ref_host, locale, logged_in,
+				    SELECT tab, seq, at, path, event, ref_host, locale, logged_in, visitor,
 				           CASE WHEN at - lag(at) OVER (PARTITION BY tab ORDER BY at, seq) <= interval '30 minutes'
 				                THEN 0 ELSE 1 END AS nv
 				    FROM site_pageviews WHERE at >= ? AND at < ?),

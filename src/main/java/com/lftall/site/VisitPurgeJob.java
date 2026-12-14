@@ -10,6 +10,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 /**
  * 매일 15:10 UTC (한국 00:10), 서버가 여러 대여도 한 대만.
  * - 지난 날 방문자 무작위 값 · 400일 지난 방문 기록 삭제 (#98)
+ * - 지난 달 순 방문자 · 재방문 · 세션 시간 숫자 저장 (#189, 원본 지우기 전에)
  * - 90일 지난 방문 흐름 원본 → 날짜별 화면 합계로 옮기고 삭제 (#173)
  */
 @Component
@@ -31,6 +32,9 @@ public class VisitPurgeJob {
 		int[] n = visits.purge();
 		if (n[0] + n[1] > 0) {
 			log.info("방문자 무작위 값 {}개 · 오래된 방문 기록 {}줄을 지웠습니다", n[0], n[1]);
+		}
+		if (flow.saveLastMonth()) {
+			log.info("지난 달 방문 숫자를 저장했습니다");
 		}
 		int[] r = flow.rollup();
 		if (r[1] > 0) {
