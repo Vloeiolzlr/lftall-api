@@ -37,6 +37,8 @@ import com.lftall.player.PlayerDtos.TeamHistoryEntry;
 import com.lftall.player.PlayerRepository.PlayerData;
 import com.lftall.upload.FileStorage;
 import com.lftall.site.AdminIps;
+import com.lftall.translate.TranslationRepository.Target;
+import com.lftall.translate.TranslationService;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -69,10 +71,12 @@ public class PlayerService {
 	private final CharacterRepository characters;
 	private final FileStorage storage;
 	private final JsonMapper json;
+	private final TranslationService translations;
 
 	public PlayerService(PlayerRepository players, CharacterRepository characters, FileStorage storage,
-			JsonMapper json, AdminIps adminIps) {
+			JsonMapper json, AdminIps adminIps, TranslationService translations) {
 		this.adminIps = adminIps;
+		this.translations = translations;
 		this.players = players;
 		this.characters = characters;
 		this.storage = storage;
@@ -215,6 +219,7 @@ public class PlayerService {
 	public String managedDelete(UUID id) {
 		PlayerData p = players.lockManaged(id).orElseThrow(ApiException::notFound);
 		players.deleteManaged(p.id);
+		translations.remove(Target.PLAYER, p.id);
 		return p.nickname;
 	}
 
@@ -352,6 +357,7 @@ public class PlayerService {
 		catch (DuplicateKeyException e) {
 			throw nicknameTaken();
 		}
+		translations.enqueue(Target.PLAYER, p.id); // 소개 · 스태프 메모 자동 영어 번역 (#199, 바뀐 칸만)
 	}
 
 	/** PATCH /api/players/{id}/offers */
