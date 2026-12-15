@@ -418,6 +418,7 @@
 - [x] 구단 이름 필수 · 구단 정보 저장 전 공고 막기 — 이메일 가입 · 소셜 가입에서 `role=ORG` 인데 `orgName` 이 비면 400 `ORG_NAME_REQUIRED` (예전엔 이메일 @ 앞부분 · 소셜 이름으로 채워서 구단명으로 공개됨). `POST /api/postings` 는 구단 정보 폼을 아직 저장 안 한 구단(`orgs.region` 이 비어 있음)이면 409 `ORG_PROFILE_REQUIRED` (관리자 대신 올리기 · 기존 공고 수정은 그대로). 응답 모양 그대로. 테스트 도우미 `TestOrgs.ready` (공고 올리는 테스트의 구단 가입 뒤 활동 지역 채움), `OrgNameFlowTest` · `OAuthLoginTest` +1 (#191, 프론트 lftall-web 따로 · 웹 먼저 배포)
 - [x] 관리자 구단 숨기기 · 다시 보이기 — `POST /api/admin/members/{id}/org/hide { reason, memo? }` · `POST /api/admin/members/{id}/org/unhide { memo? }` → 204 (`{id}` = 구단 계정 회원 id, 모든 관리자, 구단 없으면 404, 이미 숨김 409 `ALREADY_HIDDEN`, 숨김 아님 409 `NOT_HIDDEN`, 사유 200자). `orgs.hidden_at` · `hidden_reason` 을 씀 (신고로 숨긴 것과 같은 칸 → 다시 보이기는 둘 다 풂). 숨긴 구단은 구단 목록 · 구단 페이지 · 공고 목록 · 상세 · 지원에서 빠짐 (예전부터 `o.hidden_at` 조건), 새 공고는 409 `ORG_HIDDEN`. 처리 기록 「구단 숨김」 · 「구단 다시 보이기」(CONTENT · USER). 알림 NOTICE `/me/org`: 숨김은 스위치 무시 사이트 + DM + 이메일 (사유 포함), 다시 보이기는 사이트만. `OrgSummary` 에 `hidden?` · `hiddenReason?` (숨겼을 때만), 관리자 `MemberProfile.orgHidden? { hiddenAt, reason }`. `OrgHideService`, `OrgHideFlowTest` (#193, 프론트 lftall-web 따로)
 - [x] 관리자 IP 를 방문 통계 · 조회수에서 빼기 — V51 `admin_ips` (ip inet · 처음 · 마지막 본 때, 운영자 본인 IP 라 원문). 관리자 계정 요청이 오면 `SessionAuthFilter` 가 그 IP 를 기억 (`site/AdminIps`, 실제 사용자 IP 일 때만 = 프록시 키가 맞는 헤더 또는 키 없는 로컬 → `WebProxyClientIpFilter.REAL_IP` 표시, 127.0.0.1 · ::1 은 기억 안 함, 같은 IP 는 서버마다 한 시간에 한 번만 씀, 실패해도 요청은 진행). 관리자 계정이거나 최근 30일 안 관리자 IP 면: `POST /api/visits` 아무것도 안 남김 (방문자 수 · 방문 흐름 · 세션 · 재방문), 선수 · 공고 · 클랜 모집 · 대회 조회수 +1 안 함. 관리자 `GET /api/admin/visits/ips` → `[{ ip, firstSeenAt, lastSeenAt }]` (최근 본 순), `DELETE /api/admin/visits/ips?ip=` → 204 (없는 IP · 이상한 값 404, 처리 기록 「통계 제외 IP 삭제」 SITE, 지금 쓰는 IP 면 다음 관리자 요청 때 다시 기억). `VisitPurgeJob` 이 30일 동안 안 쓴 IP 삭제. 지난 숫자는 그대로. 조회수는 웹 서버 화면 요청이라 웹이 실제 IP 를 붙여야 IP 로 빠짐 (프론트 lftall-web 따로). `AdminIpFlowTest` (#195)
+- [x] AI 번역 (영어) — V52 `postings.translate_en` (구단이 켬, 기본 꺼짐) · `content_translations` (대상 · id · lang, 필드별 번역문 · 원문 SHA-256) · `translation_queue` · `translation_usage` (월별 토큰 · 비용 · 상한 걸린 때). 번역기 `translate/Translator` 인터페이스 + `ClaudeTranslator` (Claude Haiku 5.5, anthropic-java, 구조화 출력, 생각 끔, 키 `ANTHROPIC_API_KEY` 없으면 꺼짐). 대상: 공고 (translateEn 켠 것만: 제목 · 기타 고용 형태 · 블록 제목 · 본문 · 사진 설명 · 항목), 선수 · 스태프 프로필 (자동: bio · staffNote), 구단 소개 (번역 켠 공고가 있을 때만). 클랜 · 대회 · 공지 · 닉네임 · 팀 이름 · 연락처 · 지원 질문은 안 보냄. 저장 때 대기열에 넣고 `TranslationJob` 이 15초마다 5개씩, 바뀐 필드만 다시 번역, 실패는 5분 · 10분 ... 다섯 번까지, 월 상한 (기본 5달러) 넘으면 멈추고 알림 한 번. 6시간마다 빠진 것 채우고 남은 것 지움 (첫 배포 때 기존 프로필도 채움). `PostingForm.translateEn` · `JobPostingDetail.translateEn` 추가. `?lang=en` 이면 공고 목록 · 상세 · 구단 공고 · 선수 · 구단 응답에 `translation { lang, machine, fields }` (번역이 있을 때만, 나머지 모양 그대로). `TranslateFlowTest` (#199)
 ## 진행 중
 - (없음)
 
@@ -431,6 +432,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-15
-- 한 일: 관리자 IP 를 방문 통계 · 조회수에서 빼기 (#195)
-- 그 전: 관리자 구단 숨기기 · 다시 보이기 (#193)
-- 남은 것: 운영 서버 .env.prod 에 INDEXNOW_KEY 넣고 배포 · Lightsail · Cloudflare 읽기 전용 키
+- 한 일: AI 번역 (영어) · 공고 · 선수 프로필 · 구단 소개 (#199)
+- 그 전: 관리자 IP 를 방문 통계 · 조회수에서 빼기 (#195)
+- 남은 것: 운영 서버 .env.prod 에 ANTHROPIC_API_KEY 넣고 배포 · 웹 (번역 켜기 팝업 · 수정 스위치 · /en 번역 표시 · Korean only · 개인정보처리방침 국외 이전)
