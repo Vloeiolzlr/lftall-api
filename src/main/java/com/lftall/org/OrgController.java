@@ -1,5 +1,7 @@
 package com.lftall.org;
 
+import java.util.UUID;
+
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -17,6 +19,9 @@ import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.org.OrgDtos.OrgSummary;
 import com.lftall.org.OrgDtos.Page;
 import com.lftall.org.OrgDtos.Saved;
+import com.lftall.translate.Translated;
+import com.lftall.translate.TranslationRepository.Target;
+import com.lftall.translate.TranslationService;
 
 /**
  * GET   /api/orgs       → Page<OrgListItem> (누구나 · ?game=&level=PRO|AMATEUR&q=&page=&size= · 7-12)
@@ -32,9 +37,11 @@ import com.lftall.org.OrgDtos.Saved;
 public class OrgController {
 
 	private final OrgService orgs;
+	private final TranslationService translations;
 
-	public OrgController(OrgService orgs) {
+	public OrgController(OrgService orgs, TranslationService translations) {
 		this.orgs = orgs;
+		this.translations = translations;
 	}
 
 	@GetMapping
@@ -53,9 +60,12 @@ public class OrgController {
 		return orgs.me(me);
 	}
 
+	// ?lang=en 이면 + translation { intro · sections.{i}.heading/body/items.{j} } (번역 켠 공고가 있는 구단만, #199)
 	@GetMapping("/{id}")
-	public OrgProfile get(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
-		return orgs.get(id, me);
+	public Translated<OrgProfile> get(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String lang) {
+		OrgProfile o = orgs.get(id, me);
+		return translations.wrap(o, lang, Target.ORG, UUID.fromString(o.orgId()));
 	}
 
 	// POST · PATCH 는 로그인 필요 → me 는 항상 있음
