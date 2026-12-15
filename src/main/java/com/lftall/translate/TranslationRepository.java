@@ -130,6 +130,39 @@ public class TranslationRepository {
 		jdbc.update("DELETE FROM translation_queue WHERE target_type = ? AND target_id = ?", type.name(), id);
 	}
 
+	// ─────────── 정리 · 채우기 ───────────
+
+	/**
+	 * 번역본이 없는 대상을 줄에 넣음: 목록에 나오는 선수 프로필 · 번역 켠 공고 · 번역 켠 공고가 있는 구단.
+	 * 기능을 켜기 전에 있던 프로필(처음 한 번)과, 저장 말고 다른 길로 공개된 글을 채움. 넣은 수
+	 */
+	public int enqueueMissing() {
+		return jdbc.update("""
+				INSERT INTO translation_queue (target_type, target_id)
+				SELECT 'PLAYER', p.id FROM player_profiles p
+				 WHERE p.listed AND p.hidden_at IS NULL AND (coalesce(p.bio, '') <> '' OR coalesce(p.staff_note, '') <> '')
+				   AND NOT EXISTS (SELECT 1 FROM content_translations t WHERE t.target_type = 'PLAYER' AND t.target_id = p.id)
+				UNION ALL
+				SELECT 'POSTING', p.id FROM postings p
+				 WHERE p.translate_en AND p.hidden_at IS NULL
+				   AND NOT EXISTS (SELECT 1 FROM content_translations t WHERE t.target_type = 'POSTING' AND t.target_id = p.id)
+				UNION ALL
+				SELECT 'ORG', o.id FROM orgs o
+				 WHERE o.hidden_at IS NULL AND coalesce(o.intro, '') <> ''
+				   AND EXISTS (SELECT 1 FROM postings p WHERE p.org_id = o.id AND p.translate_en AND p.hidden_at IS NULL)
+				   AND NOT EXISTS (SELECT 1 FROM content_translations t WHERE t.target_type = 'ORG' AND t.target_id = o.id)
+				ON CONFLICT (target_type, target_id) DO NOTHING""");
+	}
+
+	/** 원글이 없어진 번역본 지우기 (관리자 삭제 · 탈퇴 정리 · 넘겨주기로 지워진 프로필). 지운 수 */
+	public int deleteOrphans() {
+		return jdbc.update("""
+				DELETE FROM content_translations t
+				 WHERE (t.target_type = 'POSTING' AND NOT EXISTS (SELECT 1 FROM postings p WHERE p.id = t.target_id AND p.translate_en))
+				    OR (t.target_type = 'PLAYER' AND NOT EXISTS (SELECT 1 FROM player_profiles p WHERE p.id = t.target_id))
+				    OR (t.target_type = 'ORG' AND NOT EXISTS (SELECT 1 FROM orgs o WHERE o.id = t.target_id))""");
+	}
+
 	// ─────────── 사용량 ───────────
 
 	public Usage usage(YearMonth month) {
