@@ -87,6 +87,9 @@ public class PostingService {
 	@Transactional
 	public Saved create(PostingForm form, AuthSession viewer) {
 		OrgData org = myOrg(viewer);
+		if (org.hiddenAt() != null) { // 운영팀이 숨긴 구단 → 올려도 안 보이니 막음 (#193)
+			throw new ApiException(HttpStatus.CONFLICT, "ORG_HIDDEN", "운영팀이 비공개 처리한 구단이라 공고를 올릴 수 없어요");
+		}
 		if (org.region() == null) { // 구단 정보 폼을 아직 저장 안 함 → 가입 때 이름만 있는 구단이 공고로 공개되지 않게 (#191)
 			throw new ApiException(HttpStatus.CONFLICT, "ORG_PROFILE_REQUIRED", "구단 정보를 먼저 저장해 주세요");
 		}

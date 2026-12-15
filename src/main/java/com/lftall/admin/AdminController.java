@@ -29,6 +29,7 @@ import com.lftall.admin.DisputeDtos.ClanWarDispute;
 import com.lftall.admin.DisputeDtos.DecideBody;
 import com.lftall.admin.MemberDtos.Member;
 import com.lftall.admin.MemberDtos.MemberProfile;
+import com.lftall.admin.MemberDtos.OrgHideBody;
 import com.lftall.admin.MemberDtos.ProfileEditBody;
 import com.lftall.admin.MemberDtos.RoleBody;
 import com.lftall.admin.MemberDtos.SuspendBody;
@@ -69,6 +70,7 @@ public class AdminController {
 	private final MemberService members;
 	private final MemberProfileService memberProfiles;
 	private final MemberRoleService memberRoles;
+	private final OrgHideService orgHides;
 	private final PostingAdminService postings;
 	private final BannerService banners;
 	private final NoticeService notices;
@@ -77,7 +79,7 @@ public class AdminController {
 	public AdminController(AdminService admins, VerifyService verifications, ClanReviewService clans,
 			ReportReviewService reports, DisputeReviewService disputes, MemberService members,
 			MemberProfileService memberProfiles, MemberRoleService memberRoles, PostingAdminService postings,
-			BannerService banners, NoticeService notices, UploadService uploads) {
+			BannerService banners, NoticeService notices, UploadService uploads, OrgHideService orgHides) {
 		this.admins = admins;
 		this.verifications = verifications;
 		this.clans = clans;
@@ -90,6 +92,7 @@ public class AdminController {
 		this.banners = banners;
 		this.notices = notices;
 		this.uploads = uploads;
+		this.orgHides = orgHides;
 	}
 
 	@GetMapping("/me")
@@ -223,6 +226,22 @@ public class AdminController {
 	public void changeMemberRole(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody RoleBody body, HttpServletRequest req) {
 		memberRoles.change(admins.current(me), uuid(id), body.role(), body.reason(), req.getRemoteAddr());
+	}
+
+	// 구단 숨기기 · 다시 보이기 (#193) — {id} = 구단 계정 회원 id, 구단이 숨으면 그 공고도 같이 안 보임
+
+	@PostMapping("/members/{id}/org/hide")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void hideMemberOrg(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody OrgHideBody body, HttpServletRequest req) {
+		orgHides.hide(admins.current(me), uuid(id), body, req.getRemoteAddr());
+	}
+
+	@PostMapping("/members/{id}/org/unhide")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void unhideMemberOrg(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
+			@Valid @RequestBody(required = false) MemoBody body, HttpServletRequest req) {
+		orgHides.unhide(admins.current(me), uuid(id), body == null ? null : body.memo(), req.getRemoteAddr());
 	}
 
 	// 회원 프로필 보기 · 수정 (#100) — 선수 · 구단 둘 다, 사유 필수

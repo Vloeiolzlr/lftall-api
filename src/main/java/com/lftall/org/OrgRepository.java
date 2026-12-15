@@ -42,6 +42,7 @@ public class OrgRepository {
 		boolean verified;
 		boolean managed;   // 운영자가 대신 만든 구단 (주인 없음, #110)
 		Instant hiddenAt;
+		String hiddenReason;
 	}
 
 	/** 목록 거르기 (null = 안 거름). q 는 구단명 일부 */
@@ -121,6 +122,18 @@ public class OrgRepository {
 		return jdbc.queryForObject("INSERT INTO orgs (name, managed) VALUES (?, true) RETURNING id", UUID.class, name);
 	}
 
+	/** 관리자 숨김 (#193) — 구단이 숨으면 공고 목록 · 상세 · 지원도 같이 막힘 (o.hidden_at 조건). 바뀐 줄 수 */
+	public int hide(UUID id, String reason) {
+		return jdbc.update("UPDATE orgs SET hidden_at = now(), hidden_reason = ? WHERE id = ? AND hidden_at IS NULL",
+				reason, id);
+	}
+
+	/** 다시 보이기 (#193). 신고로 숨긴 것도 같이 풀림. 바뀐 줄 수 */
+	public int unhide(UUID id) {
+		return jdbc.update("UPDATE orgs SET hidden_at = NULL, hidden_reason = NULL WHERE id = ? AND hidden_at IS NOT NULL",
+				id);
+	}
+
 	/** 폼 저장. 헤더 이름(users.display_name)도 구단명으로 맞춤 (대신 만든 구단은 주인이 없어서 안 함) */
 	public void update(OrgData o) {
 		jdbc.update("""
@@ -198,6 +211,7 @@ public class OrgRepository {
 		o.managed = rs.getBoolean("managed");
 		var hidden = rs.getObject("hidden_at", OffsetDateTime.class);
 		o.hiddenAt = hidden == null ? null : hidden.toInstant();
+		o.hiddenReason = rs.getString("hidden_reason");
 		return o;
 	}
 

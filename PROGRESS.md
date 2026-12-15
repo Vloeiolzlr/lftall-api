@@ -416,6 +416,7 @@
 - [x] 선수 랭크 점수 · 랭크 서버 — V49 `player_profiles.rank_points` (0~9999) · `rank_server` (`KR` · `AP` · `OTHER`). 요청 · 응답 `PlayerProfile` · `PlayerSummary`(선수 줄만) 에 `rankPoints?` · `rankServer?` (없으면 빠짐, 서버는 코드 그대로 — 웹이 이름으로 바꿈). 점수는 발로란트 불멸 · 레디언트(RR) · 롤 마스터 · 그랜드마스터 · 챌린저(LP) 선수만, 다른 티어 · 오버워치 · 스태프만이면 저장할 때 조용히 비움. 서버는 발로란트 KR · AP, 롤 KR · OTHER, 오버워치 · 게임 없음이면 비움, 그 게임에 없는 값 · 범위 밖 · 숫자 아님은 400 `VALIDATION_FAILED`. 활동 지역(`region`)과 따로, 본인 입력 · 인증 없음, 목록 필터 · 정렬 없음. 대신 등록 · 관리자 수정도 같은 저장 (`PlayerService.rank`). `RankPointsFlowTest` (#187, 프론트 lftall-web 따로 · api 먼저 배포)
 - [x] 세션 시간 · 순 방문자 · 재방문률 — V50 `site_pageviews.visitor` (sha256(서버 키 + 브라우저 익명 ID), 원본과 같이 90일 뒤 삭제) · `site_visitor_key` (서버 키 1개, 처음 쓸 때 무작위) · `site_visitor_monthly` (지난 달 숫자). `POST /api/visits` 에 선택 `vid` (uuid, localStorage, 추적 거부 브라우저는 안 보냄 · 이상한 값은 ID 없이 남김), `event` 에 `LEAVE` (탭을 닫거나 숨김 → 머문 시간용, 조회 · 방문자 수에 안 셈). 화면 열기가 없는 방문(LEAVE · 이벤트만)은 방문 · 퍼널에서 뺌. 관리자 flow 응답에 추가: `engagement{ visits, views, durationSec, visitors, returning, visitorViews, visitorDurationSec }` (rawFrom~to, 거르기 적용, 방문 시간 = 첫 기록 ~ 마지막 기록, 재방문 = 기간 안 첫 방문일 전 최근 90일 안에 기록이 있는 사람) · `months[{ month, visitors, returning, visits, views, durationSec }]` (이번 달 실시간 + 저장된 지난 11개월, 새 달부터, 거르기 없음). `VisitPurgeJob` 이 원본 지우기 전에 지난 달 숫자 저장 (`saveLastMonth`, 있으면 그대로). `VisitRetentionFlowTest` (#189, 프론트 lftall-web 따로 · api 먼저 배포 · 개인정보처리방침 자동 수집 장치 항목)
 - [x] 구단 이름 필수 · 구단 정보 저장 전 공고 막기 — 이메일 가입 · 소셜 가입에서 `role=ORG` 인데 `orgName` 이 비면 400 `ORG_NAME_REQUIRED` (예전엔 이메일 @ 앞부분 · 소셜 이름으로 채워서 구단명으로 공개됨). `POST /api/postings` 는 구단 정보 폼을 아직 저장 안 한 구단(`orgs.region` 이 비어 있음)이면 409 `ORG_PROFILE_REQUIRED` (관리자 대신 올리기 · 기존 공고 수정은 그대로). 응답 모양 그대로. 테스트 도우미 `TestOrgs.ready` (공고 올리는 테스트의 구단 가입 뒤 활동 지역 채움), `OrgNameFlowTest` · `OAuthLoginTest` +1 (#191, 프론트 lftall-web 따로 · 웹 먼저 배포)
+- [x] 관리자 구단 숨기기 · 다시 보이기 — `POST /api/admin/members/{id}/org/hide { reason, memo? }` · `POST /api/admin/members/{id}/org/unhide { memo? }` → 204 (`{id}` = 구단 계정 회원 id, 모든 관리자, 구단 없으면 404, 이미 숨김 409 `ALREADY_HIDDEN`, 숨김 아님 409 `NOT_HIDDEN`, 사유 200자). `orgs.hidden_at` · `hidden_reason` 을 씀 (신고로 숨긴 것과 같은 칸 → 다시 보이기는 둘 다 풂). 숨긴 구단은 구단 목록 · 구단 페이지 · 공고 목록 · 상세 · 지원에서 빠짐 (예전부터 `o.hidden_at` 조건), 새 공고는 409 `ORG_HIDDEN`. 처리 기록 「구단 숨김」 · 「구단 다시 보이기」(CONTENT · USER). 알림 NOTICE `/me/org`: 숨김은 스위치 무시 사이트 + DM + 이메일 (사유 포함), 다시 보이기는 사이트만. `OrgSummary` 에 `hidden?` · `hiddenReason?` (숨겼을 때만), 관리자 `MemberProfile.orgHidden? { hiddenAt, reason }`. `OrgHideService`, `OrgHideFlowTest` (#193, 프론트 lftall-web 따로)
 ## 진행 중
 - (없음)
 
@@ -429,6 +430,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-15
-- 한 일: 구단 이름 필수 · 구단 정보 저장 전 공고 막기 (#191)
-- 그 전: 세션 시간 · 순 방문자 · 재방문률 (#189)
+- 한 일: 관리자 구단 숨기기 · 다시 보이기 (#193)
+- 그 전: 구단 이름 필수 · 구단 정보 저장 전 공고 막기 (#191)
 - 남은 것: 운영 서버 .env.prod 에 INDEXNOW_KEY 넣고 배포 · Lightsail · Cloudflare 읽기 전용 키

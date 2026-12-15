@@ -15,7 +15,8 @@ public final class OrgDtos {
 
 	/**
 	 * OrgSummary — GET /api/orgs/me. region · gameTitles 는 표시값("한국" · "오버워치 2").
-	 * verification = 인증 상태 (7-12): NONE(낸 적 없음) · PENDING(심사 중) · VERIFIED · REJECTED
+	 * verification = 인증 상태 (7-12): NONE(낸 적 없음) · PENDING(심사 중) · VERIFIED · REJECTED.
+	 * hidden · hiddenReason = 운영팀이 숨긴 구단일 때만 (#193)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record OrgSummary(
@@ -25,7 +26,9 @@ public final class OrgDtos {
 			List<String> gameTitles,
 			boolean verified,
 			String logoUrl,            // 없으면 빠짐
-			String verification) {
+			String verification,
+			Boolean hidden,            // 숨겼을 때만 true, 아니면 빠짐
+			String hiddenReason) {     // 숨긴 사유 (숨겼을 때만)
 	}
 
 	/**
