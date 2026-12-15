@@ -36,6 +36,7 @@ import com.lftall.player.PlayerDtos.SubTier;
 import com.lftall.player.PlayerDtos.TeamHistoryEntry;
 import com.lftall.player.PlayerRepository.PlayerData;
 import com.lftall.upload.FileStorage;
+import com.lftall.site.AdminIps;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -64,12 +65,14 @@ public class PlayerService {
 	private static final int MIN_AGE = 14; // 대신 등록할 수 있는 나이 (14세 미만은 법정대리인 동의 필요)
 
 	private final PlayerRepository players;
+	private final AdminIps adminIps;
 	private final CharacterRepository characters;
 	private final FileStorage storage;
 	private final JsonMapper json;
 
 	public PlayerService(PlayerRepository players, CharacterRepository characters, FileStorage storage,
-			JsonMapper json) {
+			JsonMapper json, AdminIps adminIps) {
+		this.adminIps = adminIps;
 		this.players = players;
 		this.characters = characters;
 		this.storage = storage;
@@ -136,7 +139,7 @@ public class PlayerService {
 		if (p.hiddenAt != null && !owner) {
 			throw ApiException.notFound();
 		}
-		if (!owner) {
+		if (!owner && !adminIps.skip(viewer)) { // 관리자 계정 · IP 는 안 셈 (#195)
 			players.addView(p.id);
 			p.views++;
 		}

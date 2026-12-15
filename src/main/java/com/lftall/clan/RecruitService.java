@@ -43,6 +43,7 @@ import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.notification.Notifier;
 import com.lftall.upload.FileStorage;
+import com.lftall.site.AdminIps;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -81,6 +82,7 @@ public class RecruitService {
 	private static final String MANAGED = "MANAGED";
 
 	private final RecruitRepository recruits;
+	private final AdminIps adminIps;
 	private final ClanRepository clans;
 	private final ClanManageRepository manage;
 	private final JoinRequestRepository joins;
@@ -89,7 +91,8 @@ public class RecruitService {
 	private final JsonMapper json;
 
 	public RecruitService(RecruitRepository recruits, ClanRepository clans, ClanManageRepository manage,
-			JoinRequestRepository joins, FileStorage storage, Notifier notifier, JsonMapper json) {
+			JoinRequestRepository joins, FileStorage storage, Notifier notifier, JsonMapper json, AdminIps adminIps) {
+		this.adminIps = adminIps;
 		this.recruits = recruits;
 		this.json = json;
 		this.notifier = notifier;
@@ -213,7 +216,7 @@ public class RecruitService {
 			throw ApiException.notFound();
 		}
 		long views = r.views();
-		if (!owner) {
+		if (!owner && !adminIps.skip(viewer)) { // 관리자 계정 · IP 는 안 셈 (#195)
 			recruits.incrementViews(r.id());
 			views++;
 		}
