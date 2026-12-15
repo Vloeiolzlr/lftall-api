@@ -54,6 +54,7 @@ public class PostingRepository {
 		String externalApplyUrl;   // 대신 올린 공고 (#110) — "지원하러 가기" 주소
 		String sourceUrl;          // 팀이 올린 원문
 		String permissionNote;     // 허락받은 곳 · 날짜 (관리자만)
+		boolean translateEn;       // 영어 번역 켬 (#199)
 		long views;
 		Instant hiddenAt;
 		Instant createdAt;
@@ -133,6 +134,19 @@ public class PostingRepository {
 				p.employmentType, p.employmentDetail, p.level, p.region, p.description, p.sectionsJson, p.deadline,
 				p.deadlineTz, ts(p.closesAt), p.contactDiscord, p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl,
 				p.permissionNote, p.id);
+	}
+
+	/** 영어 번역 켜기 · 끄기 (#199) */
+	public void setTranslateEn(UUID id, boolean on) {
+		jdbc.update("UPDATE postings SET translate_en = ? WHERE id = ?", on, id);
+	}
+
+	/** 구단에 번역을 켠 공고가 있는지 (구단 소개도 번역할지, #199). 숨긴 공고는 뺌 */
+	public boolean orgHasTranslated(UUID orgId) {
+		Boolean v = jdbc.queryForObject(
+				"SELECT exists (SELECT 1 FROM postings WHERE org_id = ? AND translate_en AND hidden_at IS NULL)",
+				Boolean.class, orgId);
+		return Boolean.TRUE.equals(v);
 	}
 
 	/** 지원 · 결과 알림 기록도 같이 지워짐 (FK ON DELETE CASCADE) */
@@ -350,6 +364,7 @@ public class PostingRepository {
 		p.externalApplyUrl = rs.getString("external_apply_url");
 		p.sourceUrl = rs.getString("source_url");
 		p.permissionNote = rs.getString("permission_note");
+		p.translateEn = rs.getBoolean("translate_en");
 		p.views = rs.getLong("views");
 		p.hiddenAt = instant(rs, "hidden_at");
 		p.createdAt = instant(rs, "created_at");

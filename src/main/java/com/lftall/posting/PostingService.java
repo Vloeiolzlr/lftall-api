@@ -44,6 +44,8 @@ import com.lftall.posting.PostingRepository.OrgData;
 import com.lftall.posting.PostingRepository.PostingData;
 import com.lftall.upload.FileStorage;
 import com.lftall.site.AdminIps;
+import com.lftall.translate.TranslationRepository.Target;
+import com.lftall.translate.TranslationService;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -78,9 +80,12 @@ public class PostingService {
 	private final FileStorage storage;
 	private final JsonMapper json;
 	private final AdminIps adminIps;
+	private final TranslationService translations;
 
-	public PostingService(PostingRepository postings, FileStorage storage, JsonMapper json, AdminIps adminIps) {
+	public PostingService(PostingRepository postings, FileStorage storage, JsonMapper json, AdminIps adminIps,
+			TranslationService translations) {
 		this.adminIps = adminIps;
+		this.translations = translations;
 		this.postings = postings;
 		this.storage = storage;
 		this.json = json;
@@ -99,7 +104,9 @@ public class PostingService {
 		PostingData p = new PostingData();
 		p.orgId = org.id();
 		fill(p, form, viewer.userId(), null, false);
-		return new Saved(postings.insert(p).toString());
+		UUID id = postings.insert(p);
+		translate(id, p.orgId, Boolean.TRUE.equals(form.translateEn()));
+		return new Saved(id.toString());
 	}
 
 	/** PATCH /api/postings/{id} — 폼 전체를 다시 저장 (모집 상태 · 조회수는 그대로) */
@@ -110,6 +117,7 @@ public class PostingService {
 		fill(p, form, viewer.userId(), p, false);
 		postings.update(p);
 		reopenIfExtended(p, oldClosesAt);
+		translate(p.id, p.orgId, form.translateEn() == null ? p.translateEn : form.translateEn());
 		return new Saved(p.id.toString());
 	}
 
@@ -121,7 +129,9 @@ public class PostingService {
 		p.orgId = org.id();
 		fill(p, form, adminUserId, null, true);
 		managed(p, extra);
-		return new Saved(postings.insert(p).toString());
+		UUID saved = postings.insert(p);
+		translate(saved, p.orgId, Boolean.TRUE.equals(form.translateEn()));
+		return new Saved(saved.toString());
 	}
 
 	/** 관리자: 대신 올린 공고 수정 (#110). 대신 올린 공고가 아니면 404 */
@@ -133,6 +143,7 @@ public class PostingService {
 		managed(p, extra);
 		postings.update(p);
 		reopenIfExtended(p, oldClosesAt);
+		translate(p.id, p.orgId, form.translateEn() == null ? p.translateEn : form.translateEn());
 		return new Saved(p.id.toString());
 	}
 
@@ -147,7 +158,24 @@ public class PostingService {
 	/** DELETE /api/postings/{id} — 받은 지원도 함께 지워짐 */
 	@Transactional
 	public void delete(String id, AuthSession viewer) {
-		postings.delete(findOwned(id, viewer).id);
+		PostingData p = findOwned(id, viewer);
+		postings.delete(p.id);
+		translations.remove(Target.POSTING, p.id);
+		translations.enqueue(Target.ORG, p.orgId); // 번역 켠 공고가 없어졌으면 구단 소개 번역도 지움
+	}
+
+	/**
+	 * 영어 번역 켜기 · 끄기 저장 + 번역 줄에 넣기 (#199). 켜면 저장할 때마다 줄에 넣음 (바뀐 칸만 번역됨).
+	 * 구단 소개는 번역 켠 공고가 있을 때만 번역 → 구단도 줄에 넣어 다시 판단
+	 */
+	private void translate(UUID id, UUID orgId, boolean on) {
+		postings.setTranslateEn(id, on);
+		if (on) {
+			translations.enqueue(Target.POSTING, id);
+		} else {
+			translations.remove(Target.POSTING, id);
+		}
+		translations.enqueue(Target.ORG, orgId);
 	}
 
 	/** PATCH /api/postings/{id}/close */
@@ -226,7 +254,7 @@ public class PostingService {
 				p.position, p.positions, p.requiredTier, p.employmentType, p.employmentDetail, p.level,
 				Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others,
 				questions(p.questionsJson), org.managed() ? p.sourceUrl : null,
-				org.managed() ? p.externalApplyUrl : null);
+				org.managed() ? p.externalApplyUrl : null, p.translateEn);
 	}
 
 	/** GET /api/orgs/me/postings — 마감 · 숨김 포함 전체, 조회수 · 지원 집계(취소 제외 수 · 24시간 안 새 지원) 포함 */
