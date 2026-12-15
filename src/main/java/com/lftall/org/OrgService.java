@@ -1,5 +1,6 @@
 package com.lftall.org;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -98,8 +99,37 @@ public class OrgService {
 	@Transactional(readOnly = true)
 	public OrgSummary me(AuthSession viewer) {
 		OrgData o = myOrg(viewer);
+		boolean hidden = o.hiddenAt != null;
 		return new OrgSummary(o.id.toString(), o.name, o.region == null ? "" : Region.valueOf(o.region).label(),
-				gameLabels(o), o.verified, o.logoUrl, verification(o));
+				gameLabels(o), o.verified, o.logoUrl, verification(o), hidden ? true : null,
+				hidden ? o.hiddenReason : null);
+	}
+
+	/** 관리자 구단 숨김 · 해제 대상 (#193). 숨김 상태는 바꾸기 전 값 */
+	public record HideTarget(UUID orgId, String name, Instant hiddenAt, String hiddenReason) {
+	}
+
+	/** 회원(구단 계정)의 구단. 없으면 404 */
+	@Transactional(readOnly = true)
+	public HideTarget hideTarget(UUID ownerUserId) {
+		OrgData o = orgs.findByOwner(ownerUserId).orElseThrow(ApiException::notFound);
+		return new HideTarget(o.id, o.name, o.hiddenAt, o.hiddenReason);
+	}
+
+	/** 숨김 (#193). 이미 숨겼으면 409 ALREADY_HIDDEN */
+	@Transactional
+	public void hide(UUID orgId, String reason) {
+		if (orgs.hide(orgId, reason) == 0) {
+			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_HIDDEN", "이미 숨긴 구단입니다");
+		}
+	}
+
+	/** 다시 보이기 (#193). 숨긴 게 아니면 409 NOT_HIDDEN */
+	@Transactional
+	public void unhide(UUID orgId) {
+		if (orgs.unhide(orgId) == 0) {
+			throw new ApiException(HttpStatus.CONFLICT, "NOT_HIDDEN", "숨긴 구단이 아닙니다");
+		}
 	}
 
 	/** 인증 배지가 있으면 VERIFIED, 없으면 마지막 신청 상태 (PENDING · REJECTED), 낸 적 없으면 NONE */
