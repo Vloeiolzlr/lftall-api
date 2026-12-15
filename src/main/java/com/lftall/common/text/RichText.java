@@ -129,6 +129,14 @@ public final class RichText {
 		return t.length() > n ? t.substring(0, n) : t;
 	}
 
+	/**
+	 * 바깥에서 받은 HTML(AI 번역 결과 #199)을 저장 전과 같은 규칙으로 정리. 길이 검사는 안 함.
+	 * 편집기 HTML 이 아니면(평문) 그대로 돌려줌.
+	 */
+	public static String safe(String v) {
+		return v == null || !isHtml(v) ? v : sanitize(v.strip());
+	}
+
 	private static String sanitize(String html) {
 		Document doc = Jsoup.parseBodyFragment(Jsoup.clean(html, "", SAFE, OUT));
 		doc.outputSettings(OUT);
