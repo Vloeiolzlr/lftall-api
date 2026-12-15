@@ -20,7 +20,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  * <li>공고: 글쓴이가 번역을 켰고 공고 · 구단 모두 숨김이 아닐 때. title · employmentDetail ·
  * sections.{i}.heading/body/caption/items.{j}. 목록 카드 설명(description)은 번역된 첫 문단에서 만듦</li>
- * <li>선수 · 스태프 프로필: 자동. 목록에 나오는 프로필(listed, 숨김 아님)의 bio · staffNote</li>
+ * <li>선수 · 스태프 프로필: 자동. 목록에 나오는 프로필(listed, 숨김 아님)의 bio · staffNote ·
+ * awards.{i}.event/result · teamHistory.{i}.note (#201, 팀 이름 · 연도 · 기간은 안 보냄)</li>
  * <li>구단: 번역 켠 공고가 하나라도 있고 숨김이 아닐 때. intro · sections.{i}.heading/body/items.{j}</li>
  * </ul>
  * 닉네임 · 팀 이름 · 연락처 · 링크 · 지원 질문은 보내지 않음. 클랜 · 대회 · 공지는 번역 안 함.
@@ -102,9 +103,11 @@ public final class ContentSources {
 	static class Players implements Source {
 
 		private final JdbcTemplate jdbc;
+		private final JsonMapper json;
 
-		Players(JdbcTemplate jdbc) {
+		Players(JdbcTemplate jdbc, JsonMapper json) {
 			this.jdbc = jdbc;
+			this.json = json;
 		}
 
 		@Override
@@ -115,14 +118,30 @@ public final class ContentSources {
 		@Override
 		public Optional<Map<String, String>> fields(UUID id) {
 			List<Map<String, String>> rows = jdbc.query("""
-					SELECT bio, staff_note FROM player_profiles WHERE id = ? AND listed AND hidden_at IS NULL""",
+					SELECT bio, staff_note, awards::text, team_history::text FROM player_profiles
+					 WHERE id = ? AND listed AND hidden_at IS NULL""",
 					(rs, i) -> {
 						Map<String, String> out = new LinkedHashMap<>();
 						put(out, "bio", rs.getString(1));
 						put(out, "staffNote", rs.getString(2));
+						list(out, "awards", rs.getString(3), "event", "result");
+						list(out, "teamHistory", rs.getString(4), "note");
 						return out;
 					}, id);
 			return rows.stream().findFirst();
+		}
+
+		/** jsonb 배열 → {name}.{i}.{칸} (적힌 칸만) */
+		private void list(Map<String, String> out, String name, String arrJson, String... keys) {
+			if (arrJson == null) {
+				return;
+			}
+			JsonNode arr = json.readTree(arrJson);
+			for (int i = 0; i < arr.size(); i++) {
+				for (String k : keys) {
+					put(out, name + "." + i + "." + k, text(arr.get(i), k));
+				}
+			}
 		}
 
 	}

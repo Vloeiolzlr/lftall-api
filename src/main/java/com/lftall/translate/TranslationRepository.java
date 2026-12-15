@@ -140,7 +140,8 @@ public class TranslationRepository {
 		return jdbc.update("""
 				INSERT INTO translation_queue (target_type, target_id)
 				SELECT 'PLAYER', p.id FROM player_profiles p
-				 WHERE p.listed AND p.hidden_at IS NULL AND (coalesce(p.bio, '') <> '' OR coalesce(p.staff_note, '') <> '')
+				 WHERE p.listed AND p.hidden_at IS NULL
+				   AND (coalesce(p.bio, '') <> '' OR coalesce(p.staff_note, '') <> '' OR p.awards <> '[]' OR p.team_history <> '[]')
 				   AND NOT EXISTS (SELECT 1 FROM content_translations t WHERE t.target_type = 'PLAYER' AND t.target_id = p.id)
 				UNION ALL
 				SELECT 'POSTING', p.id FROM postings p
