@@ -43,6 +43,7 @@ import com.lftall.posting.PostingRepository.MatchTarget;
 import com.lftall.posting.PostingRepository.OrgData;
 import com.lftall.posting.PostingRepository.PostingData;
 import com.lftall.upload.FileStorage;
+import com.lftall.site.AdminIps;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -76,8 +77,10 @@ public class PostingService {
 	private final PostingRepository postings;
 	private final FileStorage storage;
 	private final JsonMapper json;
+	private final AdminIps adminIps;
 
-	public PostingService(PostingRepository postings, FileStorage storage, JsonMapper json) {
+	public PostingService(PostingRepository postings, FileStorage storage, JsonMapper json, AdminIps adminIps) {
+		this.adminIps = adminIps;
 		this.postings = postings;
 		this.storage = storage;
 		this.json = json;
@@ -200,7 +203,7 @@ public class PostingService {
 		if ((p.hiddenAt != null || org.hiddenAt() != null) && !owner) {
 			throw ApiException.notFound();
 		}
-		if (!owner) {
+		if (!owner && !adminIps.skip(viewer)) { // 관리자 계정 · IP 는 안 셈 (#195)
 			postings.addView(p.id);
 			p.views++;
 		}

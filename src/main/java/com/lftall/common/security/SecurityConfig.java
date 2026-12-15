@@ -30,6 +30,7 @@ import com.lftall.auth.SessionAuthFilter;
 import com.lftall.auth.SessionService;
 import com.lftall.auth.UserRepository;
 import com.lftall.discord.DiscordLinkService;
+import com.lftall.site.AdminIps;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -47,7 +48,7 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityFilterChain api(HttpSecurity http, SessionService sessions, OAuthLoginHandler oauth,
-			OAuthCookieRepository oauthCookies) throws Exception {
+			OAuthCookieRepository oauthCookies, AdminIps adminIps) throws Exception {
 		http
 				// CSRF: 쿠키가 SameSite=Lax 라 다른 사이트의 POST 에는 안 실림 + CORS 로 origin 제한
 				.csrf(c -> c.disable())
@@ -58,7 +59,7 @@ public class SecurityConfig {
 				.httpBasic(b -> b.disable())
 				.logout(l -> l.disable())
 				.requestCache(r -> r.disable())
-				.addFilterBefore(new SessionAuthFilter(sessions), AnonymousAuthenticationFilter.class)
+				.addFilterBefore(new SessionAuthFilter(sessions, adminIps), AnonymousAuthenticationFilter.class)
 				// 구글 · 디스코드: 시작 GET /oauth2/authorization/{google|discord}?next=…
 				//                   콜백 GET /login/oauth2/code/{google|discord} (Spring 기본 주소)
 				.oauth2Login(o -> o

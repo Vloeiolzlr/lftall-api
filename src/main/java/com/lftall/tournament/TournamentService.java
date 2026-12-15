@@ -29,6 +29,7 @@ import com.lftall.tournament.TournamentDtos.TournamentForm;
 import com.lftall.tournament.TournamentRepository.Fields;
 import com.lftall.tournament.TournamentRepository.Row;
 import com.lftall.upload.FileStorage;
+import com.lftall.site.AdminIps;
 
 /**
  * 대회 게시판 등록 · 수정 · 취소 (#146, 2026-12-02 결정).
@@ -61,9 +62,11 @@ public class TournamentService {
 	private final FileStorage storage;
 	private final Notifier notifier;
 	private final TournamentTipService tips;
+	private final AdminIps adminIps;
 
 	public TournamentService(TournamentRepository repo, FileStorage storage, Notifier notifier,
-			TournamentTipService tips) {
+			TournamentTipService tips, AdminIps adminIps) {
+		this.adminIps = adminIps;
 		this.repo = repo;
 		this.storage = storage;
 		this.notifier = notifier;
@@ -99,7 +102,7 @@ public class TournamentService {
 		if (!t.visible() && !owner && !admin) {
 			throw ApiException.notFound();
 		}
-		if (t.visible() && !owner) {
+		if (t.visible() && !owner && !adminIps.skip(me)) { // 관리자 계정 · IP 는 안 셈 (#195)
 			repo.addView(t.id());
 		}
 		boolean extra = owner || admin;
