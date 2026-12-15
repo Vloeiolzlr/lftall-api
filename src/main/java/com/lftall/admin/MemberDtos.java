@@ -63,10 +63,21 @@ public final class MemberDtos {
 	}
 
 	/**
-	 * GET · PATCH /api/admin/members/{id}/profile 응답 (#100). kind = PLAYER 면 player, ORG 면 org 만 (본인이 보는 모양 그대로)
+	 * GET · PATCH /api/admin/members/{id}/profile 응답 (#100). kind = PLAYER 면 player, ORG 면 org 만 (본인이 보는 모양 그대로).
+	 * orgHidden = 숨긴 구단일 때만 (#193)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record MemberProfile(String kind, PlayerProfile player, OrgProfile org) {
+	public record MemberProfile(String kind, PlayerProfile player, OrgProfile org, OrgHidden orgHidden) {
+	}
+
+	/** 운영팀이 숨긴 구단 (#193) — 숨겼을 때만 MemberProfile.orgHidden 에 들어감. reason 은 신고로 숨긴 경우 신고 사유 */
+	public record OrgHidden(Instant hiddenAt, String reason) {
+	}
+
+	/** POST /api/admin/members/{id}/org/hide { reason, memo? } (#193) — 사유는 구단 주인 알림 · /api/orgs/me 에 그대로 */
+	public record OrgHideBody(
+			@NotBlank(message = "숨기는 사유를 입력해 주세요") @Size(max = 200, message = "사유는 200자까지입니다") String reason,
+			@Size(max = 500, message = "메모는 500자까지입니다") String memo) {
 	}
 
 	/**

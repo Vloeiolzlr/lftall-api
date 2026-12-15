@@ -544,6 +544,18 @@ public class Notifier {
 				Extras.ALWAYS);
 	}
 
+	/** 관리자 구단 숨김 · 다시 보이기 → 구단 주인 (#193). 숨김은 스위치 무시 (사이트 + DM + 이메일) */
+	public void orgHidden(UUID ownerUserId, boolean hidden, String reason, UUID actor) {
+		notifications.sendIn(owner(ownerUserId), actor, NOTICE, "/me/org", "구단 관리", rd -> rd.lang() == Lang.EN
+				? hidden ? new Msg("Your organization was hidden by our team",
+						"Reason: " + reason + " · Your organization and its postings are hidden from others. Fix it and contact us.")
+						: new Msg("Your organization is public again", "Your organization and its postings show again.")
+				: hidden ? new Msg("구단이 비공개 처리됐어요",
+						"사유: " + reason + " · 구단과 공고가 다른 사람에게 안 보여요. 고친 뒤 문의해 주세요.")
+						: new Msg("구단이 다시 공개됐어요", "구단과 공고가 다시 보여요."),
+				hidden ? Extras.ALWAYS : Extras.NONE);
+	}
+
 	/** 관리자 숨김 · 해제 → 등록자 (숨김은 스위치 무시) */
 	public void tournamentHidden(UUID userId, UUID id, String title, boolean hidden, String reason, UUID actor) {
 		notifications.sendIn(owner(userId), actor, NOTICE, "/tournaments/" + id, "대회 보기", rd -> rd.lang() == Lang.EN

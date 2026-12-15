@@ -16,6 +16,7 @@ import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.MemberDtos.MemberProfile;
+import com.lftall.admin.MemberDtos.OrgHidden;
 import com.lftall.admin.MemberDtos.ProfileEditBody;
 import com.lftall.admin.MemberRepository.Target;
 import com.lftall.common.error.ApiException;
@@ -72,13 +73,13 @@ public class MemberProfileService {
 			if (body.player() == null) {
 				throw invalid("선수 프로필은 player 로 보내 주세요");
 			}
-			after = new MemberProfile("PLAYER", players.adminUpdate(memberId, body.player()), null);
+			after = new MemberProfile("PLAYER", players.adminUpdate(memberId, body.player()), null, null);
 		}
 		else {
 			if (body.org() == null) {
 				throw invalid("구단 정보는 org 로 보내 주세요");
 			}
-			after = new MemberProfile("ORG", null, orgs.adminUpdate(memberId, body.org()));
+			after = new MemberProfile("ORG", null, orgs.adminUpdate(memberId, body.org()), before.orgHidden());
 		}
 
 		List<String> changed = changed(before, after);
@@ -96,10 +97,16 @@ public class MemberProfileService {
 	private MemberProfile current(UUID memberId) {
 		var player = players.adminGet(memberId);
 		if (player.isPresent()) {
-			return new MemberProfile("PLAYER", player.get(), null);
+			return new MemberProfile("PLAYER", player.get(), null, null);
 		}
-		return orgs.adminGet(memberId).map(o -> new MemberProfile("ORG", null, o))
+		return orgs.adminGet(memberId).map(o -> new MemberProfile("ORG", null, o, hidden(memberId)))
 				.orElseThrow(ApiException::notFound);
+	}
+
+	/** 숨긴 구단이면 숨긴 시각 · 사유 (#193) */
+	private OrgHidden hidden(UUID memberId) {
+		var t = orgs.hideTarget(memberId);
+		return t.hiddenAt() == null ? null : new OrgHidden(t.hiddenAt(), t.hiddenReason());
 	}
 
 	/** 응답 JSON 칸 이름 중 값이 달라진 것 (보낸 순서 아님, 응답 순서) */
