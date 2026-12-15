@@ -31,6 +31,8 @@ import com.lftall.org.OrgDtos.Page;
 import com.lftall.org.OrgRepository.LastVerification;
 import com.lftall.org.OrgRepository.ListFilter;
 import com.lftall.org.OrgRepository.OrgData;
+import com.lftall.translate.TranslationRepository.Target;
+import com.lftall.translate.TranslationService;
 import com.lftall.upload.FileStorage;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -62,9 +64,11 @@ public class OrgService {
 	private final FileStorage storage;
 	private final JsonMapper json;
 	private final String verifyDocPrefix;
+	private final TranslationService translations;
 
 	public OrgService(OrgRepository orgs, FileStorage storage, JsonMapper json,
-			@Value("${lftall.api-url}") String apiUrl) {
+			@Value("${lftall.api-url}") String apiUrl, TranslationService translations) {
+		this.translations = translations;
 		this.orgs = orgs;
 		this.storage = storage;
 		this.json = json;
@@ -257,6 +261,7 @@ public class OrgService {
 		if (!byAdmin) {
 			requestVerification(o, userId, f);
 		}
+		translations.enqueue(Target.ORG, o.id); // 번역 켠 공고가 있을 때만 소개를 영어로 (#199)
 		return o.id.toString();
 	}
 

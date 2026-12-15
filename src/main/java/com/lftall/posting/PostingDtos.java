@@ -91,6 +91,7 @@ public final class PostingDtos {
 	 * GET /api/postings/{id} — JobPosting + org(Organization) · sections · views · otherPostings
 	 * + questions (지원서 질문, 없으면 빈 배열 — #102)
 	 * + 대신 올린 공고(org.managed)만 sourceUrl(팀이 올린 원문) · externalApplyUrl("지원하러 가기" 주소) (#110)
+	 * + translateEn = 글쓴이가 영어 번역을 켰는지 (#199)
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record JobPostingDetail(
@@ -115,7 +116,8 @@ public final class PostingDtos {
 			List<OtherPosting> otherPostings,
 			List<Question> questions,
 			String sourceUrl,
-			String externalApplyUrl) {
+			String externalApplyUrl,
+			Boolean translateEn) {
 	}
 
 	/** 대신 올린 공고 칸 (#110). permissionNote = 허락받은 곳 · 날짜 (관리자만 봄) */
@@ -141,6 +143,7 @@ public final class PostingDtos {
 	 * questions = 지원서 질문 (#102). 빠지면(null) 수정할 때 원래 질문 그대로
 	 * positions = 모집 포지션 여러 개 (#121). 빠지면(null) [position] — 예전 화면
 	 * employmentDetail = 고용 형태가 '기타' 일 때 직접 쓴 내용 (필수, 200자까지). 다른 고용 형태면 무시
+	 * translateEn = 「해외 지원자도 받기 (영어 번역)」 (#199). 빠지면(null) 만들 때는 끔, 수정할 때는 원래 값 그대로
 	 */
 	public record PostingForm(
 			String title,
@@ -159,7 +162,8 @@ public final class PostingDtos {
 			String discord,
 			String email,
 			List<Block> blocks,
-			List<Question> questions) {
+			List<Question> questions,
+			Boolean translateEn) {
 	}
 
 	/** 폼 블록. id · file 같은 화면용 키는 무시 */

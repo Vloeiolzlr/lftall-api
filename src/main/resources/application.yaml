@@ -122,11 +122,21 @@ lftall:
     posting-announce-interval: PT1M           # 새 공고 디스코드 채널에 올리는 작업 간격
     tournament-announce-interval: PT1M        # 승인된 대회 디스코드 채널에 올리는 작업 간격 (#146)
     notice-announce-interval: PT1M            # 사이트 공지 디스코드 채널에 올리는 작업 간격
+    translate-interval: PT15S                 # AI 번역 대기열 처리 간격 (#199)
+    translate-sweep-interval: PT6H            # 빠진 번역 채우기 · 남은 번역 지우기 간격
   # IndexNow (#185) — 새로 생기거나 바뀐 공개 글 주소를 네이버 · Bing 에 알림. 키가 비면 안 보냄
   # 키는 lftall-web 의 public/{키}.txt 와 같은 값 (공개돼도 되는 값)
   indexnow:
     key: ${INDEXNOW_KEY:}
     endpoint: ${INDEXNOW_ENDPOINT:https://api.indexnow.org/indexnow}
+  # AI 번역 (#199) — 공고 (구단이 켠 것) · 선수 · 스태프 프로필 · 구단 소개를 영어로. 키가 비면 번역 안 함 (/en 은 한국어 원문 + Korean only)
+  # 키는 운영 서버 .env.prod 에만 (저장소에 넣지 않기). 월 상한을 넘으면 그달은 멈추고 #api-에러 에 한 번 알림
+  translate:
+    api-key: ${ANTHROPIC_API_KEY:}
+    model: ${TRANSLATE_MODEL:claude-haiku-5-5}
+    input-price-per-mtok: 0.10              # 달러 / 100만 토큰 (비용 계산용)
+    output-price-per-mtok: 0.50
+    monthly-cap-usd: ${TRANSLATE_MONTHLY_CAP_USD:5}
   # 관리자 서버 상태 페이지 (#183). 키가 비면 그 칸만 비고 나머지는 정상
   ops:
     disk-path: ${OPS_DISK_PATH:/}          # 남은 용량을 볼 디스크 (컨테이너 안 / = 서버 디스크)

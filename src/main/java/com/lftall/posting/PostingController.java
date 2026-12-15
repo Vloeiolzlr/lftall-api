@@ -1,6 +1,10 @@
 package com.lftall.posting;
 
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,11 +21,16 @@ import org.springframework.web.bind.annotation.RestController;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.text.RichText;
 import com.lftall.posting.PostingDtos.JobPosting;
 import com.lftall.posting.PostingDtos.JobPostingDetail;
 import com.lftall.posting.PostingDtos.Page;
 import com.lftall.posting.PostingDtos.PostingForm;
 import com.lftall.posting.PostingDtos.Saved;
+import com.lftall.translate.Translated;
+import com.lftall.translate.Translated.Translation;
+import com.lftall.translate.TranslationRepository.Target;
+import com.lftall.translate.TranslationService;
 
 /**
  * GET    /api/postings?{필터}&page=&size=  → Page<JobPosting> (누구나)
@@ -38,13 +47,16 @@ import com.lftall.posting.PostingDtos.Saved;
 public class PostingController {
 
 	private final PostingService postings;
+	private final TranslationService translations;
 
-	public PostingController(PostingService postings) {
+	public PostingController(PostingService postings, TranslationService translations) {
 		this.postings = postings;
+		this.translations = translations;
 	}
 
+	/** ?lang=en 이면 번역 켠 공고에 translation { title · employmentDetail · description } (#199) */
 	@GetMapping("/api/postings")
-	public Page<JobPosting> list(
+	public Page<Translated<JobPosting>> list(
 			@RequestParam(required = false) String kind,
 			@RequestParam(required = false) String level,
 			@RequestParam(required = false) String game,
@@ -55,13 +67,23 @@ public class PostingController {
 			@RequestParam(required = false) String q,
 			@RequestParam(required = false) String sort,
 			@RequestParam(defaultValue = "0") int page,
-			@RequestParam(defaultValue = "20") int size) {
-		return postings.list(kind, level, game, position, region, type, status, q, ListSort.parse(sort), page, size);
+			@RequestParam(defaultValue = "20") int size,
+			@RequestParam(required = false) String lang) {
+		Page<JobPosting> p = postings.list(kind, level, game, position, region, type, status, q, ListSort.parse(sort),
+				page, size);
+		return new Page<>(cards(p.content(), lang), p.page(), p.size(), p.totalElements());
 	}
 
+	/** ?lang=en 이면 번역본 전체 + description (#199). 글쓴이 수정 화면은 lang 없이 부름 */
 	@GetMapping("/api/postings/{id}")
-	public JobPostingDetail get(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
-		return postings.get(id, me);
+	public Translated<JobPostingDetail> get(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String lang) {
+		JobPostingDetail d = postings.get(id, me);
+		if (!Translated.wantsEn(lang)) {
+			return new Translated<>(d, null);
+		}
+		Translation t = translations.translation(Target.POSTING, UUID.fromString(d.postingId()));
+		return new Translated<>(d, t == null ? null : new Translation(t.lang(), true, withDescription(t.fields(), true)));
 	}
 
 	@PostMapping("/api/postings")
@@ -105,8 +127,46 @@ public class PostingController {
 
 	// 구단 공개 프로필 (/orgs/[id]) 의 공고 목록 — 누구나. /api/orgs/me/postings 가 먼저 잡힘
 	@GetMapping("/api/orgs/{id}/postings")
-	public List<JobPosting> orgPostings(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
-		return postings.orgPostings(id, me);
+	public List<Translated<JobPosting>> orgPostings(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
+			@RequestParam(required = false) String lang) {
+		return cards(postings.orgPostings(id, me), lang);
+	}
+
+	/** 목록 카드: 제목 · 기타 고용형태 · 카드 설명만 */
+	private List<Translated<JobPosting>> cards(List<JobPosting> list, String lang) {
+		if (!Translated.wantsEn(lang)) {
+			return list.stream().map(j -> new Translated<>(j, (Translation) null)).toList();
+		}
+		Map<UUID, Map<String, String>> all = translations.texts(Target.POSTING,
+				list.stream().map(j -> UUID.fromString(j.postingId())).toList());
+		return list.stream().map(j -> {
+			Map<String, String> f = all.get(UUID.fromString(j.postingId()));
+			return new Translated<>(j, f == null ? null
+					: new Translation(TranslationService.EN, true, withDescription(f, false)));
+		}).toList();
+	}
+
+	/**
+	 * 카드 설명(description) = 번역된 첫 문단 블록 앞 200자 (원문과 같은 규칙, PostingService.fill).
+	 * all = false 면 목록용으로 제목 · 기타 고용형태 · 설명만 남김
+	 */
+	static Map<String, String> withDescription(Map<String, String> fields, boolean all) {
+		Map<String, String> out = new LinkedHashMap<>();
+		if (all) {
+			out.putAll(fields);
+		} else {
+			if (fields.containsKey("title")) {
+				out.put("title", fields.get("title"));
+			}
+			if (fields.containsKey("employmentDetail")) {
+				out.put("employmentDetail", fields.get("employmentDetail"));
+			}
+		}
+		fields.entrySet().stream()
+				.filter(e -> e.getKey().matches("sections\\.\\d+\\.body"))
+				.min(Comparator.comparingInt(e -> Integer.parseInt(e.getKey().split("\\.")[1])))
+				.ifPresent(e -> out.put("description", RichText.preview(e.getValue(), 200)));
+		return out;
 	}
 
 	@GetMapping("/api/players/{id}/matches")
