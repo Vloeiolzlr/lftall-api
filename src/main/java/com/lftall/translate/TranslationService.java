@@ -100,6 +100,17 @@ public class TranslationService {
 		return repo.texts(type, ids, EN);
 	}
 
+	/** 응답에 붙일 번역본 (없으면 null) */
+	public Translated.Translation translation(Target type, UUID id) {
+		Map<String, String> t = texts(type, id);
+		return t.isEmpty() ? null : new Translated.Translation(EN, true, t);
+	}
+
+	/** lang 이 영어면 번역본을 붙이고, 아니면 그대로 감쌈 */
+	public <T> Translated<T> wrap(T value, String lang, Target type, UUID id) {
+		return new Translated<>(value, Translated.wantsEn(lang) ? translation(type, id) : null);
+	}
+
 	/** 한 차례: 줄에서 몇 개 꺼내 번역. 월 상한에 처음 걸리면 예외(→ #api-에러 알림) */
 	public BatchResult runBatch() {
 		if (!translator.enabled()) {
