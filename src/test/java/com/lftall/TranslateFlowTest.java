@@ -196,9 +196,15 @@ class TranslateFlowTest {
 				.getContentAsString(), "$.playerId");
 		mvc.perform(patch("/api/players/me").cookie(player).contentType(MediaType.APPLICATION_JSON).content("""
 				{"gameTitle":"오버워치 2","position":"탱커","currentTier":"마스터","level":"PRO","region":"KR",
-				 "bio":"<p>메인탱커 3년차입니다</p>"}""")).andExpect(status().isOk());
+				 "bio":"<p>메인탱커 3년차입니다</p>",
+				 "awards":[{"year":"2025","event":"오픈 디비전 시즌 2","team":"부산 배리어","result":"준우승"}],
+				 "teamHistory":[{"teamName":"부산 배리어","period":"2024.03 – 현재","note":"주전 메인탱커"}]}""")).andExpect(status().isOk());
 		translations.runBatch();
 		assertThat(text("PLAYER", pid, "bio")).isEqualTo("<p>EN 메인탱커 3년차입니다</p>");
+		// 주요 성적 · 소속 이력 (#201): 대회명 · 결과 · 메모만, 팀 이름 · 연도 · 기간은 안 보냄
+		assertThat(CALLS.getLast()).containsExactly("bio", "awards.0.event", "awards.0.result", "teamHistory.0.note");
+		assertThat(text("PLAYER", pid, "awards.0.result")).isEqualTo("EN 준우승");
+		assertThat(text("PLAYER", pid, "teamHistory.0.note")).isEqualTo("EN 주전 메인탱커");
 		mvc.perform(get("/api/players/" + pid + "?lang=en"))
 				.andExpect(jsonPath("$.nickname").value("TrTank"))
 				.andExpect(jsonPath("$.bio").value("<p>메인탱커 3년차입니다</p>"))
