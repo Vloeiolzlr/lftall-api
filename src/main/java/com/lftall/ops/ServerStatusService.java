@@ -32,6 +32,8 @@ import com.lftall.ops.UsageFetcher.LightsailData;
 import com.lftall.ops.UsageFetcher.R2Data;
 import com.lftall.ops.UsageRepository.Snapshot;
 import com.lftall.ops.UsageRepository.Transfer;
+import com.lftall.translate.TranslationService;
+import com.lftall.translate.TranslationService.Overview;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -60,9 +62,11 @@ public class ServerStatusService {
 	private final UsageRepository usage;
 	private final UsageFetcher fetcher;
 	private final JsonMapper json;
+	private final TranslationService translations;
 
 	public ServerStatusService(SystemProbe probe, DbStatsRepository db, TrafficRepository traffic,
-			TrafficCounter counter, UsageRepository usage, UsageFetcher fetcher, JsonMapper json) {
+			TrafficCounter counter, UsageRepository usage, UsageFetcher fetcher, JsonMapper json,
+			TranslationService translations) {
 		this.probe = probe;
 		this.db = db;
 		this.traffic = traffic;
@@ -70,6 +74,7 @@ public class ServerStatusService {
 		this.usage = usage;
 		this.fetcher = fetcher;
 		this.json = json;
+		this.translations = translations;
 	}
 
 	/** days = 요청 그래프 기간 (1~30, 기본 7) */
@@ -86,6 +91,7 @@ public class ServerStatusService {
 		List<Job> jobs = probe.jobs();
 		LightsailUsage ls = lightsail();
 		R2Usage r2 = r2();
+		Overview tr = translations.overview();
 
 		List<String> w = new ArrayList<>();
 		if (disk.totalBytes() > 0 && 1.0 - (double) disk.freeBytes() / disk.totalBytes() >= DISK_WARN) {
@@ -128,7 +134,10 @@ public class ServerStatusService {
 		if ("ERROR".equals(ls.status()) || "ERROR".equals(r2.status())) {
 			w.add("USAGE_FETCH_FAILED");
 		}
-		return new ServerStatus(now, w, new Server(jvm, disk), dbStat, t, jobs, ls, r2);
+		if ("CAPPED".equals(tr.status())) {
+			w.add("TRANSLATE_CAPPED");
+		}
+		return new ServerStatus(now, w, new Server(jvm, disk), dbStat, t, jobs, ls, r2, tr);
 	}
 
 	/** DB 에 쌓인 시간별 줄 + 아직 메모리에 있는 줄을 합쳐서 빈 시간은 0 으로 */

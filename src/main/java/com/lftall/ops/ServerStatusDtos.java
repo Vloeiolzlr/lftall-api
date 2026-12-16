@@ -13,6 +13,7 @@ import com.lftall.ops.SystemProbe.Jvm;
 import com.lftall.ops.SystemProbe.Pool;
 import com.lftall.ops.TrafficRepository.Hour;
 import com.lftall.ops.UsageFetcher.R2Bucket;
+import com.lftall.translate.TranslationService.Overview;
 
 /** GET /api/admin/server-status 응답 (#183). 크기는 모두 바이트, 비율은 0~1, 시각은 UTC */
 public final class ServerStatusDtos {
@@ -23,10 +24,11 @@ public final class ServerStatusDtos {
 	/**
 	 * warnings = 기준을 넘은 항목 코드 (DISK_HIGH · HEAP_HIGH · DB_CONNECTIONS_HIGH · POOL_WAITING · LONG_QUERY ·
 	 * JOB_FAILED · ERROR_RATE_HIGH · LIGHTSAIL_TRANSFER_HIGH · R2_STORAGE_HIGH · R2_CLASS_A_HIGH · R2_CLASS_B_HIGH ·
-	 * USAGE_FETCH_FAILED). 화면은 이 코드로 빨간 표시만 (알림은 안 보냄)
+	 * USAGE_FETCH_FAILED · TRANSLATE_CAPPED). 화면은 이 코드로 빨간 표시만 (알림은 안 보냄).
+	 * translate = AI 번역 (#203): 켜짐 · 이번 달 비용과 상한 · 대기열 · 종류별 번역 수 · 마지막 번역 시각
 	 */
 	public record ServerStatus(Instant at, List<String> warnings, Server server, Db db, Traffic traffic,
-			List<Job> jobs, LightsailUsage lightsail, R2Usage r2) {
+			List<Job> jobs, LightsailUsage lightsail, R2Usage r2, Overview translate) {
 	}
 
 	public record Server(Jvm jvm, Disk disk) {
