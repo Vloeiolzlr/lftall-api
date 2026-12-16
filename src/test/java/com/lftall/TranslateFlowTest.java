@@ -221,9 +221,20 @@ class TranslateFlowTest {
 		assertThatThrownBy(() -> translations.runBatch()).hasMessageContaining("월 상한");
 		assertThat(translations.runBatch().capped()).isTrue();
 		assertThat(CALLS).hasSize(before);
+		// 관리자 서버 상태 (#203): 상한에 걸리면 CAPPED · 줄 1개
+		assertThat(translations.overview()).satisfies(o -> {
+			assertThat(o.status()).isEqualTo("CAPPED");
+			assertThat(o.costMicros()).isEqualTo(5_000_000L);
+			assertThat(o.capMicros()).isEqualTo(5_000_000L);
+			assertThat(o.cappedAt()).isNotNull();
+			assertThat(o.queued()).isOne();
+			assertThat(o.translated().get(com.lftall.translate.TranslationRepository.Target.PLAYER)).isOne();
+			assertThat(o.lastTranslatedAt()).isNotNull();
+		});
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM translation_queue WHERE target_type = 'PLAYER'",
 				Integer.class)).isOne();
 		jdbc.update("DELETE FROM translation_usage");
+		assertThat(translations.overview().status()).isEqualTo("ON");
 
 		// 정리 차례: 번역본이 없는 프로필은 줄에 넣고 (기능 켜기 전 프로필), 없어진 프로필의 번역본은 지움
 		jdbc.update("DELETE FROM translation_queue");
