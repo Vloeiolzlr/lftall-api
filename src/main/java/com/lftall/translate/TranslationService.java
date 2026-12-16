@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.Collection;
@@ -50,6 +51,17 @@ public class TranslationService {
 		/** 칸 이름 → 원문 (빈 칸은 빼고). 번역하면 안 되는 상태(삭제 · 숨김 · 번역 끔)면 Optional.empty() */
 		Optional<Map<String, String>> fields(UUID id);
 
+	}
+
+	/**
+	 * 관리자 서버 상태의 「AI 번역」 칸 (#203). 돈은 달러 × 1,000,000, 달은 UTC.
+	 * status: OFF (키 없음) · CAPPED (이번 달 상한에 걸려 멈춤) · ON.
+	 * queued = 번역을 기다리는 줄 수, retrying = 그중 한 번 넘게 실패해 다시 기다리는 수.
+	 * translated = 종류별 번역본 수 (POSTING · PLAYER · ORG), lastTranslatedAt = 마지막 번역 저장 시각 (없으면 null)
+	 */
+	public record Overview(String status, String model, YearMonth month, long costMicros, long capMicros,
+			long inputTokens, long outputTokens, long chars, Instant cappedAt, int queued, int retrying,
+			Map<Target, Long> translated, Instant lastTranslatedAt) {
 	}
 
 	/** 한 차례 결과 (테스트 · 로그용) */
@@ -109,6 +121,16 @@ public class TranslationService {
 	/** lang 이 영어면 번역본을 붙이고, 아니면 그대로 감쌈 */
 	public <T> Translated<T> wrap(T value, String lang, Target type, UUID id) {
 		return new Translated<>(value, Translated.wantsEn(lang) ? translation(type, id) : null);
+	}
+
+	/** 관리자 서버 상태용 (#203). 키 값은 절대 안 넣음 */
+	public Overview overview() {
+		YearMonth month = YearMonth.now(clock.withZone(ZoneOffset.UTC));
+		Usage u = repo.usage(month);
+		String status = !translator.enabled() ? "OFF" : u.costMicros() >= capMicros ? "CAPPED" : "ON";
+		return new Overview(status, translator.model(), month, u.costMicros(), capMicros, u.inputTokens(),
+				u.outputTokens(), u.chars(), u.cappedAt(), repo.queueSize(), repo.retryingCount(),
+				repo.countByType(EN), repo.lastTranslatedAt(EN));
 	}
 
 	/** 한 차례: 줄에서 몇 개 꺼내 번역. 월 상한에 처음 걸리면 예외(→ #api-에러 알림) */

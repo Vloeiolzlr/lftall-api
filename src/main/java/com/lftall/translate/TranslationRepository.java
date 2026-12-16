@@ -5,6 +5,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -88,6 +89,12 @@ public class TranslationRepository {
 		return n == null ? 0 : n;
 	}
 
+	/** 한 번 넘게 실패해서 다시 기다리는 줄 수 (관리자 서버 상태 #203) */
+	public int retryingCount() {
+		Integer n = jdbc.queryForObject("SELECT count(*) FROM translation_queue WHERE attempts > 0", Integer.class);
+		return n == null ? 0 : n;
+	}
+
 	// ─────────── 번역본 ───────────
 
 	public Optional<Stored> find(Target type, UUID id, String lang) {
@@ -122,6 +129,26 @@ public class TranslationRepository {
 				ON CONFLICT (target_type, target_id, lang)
 				DO UPDATE SET texts = EXCLUDED.texts, hashes = EXCLUDED.hashes, model = EXCLUDED.model, updated_at = now()""",
 				type.name(), id, lang, json.writeValueAsString(texts), json.writeValueAsString(hashes), model);
+	}
+
+	/** 종류별 번역본 수 (없는 종류는 0) */
+	public Map<Target, Long> countByType(String lang) {
+		Map<Target, Long> out = new EnumMap<>(Target.class);
+		for (Target t : Target.values()) {
+			out.put(t, 0L);
+		}
+		jdbc.query("SELECT target_type, count(*) FROM content_translations WHERE lang = ? GROUP BY target_type",
+				rs -> {
+					out.put(Target.valueOf(rs.getString(1)), rs.getLong(2));
+				}, lang);
+		return out;
+	}
+
+	/** 마지막으로 번역본을 저장한 때 (없으면 null) */
+	public Instant lastTranslatedAt(String lang) {
+		Timestamp t = jdbc.queryForObject("SELECT max(updated_at) FROM content_translations WHERE lang = ?",
+				Timestamp.class, lang);
+		return t == null ? null : t.toInstant();
 	}
 
 	/** 번역을 끄거나 글이 없어졌을 때 */
