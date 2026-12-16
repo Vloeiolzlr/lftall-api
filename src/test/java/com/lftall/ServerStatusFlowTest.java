@@ -94,6 +94,16 @@ class ServerStatusFlowTest {
 		usage.saveTransfer(LocalDate.now(ZoneOffset.UTC), 400, 500);
 		usage.saveError(UsageFetcher.R2, "Cloudflare: 권한 없음");
 
+		// AI 번역 (#203): 테스트엔 키가 없어 OFF. 이번 달 사용량 · 줄 (1개는 다시 시도 중) · 번역본 수
+		jdbc.update("""
+				INSERT INTO translation_usage (month, input_tokens, output_tokens, cost_micros, chars)
+				VALUES (date_trunc('month', now() AT TIME ZONE 'UTC')::date, 1000, 200, 1234, 300)""");
+		jdbc.update("INSERT INTO translation_queue (target_type, target_id) VALUES ('PLAYER', ?)", UUID.randomUUID());
+		jdbc.update("INSERT INTO translation_queue (target_type, target_id, attempts) VALUES ('POSTING', ?, 2)",
+				UUID.randomUUID());
+		jdbc.update("INSERT INTO content_translations (target_type, target_id, lang, model) VALUES ('PLAYER', ?, 'en', 'm')",
+				UUID.randomUUID());
+
 		Cookie admin = admin("status-admin@lftall.gg");
 		String body = mvc.perform(get("/api/admin/server-status?days=1").cookie(admin))
 				.andExpect(status().isOk())
@@ -113,7 +123,20 @@ class ServerStatusFlowTest {
 				.andExpect(jsonPath("$.r2.error").value("Cloudflare: 권한 없음"))
 				.andExpect(jsonPath("$.r2.storageBytes").isEmpty())
 				.andExpect(jsonPath("$.r2.freeClassA").value(1_000_000))
+				.andExpect(jsonPath("$.translate.status").value("OFF"))
+				.andExpect(jsonPath("$.translate.month").value(java.time.YearMonth.now(ZoneOffset.UTC).toString()))
+				.andExpect(jsonPath("$.translate.costMicros").value(1234))
+				.andExpect(jsonPath("$.translate.capMicros").value(5_000_000))
+				.andExpect(jsonPath("$.translate.inputTokens").value(1000))
+				.andExpect(jsonPath("$.translate.queued").value(2))
+				.andExpect(jsonPath("$.translate.retrying").value(1))
+				.andExpect(jsonPath("$.translate.translated.PLAYER").value(1))
+				.andExpect(jsonPath("$.translate.translated.POSTING").value(0))
+				.andExpect(jsonPath("$.translate.lastTranslatedAt").isNotEmpty())
+				.andExpect(jsonPath("$.translate.cappedAt").isEmpty())
+				.andExpect(jsonPath("$.translate.model").isNotEmpty())
 				.andExpect(jsonPath("$.warnings", Matchers.hasItems("LIGHTSAIL_TRANSFER_HIGH", "USAGE_FETCH_FAILED")))
+				.andExpect(jsonPath("$.warnings", Matchers.not(Matchers.hasItem("TRANSLATE_CAPPED"))))
 				.andReturn().getResponse().getContentAsString();
 
 		// 크기 · 한도는 0 보다 큼
