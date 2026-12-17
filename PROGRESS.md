@@ -422,6 +422,7 @@
 - [x] AI 번역에 주요 성적 · 소속 이력 메모 추가 — 선수 · 스태프 프로필 번역 칸에 `awards.{i}.event` · `awards.{i}.result` · `teamHistory.{i}.note` (팀 이름 · 연도 · 기간 · 역할은 안 보냄). 빠진 번역 채우기도 성적 · 이력만 있는 프로필 포함. 응답 모양 그대로 (`translation.fields` 키만 늘어남) (#201)
 - [x] 서버 상태에 AI 번역 칸 — `GET /api/admin/server-status` 응답에 `translate` 추가 `{ status: OFF|ON|CAPPED, model, month: "YYYY-MM", costMicros, capMicros, inputTokens, outputTokens, chars, cappedAt?, queued, retrying, translated{ POSTING, PLAYER, ORG }, lastTranslatedAt? }` (돈 = 달러 × 1,000,000, 이번 달 UTC, OFF = 키 없음, CAPPED = 이번 달 비용 ≥ 상한, retrying = 한 번 넘게 실패해 다시 기다리는 줄). 상한에 걸리면 경고 코드 `TRANSLATE_CAPPED`. 키 값은 안 내보냄. 나머지 응답 모양 그대로. `TranslationService.overview()`, `ServerStatusFlowTest` · `TranslateFlowTest` 보강 (#203, 프론트 lftall-web 따로 · api 먼저 배포)
 - [x] 선수 프로필 요청을 Map 대신 DTO 로 — `PATCH /api/players/{id}` · 관리자 회원 프로필 수정의 `player` · `POST/PATCH /api/admin/managed-players` 가 `Map<String, Object>` 대신 `PlayerDtos.PlayerPatch` (record) 를 받음. 새 `common/Patch<T>` 로 "칸 없음(그대로) / null(지움) / 값" 을 구별 (Jackson 역직렬화기 + Bean Validation `ValueExtractor`, `META-INF/services` 등록) → 길이 · 범위 검사는 `Patch<@Size(max = 30) String>` 처럼 DTO 에. 보내는 JSON · 응답 모양 그대로, 모르는 칸은 계속 무시 (웹이 PlayerProfile 통째로 보냄). 바뀐 점: 숫자 · true/false 칸에 글자가 오면 400 `BAD_REQUEST` (예전 `VALIDATION_FAILED`), 길이 초과는 `VALIDATION_FAILED` + `fields`. `PatchTest` (단위), `RankPointsFlowTest` 수정 (#205)
+- [x] 알림을 도메인 이벤트로 나누기 — 서비스 21곳이 부르던 `Notifier` (메서드 38개) 를 없애고, 서비스는 이벤트 record 만 발행 (`ApplicationEventPublisher`): `inbox/RequestEvents` · `war/WarEvents` · `application/ApplicationEvents` · `clan/ClanEvents` · `admin/AdminEvents` · `tournament/TournamentEvents` · `site/NoticeEvents`. 알림은 `notification` 의 리스너 7개 (`RequestNotifications` · `WarNotifications` · `ApplicationNotifications` · `ClanNotifications` · `AdminNotifications` · `TournamentNotifications` · `NoticeNotifications`) 가 만들고, 공통 문구는 `NotificationTexts`. 리스너는 일반 `@EventListener` (같은 트랜잭션) 라서 본 작업이 실패하면 알림도 안 남고, 실제 발송은 지금처럼 `DeliveryJob` 이 커밋 뒤에. 문구 · 받는 사람 · DM/이메일 규칙 · API 응답 그대로 (#207)
 ## 진행 중
 - (없음)
 
@@ -435,6 +436,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-17
-- 한 일: 선수 프로필 요청을 Map 대신 DTO 로 (#205)
-- 그 전: 서버 상태에 AI 번역 칸 (#203)
-- 남은 것: 설계 점검 다음 후보 — 알림(Notifier)을 도메인 이벤트로 나누기, 검사 함수 · 조회수 규칙 중복 정리, 상태값 enum
+- 한 일: 알림을 도메인 이벤트로 나누기 (#207)
+- 그 전: 선수 프로필 요청을 Map 대신 DTO 로 (#205)
+- 남은 것: 설계 점검 다음 후보 — 검사 함수 · 조회수 규칙 중복 정리, 상태값 enum, 알림 문구를 MessageSource 로
