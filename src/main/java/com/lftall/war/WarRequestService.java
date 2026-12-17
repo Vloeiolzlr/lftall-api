@@ -121,12 +121,12 @@ public class WarRequestService {
 			.filter(x -> !x.byTeam().equals(s.team().id()))
 			.orElseThrow(() -> noRequest("답할 요청이 없습니다"));
 		if (!form.accept()) {
-			requests.close(r.id(), "DECLINED");
+			requests.close(r.id(), WarRequestStatus.DECLINED);
 		}
 		else {
-			requests.close(r.id(), "ACCEPTED");
+			requests.close(r.id(), WarRequestStatus.ACCEPTED);
 			if ("CANCEL".equals(r.type())) {
-				warRows.setState(s.war().id(), "CANCELED");
+				warRows.setState(s.war().id(), WarState.CANCELED);
 			}
 			else {
 				warRows.reschedule(s.war().id(), r.proposedAt());
@@ -143,7 +143,7 @@ public class WarRequestService {
 		RequestRow r = requests.pending(s.war().id())
 			.filter(x -> x.byTeam().equals(s.team().id()))
 			.orElseThrow(() -> noRequest("철회할 요청이 없습니다"));
-		requests.close(r.id(), "WITHDRAWN");
+		requests.close(r.id(), WarRequestStatus.WITHDRAWN);
 	}
 
 	// ─────────── 노쇼 ───────────
@@ -154,7 +154,7 @@ public class WarRequestService {
 		Side s = wars.side(warId, viewer);
 		WarRow w = s.war();
 		Instant now = Instant.now();
-		if (!"SCHEDULED".equals(w.state()) || now.isBefore(w.startsAt())
+		if (w.state() != WarState.SCHEDULED || now.isBefore(w.startsAt())
 				|| !now.isBefore(w.startsAt().plus(NO_SHOW_WINDOW))) {
 			throw new ApiException(HttpStatus.CONFLICT, "NO_SHOW_NOT_ALLOWED",
 					"경기 시각부터 24시간 안, 결과를 넣기 전에만 노쇼를 신고할 수 있습니다");
@@ -174,7 +174,7 @@ public class WarRequestService {
 	public void explain(String warId, AuthSession viewer, ExplainForm form) {
 		Side s = wars.side(warId, viewer);
 		NoShowRow n = requests.noShow(s.war().id()).orElse(null);
-		if (n == null || !"OPEN".equals(n.status()) || s.team().id().equals(n.reporterTeam()) || n.explained()
+		if (n == null || n.status() != DisputeStatus.OPEN || s.team().id().equals(n.reporterTeam()) || n.explained()
 				|| !Instant.now().isBefore(n.explainUntil())) {
 			throw new ApiException(HttpStatus.CONFLICT, "EXPLAIN_NOT_ALLOWED", "소명할 수 있는 노쇼 신고가 없습니다");
 		}
@@ -190,7 +190,7 @@ public class WarRequestService {
 	public boolean forfeit(UUID warId) {
 		WarRow w = warRows.lock(warId).orElse(null);
 		NoShowRow n = requests.noShow(warId).orElse(null);
-		if (w == null || n == null || !"DISPUTE".equals(w.state()) || !"OPEN".equals(n.status()) || n.explained()
+		if (w == null || n == null || w.state() != WarState.DISPUTE || n.status() != DisputeStatus.OPEN || n.explained()
 				|| n.explainUntil().isAfter(Instant.now())) {
 			return false;
 		}
@@ -207,7 +207,7 @@ public class WarRequestService {
 
 	/** 잡힌 경기의 시작 전 + 대기 중인 요청 없음 */
 	private void requireScheduled(WarRow w, Instant now) {
-		if (!"SCHEDULED".equals(w.state()) || !now.isBefore(w.startsAt())) {
+		if (w.state() != WarState.SCHEDULED || !now.isBefore(w.startsAt())) {
 			throw new ApiException(HttpStatus.CONFLICT, "WAR_NOT_SCHEDULED", "시작 전인 잡힌 경기만 바꾸거나 취소할 수 있습니다");
 		}
 		if (requests.pending(w.id()).isPresent()) {

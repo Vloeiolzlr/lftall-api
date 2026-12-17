@@ -24,7 +24,7 @@ public class WarRequestRepository {
 	}
 
 	/** 노쇼 분쟁 — reporterTeam = 신고한 팀, explained = 신고당한 팀이 소명했는지 */
-	record NoShowRow(UUID warId, String status, UUID reporterTeam, Instant explainUntil, boolean explained) {
+	record NoShowRow(UUID warId, DisputeStatus status, UUID reporterTeam, Instant explainUntil, boolean explained) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -55,8 +55,8 @@ public class WarRequestRepository {
 	}
 
 	/** 답 · 철회 — status 는 ACCEPTED · DECLINED · WITHDRAWN */
-	public void close(UUID requestId, String status) {
-		jdbc.update("UPDATE clan_war_requests SET status = ?, answered_at = now() WHERE id = ?", status, requestId);
+	public void close(UUID requestId, WarRequestStatus status) {
+		jdbc.update("UPDATE clan_war_requests SET status = ?, answered_at = now() WHERE id = ?", status.name(), requestId);
 	}
 
 	/** 기한이 지난 대기 요청 → EXPIRED (원래 일정 그대로) */
@@ -82,7 +82,7 @@ public class WarRequestRepository {
 				        WHERE e.war_id = d.war_id AND e.kind = 'NOSHOW' ORDER BY e.created_at LIMIT 1) AS reporter,
 				       EXISTS (SELECT 1 FROM clan_war_evidence e WHERE e.war_id = d.war_id AND e.kind = 'EXPLAIN') AS explained
 				FROM clan_war_disputes d WHERE d.war_id = ? AND d.kind = 'NOSHOW'""",
-				(rs, i) -> new NoShowRow(rs.getObject("war_id", UUID.class), rs.getString("status"),
+				(rs, i) -> new NoShowRow(rs.getObject("war_id", UUID.class), DisputeStatus.valueOf(rs.getString("status")),
 						rs.getObject("reporter", UUID.class), instant(rs, "explain_until"),
 						rs.getBoolean("explained")),
 				warId).stream().findFirst();

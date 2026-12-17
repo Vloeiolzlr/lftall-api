@@ -13,6 +13,9 @@ import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.war.DisputeStatus;
+import com.lftall.war.WarState;
+
 /**
  * 대전 분쟁 판정 (6-4, #43) — clan_war_disputes (V4) + 경기 · 두 팀 · 증빙.
  * outcome · score 는 DB 에선 경기 기준 (A = 경기의 a 팀, score 는 a 기준). 화면의 a · b(노쇼면 a = 신고한 팀)로 바꾸는 건 서비스.
@@ -22,9 +25,9 @@ import org.springframework.stereotype.Repository;
 public class DisputeRepository {
 
 	/** 분쟁 한 건 + 경기 + 두 팀 (a · b 는 경기 기준) */
-	record DisputeRow(UUID id, UUID warId, String kind, String status, Instant openedAt, Instant explainUntil,
+	record DisputeRow(UUID id, UUID warId, String kind, DisputeStatus status, Instant openedAt, Instant explainUntil,
 			String outcome, String score, String reason, Instant decidedAt, String deciderLevel, String deciderName,
-			String game, String format, Instant startsAt, boolean promo, String warState, Team a, Team b,
+			String game, String format, Instant startsAt, boolean promo, WarState warState, Team a, Team b,
 			String aReport, String bReport, Instant aReportedAt, Instant bReportedAt) {
 	}
 
@@ -56,10 +59,10 @@ public class DisputeRepository {
 	}
 
 	/** 목록 — 대기는 오래된 순 전부, 완료는 최근 순 limit 건. status null = 둘 다 (대기 먼저) */
-	public List<DisputeRow> list(String status, int decidedLimit) {
-		List<DisputeRow> open = "DECIDED".equals(status) ? List.of()
+	public List<DisputeRow> list(DisputeStatus status, int decidedLimit) {
+		List<DisputeRow> open = status == DisputeStatus.DECIDED ? List.of()
 				: jdbc.query(SELECT + "WHERE d.status = 'OPEN' ORDER BY d.opened_at", this::row);
-		List<DisputeRow> decided = "OPEN".equals(status) ? List.of()
+		List<DisputeRow> decided = status == DisputeStatus.OPEN ? List.of()
 				: jdbc.query(SELECT + "WHERE d.status = 'DECIDED' ORDER BY d.decided_at DESC LIMIT ?", this::row,
 						decidedLimit);
 		return Stream.concat(open.stream(), decided.stream()).toList();
@@ -133,10 +136,10 @@ public class DisputeRepository {
 
 	private DisputeRow row(ResultSet rs, int i) throws SQLException {
 		return new DisputeRow(rs.getObject("id", UUID.class), rs.getObject("war_id", UUID.class), rs.getString("kind"),
-				rs.getString("status"), instant(rs, "opened_at"), instant(rs, "explain_until"), rs.getString("outcome"),
+				DisputeStatus.valueOf(rs.getString("status")), instant(rs, "opened_at"), instant(rs, "explain_until"), rs.getString("outcome"),
 				rs.getString("score"), rs.getString("reason"), instant(rs, "decided_at"), rs.getString("decider_level"),
 				rs.getString("decider_name"), rs.getString("game"), rs.getString("format"), instant(rs, "starts_at"),
-				rs.getBoolean("promo"), rs.getString("war_state"), team(rs, "a"), team(rs, "b"),
+				rs.getBoolean("promo"), WarState.valueOf(rs.getString("war_state")), team(rs, "a"), team(rs, "b"),
 				rs.getString("a_report"), rs.getString("b_report"), instant(rs, "a_reported_at"),
 				instant(rs, "b_reported_at"));
 	}

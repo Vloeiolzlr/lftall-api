@@ -12,6 +12,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.clan.TeamStatus;
+
 /**
  * 클랜대전 = clan_wars · clan_war_lineups · clan_war_evidence · clan_war_disputes · clan_team_league_changes 표.
  * a = 신청한 팀, b = 받은 팀, 스코어는 각 팀 기준 문자열 ("3 : 2").
@@ -23,19 +25,19 @@ public class WarRepository {
 
 	/** 대전 한 개 */
 	record WarRow(UUID id, String game, String server, UUID teamA, UUID teamB, String kind, boolean promo,
-			String format, Instant startsAt, String message, String state, String aReport, String bReport,
+			String format, Instant startsAt, String message, WarState state, String aReport, String bReport,
 			Instant autoConfirmAt, Instant createdAt, Instant proposalUntil) {
 
 		/** 받은 신청이 아직 답할 수 있는지 */
 		boolean proposalOpen(Instant now) {
-			return "PROPOSED".equals(state) && proposalUntil != null && now.isBefore(proposalUntil)
+			return state == WarState.PROPOSED && proposalUntil != null && now.isBefore(proposalUntil)
 					&& now.isBefore(startsAt);
 		}
 	}
 
 	/** 게임 팀 한 개 + 클랜 태그 · 이름 */
 	record TeamRow(UUID id, UUID clanId, String tag, String clanName, String game, String server, UUID leadUserId,
-			String status, int rating, String league, int placementPlayed, int wins, int losses) {
+			TeamStatus status, int rating, String league, int placementPlayed, int wins, int losses) {
 	}
 
 	/** 팀 명단 한 줄 */
@@ -84,14 +86,14 @@ public class WarRepository {
 
 	/** 서비스 안쪽에서만 (대전 게시판 수락 등) — state 는 PROPOSED(답 기한 48시간) 또는 SCHEDULED */
 	public UUID insert(String game, String server, UUID teamA, UUID teamB, boolean promo, String format,
-			Instant startsAt, String message, String state, UUID boardPostId) {
+			Instant startsAt, String message, WarState state, UUID boardPostId) {
 		return jdbc.queryForObject("""
 				INSERT INTO clan_wars (game, server, team_a_id, team_b_id, promo, format, starts_at, message, state,
 				                       board_post_id, proposal_until)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 				        CASE WHEN ? = 'PROPOSED' THEN least(now() + interval '48 hours', ?) END)
-				RETURNING id""", UUID.class, game, server, teamA, teamB, promo, format, ts(startsAt), message, state,
-				boardPostId, state, ts(startsAt));
+				RETURNING id""", UUID.class, game, server, teamA, teamB, promo, format, ts(startsAt), message, state.name(),
+				boardPostId, state.name(), ts(startsAt));
 	}
 
 	/**
@@ -110,8 +112,8 @@ public class WarRepository {
 		jdbc.update("UPDATE clan_wars SET starts_at = ? WHERE id = ?", ts(startsAt), id);
 	}
 
-	public void setState(UUID id, String state) {
-		jdbc.update("UPDATE clan_wars SET state = ? WHERE id = ?", state, id);
+	public void setState(UUID id, WarState state) {
+		jdbc.update("UPDATE clan_wars SET state = ? WHERE id = ?", state.name(), id);
 	}
 
 	/** 결과 입력 (a 쪽이면 a_report). 처음 입력이면 48시간 뒤 자동 확정 시각을 정함 */
@@ -339,14 +341,14 @@ public class WarRepository {
 		return new WarRow(rs.getObject("id", UUID.class), rs.getString("game"), rs.getString("server"),
 				rs.getObject("team_a_id", UUID.class), rs.getObject("team_b_id", UUID.class), rs.getString("kind"),
 				rs.getBoolean("promo"), rs.getString("format"), instant(rs, "starts_at"), rs.getString("message"),
-				rs.getString("state"), rs.getString("a_report"), rs.getString("b_report"),
+				WarState.valueOf(rs.getString("state")), rs.getString("a_report"), rs.getString("b_report"),
 				instant(rs, "auto_confirm_at"), instant(rs, "created_at"), instant(rs, "proposal_until"));
 	}
 
 	private TeamRow teamRow(ResultSet rs, int i) throws SQLException {
 		return new TeamRow(rs.getObject("id", UUID.class), rs.getObject("clan_id", UUID.class), rs.getString("tag"),
 				rs.getString("clan_name"), rs.getString("game"), rs.getString("server"),
-				rs.getObject("lead_user_id", UUID.class), rs.getString("status"), rs.getInt("rating"),
+				rs.getObject("lead_user_id", UUID.class), TeamStatus.valueOf(rs.getString("status")), rs.getInt("rating"),
 				rs.getString("league"), rs.getInt("placement_played"), rs.getInt("wins"), rs.getInt("losses"));
 	}
 
