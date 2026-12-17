@@ -24,7 +24,7 @@ public final class ApplicationEvents {
 	}
 
 	/** 합격 · 불합격 (선수에게는 "마감") → 선수 (POSTING). changed = 앞서 보낸 결과가 뒤집힘 */
-	public record Decided(UUID applicationId, String status, boolean changed, UUID actor) {
+	public record Decided(UUID applicationId, ApplicationStatus status, boolean changed, UUID actor) {
 	}
 
 }

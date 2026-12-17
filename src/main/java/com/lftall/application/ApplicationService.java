@@ -5,7 +5,6 @@ import static com.lftall.common.error.ApiException.invalid;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -15,8 +14,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.lftall.application.ApplicationDtos.Applied;
 import com.lftall.application.ApplicationDtos.ApplicationItem;
+import com.lftall.application.ApplicationDtos.Applied;
 import com.lftall.application.ApplicationDtos.ApplyRequest;
 import com.lftall.application.ApplicationDtos.MyApplication;
 import com.lftall.application.ApplicationDtos.Notice;
@@ -32,7 +31,9 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
+import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
+import com.lftall.posting.PostingStatus;
 import com.lftall.upload.UploadService;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -56,7 +57,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class ApplicationService {
 
-	private static final Set<String> STATUSES = Set.of("REVIEW", "HOLD", "PASS", "FAIL");
 	private static final int MAX_MESSAGE = 1000;
 	private static final int MAX_MEMO = 300;
 
@@ -88,7 +88,7 @@ public class ApplicationService {
 		if (posting.ownerUserId() == null) {
 			throw new ApiException(HttpStatus.CONFLICT, "EXTERNAL_APPLY_ONLY", "이 공고는 팀의 지원 링크로 지원해 주세요");
 		}
-		if (!"OPEN".equals(posting.status())) {
+		if (posting.status() != PostingStatus.OPEN) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "POSTING_CLOSED", "마감된 공고입니다");
 		}
 		if (applications.findActive(posting.id(), viewer.userId()).isPresent()) {
@@ -175,22 +175,23 @@ public class ApplicationService {
 	 */
 	@Transactional
 	public Notified setStatus(String postingId, String applicationId, String status, AuthSession viewer) {
-		if (status == null || !STATUSES.contains(status)) {
+		ApplicationStatus s = Enums.of(ApplicationStatus.class, status);
+		if (s == null) {
 			throw invalid("status 는 REVIEW · HOLD · PASS · FAIL 중 하나입니다");
 		}
 		PostingRef posting = ownedPosting(postingId, viewer);
 		AppRow app = applications.lockActive(posting.id(), uuid(applicationId)).orElseThrow(ApiException::notFound);
-		applications.updateStatus(app.id(), status);
-		if (!"PASS".equals(status) && !"FAIL".equals(status)) {
+		applications.updateStatus(app.id(), s);
+		if (s != ApplicationStatus.PASS && s != ApplicationStatus.FAIL) {
 			return new Notified(null);
 		}
 		String last = applications.lastNoticeKind(app.id()).orElse(null);
-		if (status.equals(last)) {
+		if (s.name().equals(last)) {
 			return new Notified(null); // 같은 결과는 다시 안 보냄
 		}
 		// 처음이면 결과 알림, 뒤집혔으면(last != null) "결과 변경" 알림
-		NoticeRow sent = applications.addNotice(app.id(), status);
-		events.publishEvent(new ApplicationEvents.Decided(app.id(), status, last != null, viewer.userId()));
+		NoticeRow sent = applications.addNotice(app.id(), s.name());
+		events.publishEvent(new ApplicationEvents.Decided(app.id(), s, last != null, viewer.userId()));
 		return new Notified(new Notice(sent.kind(), sent.sentAt()));
 	}
 
@@ -279,7 +280,7 @@ public class ApplicationService {
 		return new ApplicationItem(a.id().toString(), s.playerId(), s.nickname(), s.level(),
 				s.game() == null ? null : Game.valueOf(s.game()).label(), s.position(), s.currentTier(),
 				s.region() == null ? null : Region.valueOf(s.region()).label(), a.appliedAt(), a.message(),
-				r.email(), r.discord(), a.status(), a.memo(), notices, storedAnswers(a), a.answersPurgedAt(),
+				r.email(), r.discord(), a.status().name(), a.memo(), notices, storedAnswers(a), a.answersPurgedAt(),
 				s.appliedPosition());
 	}
 

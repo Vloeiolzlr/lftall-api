@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
 public class InboxRepository {
 
 	/** 목록 한 줄 — 상대 · 글 · 클랜 정보를 함께. received = 받은 신청이면 true */
-	record ItemRow(UUID id, String kind, String status, boolean expired, boolean received, boolean unread,
+	record ItemRow(UUID id, String kind, RequestStatus status, boolean expired, boolean received, boolean unread,
 			Instant createdAt, String message, String position, String tier, String league, Boolean promo,
 			Integer rosterSize, List<String> interestGames, UUID recruitId, String recruitTitle,
 			UUID fromProfileId, String fromNickname, String fromDiscord, String deciderDiscord,
@@ -137,10 +137,10 @@ public class InboxRepository {
 	}
 
 	/** 게시판 신청 수락 · 거절 (가입 신청은 ClanJoinService 가 상태를 바꿈) */
-	public void decide(UUID id, String status) {
+	public void decide(UUID id, RequestStatus status) {
 		jdbc.update("""
 				UPDATE requests SET status = ?, decided_at = now(), from_unread = true, to_unread = false
-				WHERE id = ? AND status = 'PENDING'""", status, id);
+				WHERE id = ? AND status = 'PENDING'""", status.name(), id);
 	}
 
 	/** 누가 수락 · 거절했는지 */
@@ -160,7 +160,7 @@ public class InboxRepository {
 	private ItemRow item(ResultSet rs, int i) throws SQLException {
 		Integer roster = rs.getObject("roster_size", Integer.class);
 		Boolean promo = rs.getObject("promo", Boolean.class);
-		return new ItemRow(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("status"),
+		return new ItemRow(rs.getObject("id", UUID.class), rs.getString("kind"), RequestStatus.valueOf(rs.getString("status")),
 				rs.getBoolean("expired"), rs.getBoolean("received"), rs.getBoolean("unread"),
 				instant(rs, "created_at"), rs.getString("message"), rs.getString("position"), rs.getString("tier"),
 				rs.getString("league"), promo, roster,

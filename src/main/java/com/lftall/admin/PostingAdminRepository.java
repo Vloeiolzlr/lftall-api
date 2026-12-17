@@ -14,6 +14,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.posting.PostingStatus;
+
 /**
  * 공고 관리 (6-6, #47) — postings · 미처리 신고 묶음 · 처리 기록(audit_log). SQL 은 JdbcTemplate 로 직접.
  * 숨김(hidden_at)은 status 와 따로라서 숨김 해제 = hidden_at 만 비우면 숨기기 전 상태
@@ -33,7 +35,7 @@ public class PostingAdminRepository {
 	}
 
 	/** 처리할 공고 (FOR UPDATE) */
-	public record Target(UUID id, String title, UUID ownerUserId, String status, boolean hidden) {
+	public record Target(UUID id, String title, UUID ownerUserId, PostingStatus status, boolean hidden) {
 	}
 
 	private static final String FILTER_FROM = """
@@ -127,7 +129,7 @@ public class PostingAdminRepository {
 				 WHERE p.id = ?
 				   FOR UPDATE OF p""",
 				(rs, i) -> new Target(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class),
-						rs.getString(4), rs.getBoolean(5)),
+						PostingStatus.valueOf(rs.getString(4)), rs.getBoolean(5)),
 				id).stream().findFirst();
 	}
 
