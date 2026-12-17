@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -13,7 +12,6 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,13 +42,13 @@ public class EmailCodeService {
 	static final int MAX_ATTEMPTS = 5;
 	private static final SecureRandom RANDOM = new SecureRandom();
 
-	private final JdbcTemplate jdbc;
+	private final EmailCodeRepository codes;
 	private final Mailer mailer;
 	private boolean required; // 테스트가 켜고 끔 (EmailVerifyFlowTest)
 
-	public EmailCodeService(JdbcTemplate jdbc, Mailer mailer,
+	public EmailCodeService(EmailCodeRepository codes, Mailer mailer,
 			@Value("${lftall.auth.email-code:true}") boolean required) {
-		this.jdbc = jdbc;
+		this.codes = codes;
 		this.mailer = mailer;
 		this.required = required;
 	}
@@ -69,21 +67,17 @@ public class EmailCodeService {
 	public void send(String email, Purpose purpose, String name, Lang lang) {
 		String to = email.trim();
 		Instant now = Instant.now();
-		List<Timestamp> recent = jdbc.queryForList(
-				"SELECT created_at FROM email_codes WHERE email = ? AND created_at > ? ORDER BY created_at DESC",
-				Timestamp.class, to, Timestamp.from(now.minus(Duration.ofDays(1))));
-		if (!recent.isEmpty() && recent.getFirst().toInstant().isAfter(now.minus(RESEND_AFTER))) {
+		List<Instant> recent = codes.sentSince(to, now.minus(Duration.ofDays(1)));
+		if (!recent.isEmpty() && recent.getFirst().isAfter(now.minus(RESEND_AFTER))) {
 			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "EMAIL_CODE_TOO_SOON", "코드는 1분에 한 번 받을 수 있어요");
 		}
 		if (recent.size() >= DAILY_MAX) {
 			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "EMAIL_CODE_LIMIT",
 					"오늘은 코드를 더 받을 수 없어요. 내일 다시 해 주세요");
 		}
-		jdbc.update("DELETE FROM email_codes WHERE email = ? AND purpose = ? AND used_at IS NULL", to, purpose.name());
+		codes.deleteUnused(to, purpose);
 		String code = String.format("%06d", RANDOM.nextInt(1_000_000));
-		jdbc.update("""
-				INSERT INTO email_codes (email, purpose, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)
-				""", to, purpose.name(), hash(to, code), Timestamp.from(now), Timestamp.from(now.plus(TTL)));
+		codes.insert(to, purpose, hash(to, code), now, now.plus(TTL));
 		try {
 			mailer.send(lang == Lang.EN ? mailEn(to, code, name, purpose) : mail(to, code, name, purpose));
 		}
@@ -101,19 +95,14 @@ public class EmailCodeService {
 	@Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = ApiException.class)
 	public UUID check(String email, Purpose purpose, String code) {
 		String to = email.trim();
-		List<Row> rows = jdbc.query("""
-				SELECT id, code_hash, attempts FROM email_codes
-				 WHERE email = ? AND purpose = ? AND used_at IS NULL AND expires_at > now()
-				 ORDER BY created_at DESC LIMIT 1
-				   FOR UPDATE
-				""", (rs, i) -> new Row(rs.getObject(1, UUID.class), rs.getBytes(2), rs.getInt(3)), to, purpose.name());
+		var rows = codes.latest(to, purpose);
 		if (rows.isEmpty() || rows.getFirst().attempts() >= MAX_ATTEMPTS) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "EMAIL_CODE_EXPIRED", "코드가 만료됐어요. 코드를 다시 받아 주세요");
 		}
-		Row r = rows.getFirst();
+		var r = rows.getFirst();
 		String typed = code == null ? "" : code.strip();
 		if (!typed.matches("\\d{6}") || !MessageDigest.isEqual(r.codeHash(), hash(to, typed))) {
-			jdbc.update("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?", r.id());
+			codes.addAttempt(r.id());
 			int left = MAX_ATTEMPTS - r.attempts() - 1;
 			throw left > 0
 					? new ApiException(HttpStatus.BAD_REQUEST, "EMAIL_CODE_INVALID", "코드가 맞지 않아요 (" + left + "번 남음)")
@@ -125,7 +114,7 @@ public class EmailCodeService {
 	/** check 로 받은 코드를 씀 표시 — 동시에 두 번 쓰면 뒤엣것은 400 */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void consume(UUID codeId) {
-		int n = jdbc.update("UPDATE email_codes SET used_at = now() WHERE id = ? AND used_at IS NULL", codeId);
+		int n = codes.markUsed(codeId);
 		if (n == 0) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "EMAIL_CODE_EXPIRED", "코드가 만료됐어요. 코드를 다시 받아 주세요");
 		}
@@ -134,10 +123,7 @@ public class EmailCodeService {
 	/** 하루 지난 코드 줄 삭제 (SessionPurgeJob 이 매일) */
 	@Transactional
 	public int purgeOld() {
-		return jdbc.update("DELETE FROM email_codes WHERE created_at < now() - interval '1 day'");
-	}
-
-	private record Row(UUID id, byte[] codeHash, int attempts) {
+		return codes.deleteOld();
 	}
 
 	/** 이메일까지 섞어서 해시 — 같은 코드라도 이메일마다 값이 다름 */
