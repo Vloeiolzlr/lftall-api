@@ -1,5 +1,7 @@
 package com.lftall.site;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
@@ -228,10 +230,6 @@ public class BannerService {
 
 	private static String trim(String v) {
 		return v == null ? "" : v.strip();
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

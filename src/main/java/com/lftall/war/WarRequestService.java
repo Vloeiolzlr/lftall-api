@@ -1,5 +1,7 @@
 package com.lftall.war;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -231,10 +233,6 @@ public class WarRequestService {
 
 	private static ApiException noRequest(String message) {
 		return new ApiException(HttpStatus.CONFLICT, "WAR_NO_REQUEST", message);
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

@@ -1,5 +1,8 @@
 package com.lftall.board;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -616,19 +619,6 @@ public class BoardService {
 
 	private static ApiException applyPending() {
 		return new ApiException(HttpStatus.CONFLICT, "BOARD_APPLY_PENDING", "이미 신청해 둔 글입니다");
-	}
-
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException e) {
-			throw ApiException.notFound();
-		}
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

@@ -68,16 +68,16 @@ public class TournamentTipService {
 	public Created create(AuthSession me, TipForm f) {
 		TournamentService.requireLogin(me);
 		if (f == null) {
-			throw TournamentService.invalid("공유할 대회 링크를 보내 주세요");
+			throw ApiException.invalid("공유할 대회 링크를 보내 주세요");
 		}
 		String url = TournamentService.https(f.sourceUrl(), "원문 링크(sourceUrl)");
 		if (url == null) {
-			throw TournamentService.invalid("원문 링크(sourceUrl)를 넣어 주세요");
+			throw ApiException.invalid("원문 링크(sourceUrl)를 넣어 주세요");
 		}
 		String game = f.game() == null || f.game().isBlank() ? null : TournamentService.game(f.game());
 		String memo = f.memo() == null || f.memo().isBlank() ? null : f.memo().strip();
 		if (memo != null && memo.length() > MEMO_MAX) {
-			throw TournamentService.invalid("메모(memo)는 " + MEMO_MAX + "자까지입니다");
+			throw ApiException.invalid("메모(memo)는 " + MEMO_MAX + "자까지입니다");
 		}
 		if (repo.countSince(me.userId(), Instant.now().minus(Duration.ofDays(1))) >= DAILY_MAX) {
 			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_TIPS",
@@ -105,7 +105,7 @@ public class TournamentTipService {
 	public List<AdminTip> list(String status) {
 		String s = status == null || status.isBlank() ? null : status.strip().toUpperCase(Locale.ROOT);
 		if (s != null && !List.of("OPEN", "USED", "CLOSED").contains(s)) {
-			throw TournamentService.invalid("status 는 OPEN · USED · CLOSED 중 하나입니다");
+			throw ApiException.invalid("status 는 OPEN · USED · CLOSED 중 하나입니다");
 		}
 		return repo.adminList(s, LIST_LIMIT).stream().map(TournamentTipService::map).toList();
 	}

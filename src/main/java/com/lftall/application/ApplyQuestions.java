@@ -1,5 +1,7 @@
 package com.lftall.application;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -257,10 +259,6 @@ public final class ApplyQuestions {
 		}
 		String t = v.strip();
 		return t.isEmpty() ? null : t;
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

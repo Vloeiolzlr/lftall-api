@@ -1,5 +1,7 @@
 package com.lftall.clan;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -461,10 +463,6 @@ public class ClanService {
 		}
 		String t = v.strip();
 		return t.isEmpty() ? null : t;
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 	private static ApiException notPlayer() {

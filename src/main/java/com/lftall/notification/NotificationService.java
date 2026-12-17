@@ -1,5 +1,7 @@
 package com.lftall.notification;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -10,7 +12,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -312,10 +313,6 @@ public class NotificationService {
 		catch (IllegalArgumentException e) {
 			throw invalid("cursor 는 받은 알림 id 여야 합니다");
 		}
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

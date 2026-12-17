@@ -1,5 +1,7 @@
 package com.lftall.character;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -112,10 +114,6 @@ public class CharacterAdminController {
 			throw invalid(field + " 는 1~30자입니다");
 		}
 		return v;
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }
