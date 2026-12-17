@@ -1,8 +1,9 @@
 package com.lftall.admin;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -106,11 +107,6 @@ public class AdminApplicationRepository {
 				rs.getObject("player_user_id", UUID.class), rs.getString("snapshot"), rs.getString("message"),
 				rs.getString("status"), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"),
 				rs.getString("answers"), instant(rs, "answers_purged_at"), instant(rs, "org_viewed_at"));
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
 	}
 
 }

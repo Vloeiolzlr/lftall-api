@@ -1,9 +1,10 @@
 package com.lftall.notification;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -183,11 +184,6 @@ public class NotifierRepository {
 				rs.getString("to_tag"), rs.getString("to_clan"), rs.getString("join_game"),
 				rs.getString("recruit_title"), rs.getString("from_discord"), rs.getString("to_server"),
 				rs.getString("to_invite"));
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		OffsetDateTime t = rs.getObject(column, OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
 	}
 
 	private static String[] strings(Collection<UUID> ids) {

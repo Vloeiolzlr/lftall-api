@@ -1,9 +1,9 @@
 package com.lftall.admin;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -126,11 +126,6 @@ public class AdminNotificationLogRepository {
 		}
 		return new AdminDelivery(status, rs.getString(p + "_reason"), rs.getString(p + "_error"),
 				rs.getInt(p + "_attempts"), instant(rs, p + "_sent_at"), to);
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
 	}
 
 }

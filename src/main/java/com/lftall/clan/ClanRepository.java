@@ -1,9 +1,10 @@
 package com.lftall.clan;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -358,11 +359,6 @@ public class ClanRepository {
 				rs.getString("league"), rs.getInt("placement_played"), rs.getInt("wins"), rs.getInt("losses"),
 				rs.getBoolean("recruit_open"), Arrays.asList((String[]) rs.getArray("recruit_want").getArray()),
 				rs.getString("recruit_min_tier"), TeamStatus.valueOf(rs.getString("status")));
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		var t = rs.getObject(column, OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
 	}
 
 }

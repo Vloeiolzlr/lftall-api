@@ -1,6 +1,7 @@
 package com.lftall.posting;
 
 import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.Texts.blank;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.Duration;
@@ -587,10 +588,6 @@ public class PostingService {
 		}
 		String t = v.strip();
 		return t.isEmpty() ? null : t;
-	}
-
-	private static boolean blank(String v) {
-		return v == null || v.isBlank();
 	}
 
 	private static ApiException notOrg() {

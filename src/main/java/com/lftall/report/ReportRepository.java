@@ -1,5 +1,7 @@
 package com.lftall.report;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -327,11 +329,6 @@ public class ReportRepository {
 
 	private static UUID uuid(ResultSet rs, int col) throws SQLException {
 		return rs.getObject(col, UUID.class);
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
 	}
 
 	/** 대신 만든 구단(#110)은 회원이 아님 */

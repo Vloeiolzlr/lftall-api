@@ -1,13 +1,15 @@
 package com.lftall.posting;
 
-import java.sql.Array;
+import static com.lftall.common.db.Jdbc.instant;
+import static com.lftall.common.db.Jdbc.strings;
+import static com.lftall.common.db.Jdbc.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -321,20 +323,6 @@ public class PostingRepository {
 	private static void add(StringBuilder sql, List<Object> args, String clause, Object value) {
 		sql.append(clause);
 		args.add(value);
-	}
-
-	private static Timestamp ts(Instant i) {
-		return i == null ? null : Timestamp.from(i);
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
-	}
-
-	private static List<String> strings(ResultSet rs, String col) throws SQLException {
-		Array a = rs.getArray(col);
-		return a == null ? List.of() : Arrays.asList((String[]) a.getArray());
 	}
 
 	private PostingData map(ResultSet rs, int i) throws SQLException {

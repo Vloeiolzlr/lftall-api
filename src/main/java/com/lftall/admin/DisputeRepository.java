@@ -1,9 +1,10 @@
 package com.lftall.admin;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -147,11 +148,6 @@ public class DisputeRepository {
 	private static Team team(ResultSet rs, String p) throws SQLException {
 		return new Team(rs.getObject(p + "_id", UUID.class), rs.getString(p + "_tag"), rs.getString(p + "_name"),
 				rs.getString(p + "_league"), rs.getInt(p + "_rating"));
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		var t = rs.getObject(column, OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
 	}
 
 }

@@ -1,9 +1,10 @@
 package com.lftall.application;
 
-import java.sql.Array;
+import static com.lftall.common.db.Jdbc.instant;
+import static com.lftall.common.db.Jdbc.strings;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -234,16 +235,6 @@ public class ApplicationRepository {
 				rs.getObject("player_user_id", UUID.class), rs.getString("message"), rs.getString("snapshot"),
 				ApplicationStatus.valueOf(rs.getString("status")), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"),
 				rs.getString("answers"), instant(rs, "answers_purged_at"));
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
-	}
-
-	private static List<String> strings(ResultSet rs, String col) throws SQLException {
-		Array a = rs.getArray(col);
-		return a == null ? List.of() : Arrays.asList((String[]) a.getArray());
 	}
 
 }
