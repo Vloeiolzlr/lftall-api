@@ -37,11 +37,11 @@ public final class WarEvents {
 	}
 
 	/** 일정 변경 · 취소 요청 → 상대 (WAR). type = RESCHEDULE · CANCEL. note = 요청한 팀이 쓴 글 그대로 */
-	public record ChangeRequested(UUID warId, UUID byTeam, String type, Instant proposedAt, String note, UUID actor) {
+	public record ChangeRequested(UUID warId, UUID byTeam, WarRequestType type, Instant proposedAt, String note, UUID actor) {
 	}
 
 	/** 요청에 답함 → 요청한 팀 (WAR) */
-	public record ChangeAnswered(UUID warId, UUID requesterTeam, String type, boolean accepted, UUID actor) {
+	public record ChangeAnswered(UUID warId, UUID requesterTeam, WarRequestType type, boolean accepted, UUID actor) {
 	}
 
 	/** 노쇼 신고 → 신고당한 팀 (WAR) */

@@ -81,9 +81,9 @@ public class WarRequestService {
 		}
 		requireScheduled(w, now);
 		Instant expires = earlier(now.plus(REQUEST_ANSWER), w.startsAt());
-		requests.insert(w.id(), "RESCHEDULE", s.team().id(), at, message, expires);
+		requests.insert(w.id(), WarRequestType.RESCHEDULE, s.team().id(), at, message, expires);
 		events.publishEvent(new WarEvents.ChangeRequested(
-				w.id(), s.team().id(), "RESCHEDULE", at, message, viewer.userId()));
+				w.id(), s.team().id(), WarRequestType.RESCHEDULE, at, message, viewer.userId()));
 	}
 
 	// ─────────── 취소 요청 ───────────
@@ -103,9 +103,9 @@ public class WarRequestService {
 		if (reason == null) {
 			throw invalid("취소 사유를 골라 주세요");
 		}
-		requests.insert(w.id(), "CANCEL", s.team().id(), null, reason, earlier(now.plus(REQUEST_ANSWER), cutoff));
+		requests.insert(w.id(), WarRequestType.CANCEL, s.team().id(), null, reason, earlier(now.plus(REQUEST_ANSWER), cutoff));
 		events.publishEvent(new WarEvents.ChangeRequested(
-				w.id(), s.team().id(), "CANCEL", null, reason, viewer.userId()));
+				w.id(), s.team().id(), WarRequestType.CANCEL, null, reason, viewer.userId()));
 	}
 
 	// ─────────── 답 · 철회 ───────────
@@ -125,7 +125,7 @@ public class WarRequestService {
 		}
 		else {
 			requests.close(r.id(), WarRequestStatus.ACCEPTED);
-			if ("CANCEL".equals(r.type())) {
+			if (r.type() == WarRequestType.CANCEL) {
 				warRows.setState(s.war().id(), WarState.CANCELED);
 			}
 			else {
@@ -164,7 +164,7 @@ public class WarRequestService {
 			throw invalid("스크린샷을 1장 이상 올려 주세요");
 		}
 		String text = text(form.text(), TEXT_MAX, "설명");
-		warRows.insertEvidence(w.id(), s.team().id(), "NOSHOW", text, shots);
+		warRows.insertEvidence(w.id(), s.team().id(), EvidenceKind.NOSHOW, text, shots);
 		requests.openNoShow(w.id());
 		events.publishEvent(new WarEvents.NoShowReported(w.id(), s.team().id(), viewer.userId()));
 	}
@@ -182,7 +182,7 @@ public class WarRequestService {
 		if (text == null) {
 			throw invalid("소명 내용을 써 주세요");
 		}
-		warRows.insertEvidence(s.war().id(), s.team().id(), "EXPLAIN", text, wars.screenshots(viewer, form.screenshots()));
+		warRows.insertEvidence(s.war().id(), s.team().id(), EvidenceKind.EXPLAIN, text, wars.screenshots(viewer, form.screenshots()));
 	}
 
 	/** WarJob: 소명 없이 24시간이 지난 노쇼 신고 → 신고한 팀 몰수승 */

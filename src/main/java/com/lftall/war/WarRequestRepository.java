@@ -21,7 +21,7 @@ import org.springframework.stereotype.Repository;
 public class WarRequestRepository {
 
 	/** 대기 중인 요청 — type RESCHEDULE · CANCEL, proposedAt = 바꾸려는 시각 (취소면 null) */
-	record RequestRow(UUID id, String type, UUID byTeam, Instant proposedAt, String note, Instant expiresAt) {
+	record RequestRow(UUID id, WarRequestType type, UUID byTeam, Instant proposedAt, String note, Instant expiresAt) {
 	}
 
 	/** 노쇼 분쟁 — reporterTeam = 신고한 팀, explained = 신고당한 팀이 소명했는지 */
@@ -46,13 +46,13 @@ public class WarRequestRepository {
 	}
 
 	/** 새 요청 — 기한이 지난 대기 요청이 남아 있으면 먼저 EXPIRED 로 (대기 중 하나 제약 때문) */
-	public void insert(UUID warId, String type, UUID byTeam, Instant proposedAt, String note, Instant expiresAt) {
+	public void insert(UUID warId, WarRequestType type, UUID byTeam, Instant proposedAt, String note, Instant expiresAt) {
 		jdbc.update("""
 				UPDATE clan_war_requests SET status = 'EXPIRED'
 				WHERE war_id = ? AND status = 'PENDING' AND expires_at <= now()""", warId);
 		jdbc.update("""
 				INSERT INTO clan_war_requests (war_id, type, by_team_id, proposed_at, note, expires_at)
-				VALUES (?, ?, ?, ?, ?, ?)""", warId, type, byTeam, ts(proposedAt), note, ts(expiresAt));
+				VALUES (?, ?, ?, ?, ?, ?)""", warId, type.name(), byTeam, ts(proposedAt), note, ts(expiresAt));
 	}
 
 	/** 답 · 철회 — status 는 ACCEPTED · DECLINED · WITHDRAWN */
@@ -109,7 +109,7 @@ public class WarRequestRepository {
 	// ─────────── 안쪽 ───────────
 
 	private RequestRow request(ResultSet rs, int i) throws SQLException {
-		return new RequestRow(rs.getObject("id", UUID.class), rs.getString("type"),
+		return new RequestRow(rs.getObject("id", UUID.class), WarRequestType.valueOf(rs.getString("type")),
 				rs.getObject("by_team_id", UUID.class), instant(rs, "proposed_at"), rs.getString("note"),
 				instant(rs, "expires_at"));
 	}

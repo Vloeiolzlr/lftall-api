@@ -126,7 +126,7 @@ public class WarService {
 		};
 		List<LineupRow> lineup = wars.lineup(w.id(), t.id());
 		WarReq req = requests.pending(w.id())
-			.map(r -> new WarReq(r.type(), r.byTeam().equals(t.id()) ? "MINE" : "THEIRS", r.proposedAt(), r.note()))
+			.map(r -> new WarReq(r.type().name(), r.byTeam().equals(t.id()) ? "MINE" : "THEIRS", r.proposedAt(), r.note()))
 			.orElse(null);
 		NoShowRow ns = w.state() == WarState.DISPUTE ? requests.noShow(w.id()).orElse(null) : null;
 		return new ClanWarMatch(w.id().toString(), state, kind(w.kind()), w.promo() ? true : null, a.oppTag(),
@@ -277,7 +277,7 @@ public class WarService {
 		List<String> shots = screenshots(viewer, form.screenshots());
 		wars.report(w.id(), s.sideA(), score);
 		if (!shots.isEmpty()) {
-			wars.insertEvidence(w.id(), s.team().id(), "REPORT", null, shots);
+			wars.insertEvidence(w.id(), s.team().id(), EvidenceKind.REPORT, null, shots);
 		}
 		String theirs = s.sideA() ? w.bReport() : w.aReport();
 		String mine = s.sideA() ? w.aReport() : w.bReport();
@@ -425,8 +425,8 @@ public class WarService {
 			.toList();
 	}
 
-	private static String kind(String kind) {
-		return "SEASON".equals(kind) ? "시즌 리그" : "매치";
+	private static String kind(WarKind kind) {
+		return kind == WarKind.SEASON ? "시즌 리그" : "매치";
 	}
 
 	/** 게임 로고 — 프론트 public/games 의 파일 (클랜 화면과 같은 경로) */

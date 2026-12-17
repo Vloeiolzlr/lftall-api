@@ -26,6 +26,7 @@ import com.lftall.notification.NotificationService.Reader;
 import com.lftall.notification.NotifierRepository.WarCtx;
 import com.lftall.notification.NotifierRepository.WarTeam;
 import com.lftall.war.WarEvents;
+import com.lftall.war.WarRequestType;
 
 /**
  * 클랜대전 알림 (WAR) — WarEvents 를 듣고 받는 사람 · 문구를 정해 사이트 알림 + DM · 이메일을 쌓음 (#207).
@@ -157,7 +158,7 @@ class WarNotifications {
 	void warRequest(WarEvents.ChangeRequested e) {
 		UUID warId = e.warId();
 		UUID byTeam = e.byTeam();
-		String type = e.type();
+		WarRequestType type = e.type();
 		Instant proposedAt = e.proposedAt();
 		String note = e.note();
 		UUID actor = e.actor();
@@ -168,7 +169,7 @@ class WarNotifications {
 		String by = clan(w.team(byTeam));
 		war(w.other(byTeam), actor, "요청 보기", rd -> {
 			Lang l = rd.lang();
-			return "CANCEL".equals(type)
+			return type == WarRequestType.CANCEL
 					? new Msg(l.pick(subject(by) + " 경기 취소를 요청했어요", by + " asked to cancel the match"),
 							join(when(w.startsAt(), rd), Labels.of(note, l)))
 					: new Msg(l.pick(subject(by) + " 경기 시각 변경을 요청했어요", by + " asked to change the match time"),
@@ -181,14 +182,14 @@ class WarNotifications {
 	void warRequestAnswered(WarEvents.ChangeAnswered e) {
 		UUID warId = e.warId();
 		UUID requesterTeam = e.requesterTeam();
-		String type = e.type();
+		WarRequestType type = e.type();
 		boolean accepted = e.accepted();
 		UUID actor = e.actor();
 		WarCtx w = repo.war(warId).orElse(null);
 		if (w == null) {
 			return;
 		}
-		boolean cancel = "CANCEL".equals(type);
+		boolean cancel = type == WarRequestType.CANCEL;
 		String opp = clan(w.other(requesterTeam));
 		war(w.team(requesterTeam), actor, "클랜대전 보기", rd -> rd.lang() == Lang.EN
 				? new Msg(opp + " " + (accepted ? "accepted" : "declined") + " your request to "

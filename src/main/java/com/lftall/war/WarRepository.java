@@ -25,7 +25,7 @@ import com.lftall.clan.TeamStatus;
 public class WarRepository {
 
 	/** 대전 한 개 */
-	record WarRow(UUID id, String game, String server, UUID teamA, UUID teamB, String kind, boolean promo,
+	record WarRow(UUID id, String game, String server, UUID teamA, UUID teamB, WarKind kind, boolean promo,
 			String format, Instant startsAt, String message, WarState state, String aReport, String bReport,
 			Instant autoConfirmAt, Instant createdAt, Instant proposalUntil) {
 
@@ -54,7 +54,7 @@ public class WarRepository {
 	}
 
 	/** 확정된 대전 + 상대 팀 */
-	record HistoryRow(UUID id, boolean mineIsA, String oppTag, String oppName, String kind, Instant startsAt,
+	record HistoryRow(UUID id, boolean mineIsA, String oppTag, String oppName, WarKind kind, Instant startsAt,
 			String finalScore, UUID winner, Integer aDelta, Integer bDelta, boolean judged) {
 	}
 
@@ -156,10 +156,10 @@ public class WarRepository {
 	}
 
 	/** 증빙 — kind 는 REPORT(결과) · NOSHOW(노쇼 신고) · EXPLAIN(소명) */
-	public void insertEvidence(UUID warId, UUID teamId, String kind, String text, List<String> screenshots) {
+	public void insertEvidence(UUID warId, UUID teamId, EvidenceKind kind, String text, List<String> screenshots) {
 		jdbc.update("""
 				INSERT INTO clan_war_evidence (war_id, team_id, kind, text, screenshots) VALUES (?, ?, ?, ?, ?::text[])""",
-				warId, teamId, kind, text, screenshots.toArray(String[]::new));
+				warId, teamId, kind.name(), text, screenshots.toArray(String[]::new));
 	}
 
 	// ─────────── 팀 ───────────
@@ -329,7 +329,7 @@ public class WarRepository {
 				WHERE (w.team_a_id = ? OR w.team_b_id = ?) AND w.state = 'DONE'
 				ORDER BY w.starts_at DESC, w.id DESC LIMIT 50""",
 				(rs, i) -> new HistoryRow(rs.getObject("id", UUID.class), rs.getBoolean("mine_is_a"),
-						rs.getString("opp_tag"), rs.getString("opp_name"), rs.getString("kind"),
+						rs.getString("opp_tag"), rs.getString("opp_name"), WarKind.valueOf(rs.getString("kind")),
 						instant(rs, "starts_at"), rs.getString("final_score"),
 						rs.getObject("winner_team_id", UUID.class), rs.getObject("a_delta", Integer.class),
 						rs.getObject("b_delta", Integer.class), rs.getBoolean("judged")),
@@ -340,7 +340,7 @@ public class WarRepository {
 
 	private WarRow war(ResultSet rs, int i) throws SQLException {
 		return new WarRow(rs.getObject("id", UUID.class), rs.getString("game"), rs.getString("server"),
-				rs.getObject("team_a_id", UUID.class), rs.getObject("team_b_id", UUID.class), rs.getString("kind"),
+				rs.getObject("team_a_id", UUID.class), rs.getObject("team_b_id", UUID.class), WarKind.valueOf(rs.getString("kind")),
 				rs.getBoolean("promo"), rs.getString("format"), instant(rs, "starts_at"), rs.getString("message"),
 				WarState.valueOf(rs.getString("state")), rs.getString("a_report"), rs.getString("b_report"),
 				instant(rs, "auto_confirm_at"), instant(rs, "created_at"), instant(rs, "proposal_until"));
