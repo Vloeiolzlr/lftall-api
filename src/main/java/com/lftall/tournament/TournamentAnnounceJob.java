@@ -9,7 +9,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -46,15 +45,15 @@ public class TournamentAnnounceJob {
 			Instant signupEndsAt, Instant startsAt, String prize, Instant approvedAt, String organizerName) {
 	}
 
-	private final JdbcTemplate jdbc;
+	private final TournamentRepository tournaments;
 	private final DiscordClient discord;
 	private final String channelId;
 	private final String webUrl;
 
-	public TournamentAnnounceJob(JdbcTemplate jdbc, DiscordClient discord,
+	public TournamentAnnounceJob(TournamentRepository tournaments, DiscordClient discord,
 			@Value("${lftall.discord.new-tournament-channel-id:}") String channelId,
 			@Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
-		this.jdbc = jdbc;
+		this.tournaments = tournaments;
 		this.discord = discord;
 		this.channelId = channelId == null || channelId.isBlank() ? null : channelId.trim();
 		this.webUrl = webUrl;
@@ -75,7 +74,7 @@ public class TournamentAnnounceJob {
 			return 0;
 		}
 		int posted = 0;
-		for (Row r : due()) {
+		for (Row r : tournaments.announceDue(BATCH)) {
 			try {
 				discord.sendToChannel(channelId, message(r));
 			}
@@ -83,27 +82,10 @@ public class TournamentAnnounceJob {
 				log.warn("새 대회 디스코드 채널 올리기 실패 (다음 차례에 다시): {}", e.getMessage());
 				break;
 			}
-			jdbc.update("UPDATE tournaments SET discord_posted_at = now() WHERE id = ?", r.id());
+			tournaments.markAnnounced(r.id());
 			posted++;
 		}
 		return posted;
-	}
-
-	private List<Row> due() {
-		return jdbc.query("""
-				SELECT id, badge, title, game, game_name, host_name, signup_ends_at, starts_at, prize, first_approved_at,
-				       organizer_name
-				  FROM tournaments
-				 WHERE discord_posted_at IS NULL AND first_approved_at IS NOT NULL
-				   AND first_approved_at > now() - interval '1 day'
-				   AND status = 'APPROVED' AND hidden_at IS NULL AND canceled_at IS NULL AND signup_ends_at > now()
-				 ORDER BY first_approved_at
-				 LIMIT ?""", (rs, i) -> new Row(rs.getObject("id", UUID.class), rs.getString("badge"),
-				rs.getString("title"), rs.getString("game"), rs.getString("game_name"), rs.getString("host_name"),
-				rs.getTimestamp("signup_ends_at").toInstant(),
-				rs.getTimestamp("starts_at") == null ? null : rs.getTimestamp("starts_at").toInstant(),
-				rs.getString("prize"), rs.getTimestamp("first_approved_at").toInstant(), rs.getString("organizer_name")),
-				BATCH);
 	}
 
 	/**

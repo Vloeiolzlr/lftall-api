@@ -4,6 +4,7 @@ import static com.lftall.common.db.Jdbc.instant;
 import static com.lftall.common.db.Jdbc.strings;
 import static com.lftall.common.db.Jdbc.ts;
 
+import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -373,6 +374,32 @@ public class PostingRepository {
 		return new MatchTarget(rs.getObject("user_id", UUID.class), rs.getString("game"), rs.getString("level"),
 				rs.getString("region"), strings(rs, "roles"), rs.getString("position"),
 				rs.getString("sub_positions"), rs.getString("staff_position"), instant(rs, "hidden_at"));
+	}
+
+	// ─────────── 디스코드 채널 공지 (#217) ───────────
+
+	/** 디스코드 채널에 아직 안 올린 새 공고 (하루 안), 오래된 것부터 limit 개 — PostingAnnounceJob */
+	public List<PostingAnnounceJob.Row> announceDue(int limit) {
+		return jdbc.query("""
+				SELECT p.id, p.title, o.name AS org, o.verified, o.managed, p.kind, p.game,
+				       array_to_string(p.positions, ' · ') AS position, p.required_tier, p.employment_type, p.level, p.region, p.deadline, p.created_at
+				  FROM postings p JOIN orgs o ON o.id = p.org_id
+				 WHERE p.discord_posted_at IS NULL AND p.status = 'OPEN' AND p.hidden_at IS NULL
+				   AND p.created_at > now() - interval '1 day'
+				 ORDER BY p.created_at
+				 LIMIT ?""", (rs, i) -> {
+			Date d = rs.getDate("deadline");
+			Timestamp at = rs.getTimestamp("created_at");
+			return new PostingAnnounceJob.Row(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("org"),
+					rs.getBoolean("verified"), rs.getBoolean("managed"), PostingKind.valueOf(rs.getString("kind")), rs.getString("game"),
+					rs.getString("position"), rs.getString("required_tier"), rs.getString("employment_type"),
+					rs.getString("level"), rs.getString("region"), d == null ? null : d.toLocalDate(), at.toInstant());
+		}, limit);
+	}
+
+	/** 디스코드 채널에 올렸다고 표시 */
+	public void markAnnounced(UUID id) {
+		jdbc.update("UPDATE postings SET discord_posted_at = now() WHERE id = ?", id);
 	}
 
 }

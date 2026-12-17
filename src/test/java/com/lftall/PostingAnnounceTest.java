@@ -21,6 +21,7 @@ import com.lftall.discord.DiscordClient;
 import com.lftall.discord.FakeDiscordClient;
 import com.lftall.discord.FakeDiscordClient.SentDm;
 import com.lftall.posting.PostingAnnounceJob;
+import com.lftall.posting.PostingRepository;
 
 import jakarta.servlet.http.Cookie;
 
@@ -35,6 +36,9 @@ class PostingAnnounceTest {
 
 	@Autowired
 	JdbcTemplate jdbc;
+
+	@Autowired
+	PostingRepository repo;
 
 	@Autowired
 	DiscordClient discord;
@@ -81,7 +85,7 @@ class PostingAnnounceTest {
 	void 디스코드가_안_되면_다음_차례에_다시() throws Exception {
 		Cookie org = signupOrg("announce-retry@lftall.gg", "Retry Club");
 		String id = create(org, "재시도채널 힐러 영입", null);
-		var failing = new PostingAnnounceJob(jdbc, discord, "1560000000000000500", "http://localhost:3000");
+		var failing = new PostingAnnounceJob(repo, discord, "1560000000000000500", "http://localhost:3000");
 		failing.announce();
 		assertThat(jdbc.queryForObject("SELECT discord_posted_at IS NULL FROM postings WHERE id = ?::uuid",
 				Boolean.class, id)).isTrue();
