@@ -428,6 +428,7 @@
 - [x] DB 읽기 · 글자 도우미 한 곳으로 — Repository 마다 복사돼 있던 `instant(rs, 칸)` (22곳, Timestamp · OffsetDateTime 두 모양) · `ts(instant)` (6곳) · `strings(rs, 칸)` (3곳) 은 `common/db/Jdbc`, `blank(글자)` (4곳) 는 `common/Texts` 로 (static import 라 호출 코드 그대로). 시각은 모두 OffsetDateTime(UTC) 로 읽고 씀 (DB 칸이 전부 timestamptz 라 값 같음). `JdbcTest` (단위, ResultSet 은 Mockito 가짜 — 첫 mock 테스트). 응답 · DB 그대로 (#213)
 - [x] 역할 · 종류 글자도 enum 으로 — DB 칸마다 enum 하나 (10개): `clan/ClanRole` · `ClanReviewKind`, `inbox/RequestKind`, `board/BoardKind`, `war/WarKind` · `WarRequestType` · `DisputeKind` · `EvidenceKind`, `posting/PostingKind`, `admin/AdminLevel`, `report/SanctionType`. Row 레코드가 enum 을 들고 비교는 `==` · switch, SQL 에는 `.name()`, 응답 DTO 는 글자 그대로. 요청 입력(신고 처리 HIDE · PERM 등) · 처리자 등급 표시 칸은 글자로 둠. 응답 · DB 그대로, 마이그레이션 없음 (#215)
 - [x] 저장소 밖 SQL 을 저장소로 — 서비스 · 작업 21곳이 들고 있던 `JdbcTemplate` SQL 을 저장소로 옮김 (SQL 글자 그대로). 새 저장소: `auth/SessionRepository` · `EmailCodeRepository` · `PasswordResetRepository` · `OAuthSignupRepository` · `AccountRepository`(소셜 연결 · 이메일 인증 · 헤더 사진 · 구단 첫 줄), `site/VisitRepository` · `VisitFlowRepository` · `AdminIpRepository`, `upload/UploadRepository` (업로드 기록 + 정리 작업 3개 조건, **`USED_IN` 은 이제 여기**). 디스코드 채널 공지 작업 3개 · 파티션 · 번역 원문 · 캐릭터 옮기기 · 처리 기록 · 첫 관리자는 있던 저장소에 메서드 추가. 이제 `JdbcTemplate` 은 `*Repository` · 설정 클래스에만. 응답 · DB 그대로 (#217)
+- [x] 큰 서비스 · AdminController 나누기 — `AdminController` (주소 37개, 서비스 13개) 는 `/me` 만 남기고 `AdminReviewController` (구단 인증 · 클랜 심사 · 신고 · 대전 분쟁) · `AdminMemberController` · `AdminPostingController` · `AdminSiteController` (배너 · 업로드 · 공지) 로 (주소 그대로, 404 는 `/api/admin/**` 주소 기준). `PlayerService` → + `ManagedPlayerService` (관리자 회원 수정 · 대신 등록) · `PlayerWriter` (저장 규칙) · `PlayerProfileMapper` (응답 모양) · `PlayerCharacters` (#163 캐릭터). `BoardService` (목록) → + `BoardPostService` (글쓰기 · 수정 · 마감) · `BoardApplyService` (신청 · 수락) · `BoardSupport` (리그 · 승강전 · 공통 검사). `PostingService` (쓰기) → + `PostingQueryService` (목록 · 상세 · 맞는 공고) · `PostingForms` (폼 검사). `RecruitService` → + `RecruitJoinService` (가입 신청) · `ManagedRecruitService` (대신 올린 글) · `RecruitForms` · `RecruitViews`. 트랜잭션은 메서드와 같이 옮김. API · 응답 · 에러 코드 · DB · SQL 그대로 (#219)
 ## 진행 중
 - (없음)
 
@@ -441,6 +442,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-17
-- 한 일: 저장소 밖 SQL 을 저장소로 (#217)
-- 그 전: 역할 · 종류 글자도 enum 으로 (#215)
-- 남은 것: 설계 재점검 후보 — 큰 서비스 쪼개기, mock 단위 테스트 (알림 문구 MessageSource 는 하지 않기로 함)
+- 한 일: 큰 서비스 · AdminController 나누기 (#219)
+- 그 전: 저장소 밖 SQL 을 저장소로 (#217)
+- 남은 것: 설계 재점검 후보 — mock 단위 테스트 (알림 문구 MessageSource 는 하지 않기로 함)
