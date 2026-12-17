@@ -1,5 +1,7 @@
 package com.lftall.common.config;
 
+import static com.lftall.common.Texts.blank;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -70,10 +72,6 @@ public class ProdSettingsCheck implements ApplicationListener<ApplicationEnviron
 			problems.add("STORAGE_PUBLIC_BASE_URL 는 https:// 로 시작해야 함");
 		}
 		return problems;
-	}
-
-	private static boolean blank(String v) {
-		return v == null || v.isBlank();
 	}
 
 }

@@ -1,13 +1,14 @@
 package com.lftall.clan;
 
-import java.sql.Array;
+import static com.lftall.common.db.Jdbc.instant;
+import static com.lftall.common.db.Jdbc.strings;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -262,16 +263,6 @@ public class RecruitRepository {
 				strings(rs, "conditions"), rs.getString("body"), rs.getString("images"), RecruitStatus.valueOf(rs.getString("live_status")), rs.getObject("closes_on", LocalDate.class), rs.getLong("views"),
 				rs.getObject("hidden_at") != null, instant(rs, "posted_at"), instant(rs, "created_at"),
 				rs.getString("source_url"), rs.getString("permission_note"));
-	}
-
-	private static List<String> strings(ResultSet rs, String column) throws SQLException {
-		Array a = rs.getArray(column);
-		return a == null ? List.of() : Arrays.asList((String[]) a.getArray());
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		var t = rs.getObject(column, OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
 	}
 
 	private static String[] array(List<String> values) {

@@ -1,5 +1,7 @@
 package com.lftall.player;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -275,11 +277,6 @@ public class PlayerRepository {
 
 	private <T> List<T> list(String jsonText, Class<T[]> type) {
 		return new ArrayList<>(Arrays.asList(json.readValue(jsonText, type)));
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		var t = rs.getObject(column, java.time.OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
 	}
 
 }

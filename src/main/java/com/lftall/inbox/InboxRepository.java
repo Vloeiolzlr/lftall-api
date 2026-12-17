@@ -1,9 +1,10 @@
 package com.lftall.inbox;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -179,11 +180,6 @@ public class InboxRepository {
 
 	private static String[] strings(List<UUID> ids) {
 		return ids.stream().map(UUID::toString).toArray(String[]::new);
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		var t = rs.getObject(column, OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
 	}
 
 }

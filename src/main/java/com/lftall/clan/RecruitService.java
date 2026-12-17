@@ -1,6 +1,7 @@
 package com.lftall.clan;
 
 import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.Texts.blank;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.DateTimeException;
@@ -559,10 +560,6 @@ public class RecruitService {
 			case VAL -> "/games/valorant.svg";
 			case LOL -> "/games/lol.png";
 		};
-	}
-
-	private static boolean blank(String v) {
-		return v == null || v.isBlank();
 	}
 
 }
