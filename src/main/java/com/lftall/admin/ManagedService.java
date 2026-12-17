@@ -44,7 +44,7 @@ import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.org.OrgDtos;
-import com.lftall.org.OrgService;
+import com.lftall.org.OrgAdminService;
 import com.lftall.player.ManagedPlayerService;
 import com.lftall.player.ManagedPlayerService.Handed;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
@@ -82,14 +82,14 @@ import com.lftall.posting.PostingService;
 public class ManagedService {
 
 	private final ManagedRepository repo;
-	private final OrgService orgs;
+	private final OrgAdminService orgs;
 	private final PostingService postings;
 	private final ManagedClanService clans;
 	private final ManagedRecruitService recruits;
 	private final ManagedPlayerService players;
 	private final AuditLog audit;
 
-	public ManagedService(ManagedRepository repo, OrgService orgs, PostingService postings, ManagedClanService clans,
+	public ManagedService(ManagedRepository repo, OrgAdminService orgs, PostingService postings, ManagedClanService clans,
 			ManagedRecruitService recruits, ManagedPlayerService players, AuditLog audit) {
 		this.repo = repo;
 		this.orgs = orgs;
