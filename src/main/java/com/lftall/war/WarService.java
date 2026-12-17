@@ -1,6 +1,5 @@
 package com.lftall.war;
 
-import static com.lftall.common.Ids.uuid;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.Instant;
@@ -12,10 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
@@ -23,12 +20,11 @@ import com.lftall.clan.ClanDtos.Record;
 import com.lftall.clan.TeamStatus;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
-import com.lftall.upload.FileStorage;
+import com.lftall.war.WarAccess.Side;
 import com.lftall.war.WarDtos.ClanBrief;
 import com.lftall.war.WarDtos.ClanWarData;
 import com.lftall.war.WarDtos.ClanWarMatch;
 import com.lftall.war.WarDtos.LineupForm;
-import com.lftall.war.WarDtos.ReportForm;
 import com.lftall.war.WarDtos.WarHistory;
 import com.lftall.war.WarDtos.WarReq;
 import com.lftall.war.WarDtos.WarTeam;
@@ -47,29 +43,21 @@ import com.lftall.war.WarRules.Rules;
  *   거절 · 보낸 팀 취소 → CANCELED, 48시간 또는 경기 시각 중 빠른 쪽까지 답이 없으면 WarJob 이 CANCELED
  * - 출전 명단: 팀 명단 닉네임, 포지션마다 앞에 온 사람이 주전, 교체 2명까지. SCHEDULED 이고 경기 전까지만.
  *   주전 평균 티어가 리그보다 2칸 이상 높으면 400 LINEUP_TIER_TOO_HIGH (배치 중이면 검사 안 함)
- * - 결과: 경기 시각이 지나야 (409 WAR_NOT_STARTED). 상대가 넣기 전엔 고칠 수 있음. 같으면 확정, 다르면 DISPUTE,
- *   한쪽만이면 처음 입력 + 48시간 뒤 그 결과로 확정 (WarJob)
- * - 확정: Elo K=32 (승강전 48), 배치 5경기가 끝나면 주전 평균 티어로 리그 배정, 승강전에서 아래 리그가 이기면 리그 맞바꿈
- * 일정 변경 · 취소 · 노쇼(#27)는 WarRequestService, 운영팀 분쟁 판정(#43)은 judge (admin.DisputeReviewService 가 부름)
- * 알림 (#33): 상대가 결과를 먼저 넣음 → 우리 팀, 확정 · 분쟁 → 양쪽 (확정 알림은 게시판 수락에서)
+ * - 결과 · 확정 · 분쟁 판정은 WarResultService, 당사자 확인 · 스크린샷 검사는 WarAccess
+ * 일정 변경 · 취소 · 노쇼(#27)는 WarRequestService
  */
 @Service
 public class WarService {
-
-	private static final int SCREENSHOTS_MAX = 5;
 	private static final int MESSAGE_MAX = 300;
 
 	private final WarRepository wars;
 	private final WarRequestRepository requests;
-	private final FileStorage storage;
-	private final ApplicationEventPublisher events;
+	private final WarAccess access;
 
-	public WarService(WarRepository wars, WarRequestRepository requests, FileStorage storage,
-			ApplicationEventPublisher events) {
+	public WarService(WarRepository wars, WarRequestRepository requests, WarAccess access) {
 		this.wars = wars;
 		this.requests = requests;
-		this.storage = storage;
-		this.events = events;
+		this.access = access;
 	}
 
 	// ─────────── 화면 ───────────
@@ -170,7 +158,7 @@ public class WarService {
 	/** POST /api/clan-wars/{id}/accept — 받은 팀만 */
 	@Transactional
 	public void accept(String warId, AuthSession viewer) {
-		Side s = side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		requireIncoming(s);
 		wars.setState(s.war().id(), WarState.SCHEDULED);
 	}
@@ -178,7 +166,7 @@ public class WarService {
 	/** POST /api/clan-wars/{id}/decline — 받은 팀만 */
 	@Transactional
 	public void decline(String warId, AuthSession viewer) {
-		Side s = side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		requireIncoming(s);
 		wars.setState(s.war().id(), WarState.CANCELED);
 	}
@@ -186,7 +174,7 @@ public class WarService {
 	/** DELETE /api/clan-wars/{id} — 보낸 신청 취소 (보낸 팀만, 답하기 전) */
 	@Transactional
 	public void cancel(String warId, AuthSession viewer) {
-		Side s = side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		if (!s.war().proposalOpen(Instant.now()) || !s.sideA()) {
 			throw new ApiException(HttpStatus.CONFLICT, "WAR_NOT_OUTGOING", "답을 기다리는 보낸 신청만 취소할 수 있습니다");
 		}
@@ -204,7 +192,7 @@ public class WarService {
 	/** PUT /api/clan-wars/{id}/lineup — 우리 명단을 통째로 바꿈 */
 	@Transactional
 	public void saveLineup(String warId, AuthSession viewer, LineupForm form) {
-		Side s = side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		if (s.war().state() != WarState.SCHEDULED || !Instant.now().isBefore(s.war().startsAt())) {
 			throw new ApiException(HttpStatus.CONFLICT, "LINEUP_LOCKED", "잡힌 경기의 시작 전에만 명단을 정할 수 있습니다");
 		}
@@ -256,160 +244,7 @@ public class WarService {
 		wars.saveLineup(s.war().id(), s.team().id(), rows);
 	}
 
-	// ─────────── 결과 ───────────
-
-	/** POST /api/clan-wars/{id}/report — 우리 기준 스코어 */
-	@Transactional
-	public void report(String warId, AuthSession viewer, ReportForm form) {
-		Side s = side(warId, viewer);
-		WarRow w = s.war();
-		// REPORTING = 한쪽만 입력한 상태 → 내가 먼저 넣었으면 고치기, 상대가 먼저 넣었으면 확인
-		if (w.state() != WarState.SCHEDULED && w.state() != WarState.REPORTING) {
-			throw new ApiException(HttpStatus.CONFLICT, "WAR_NOT_REPORTABLE", "결과를 입력할 수 있는 경기가 아닙니다");
-		}
-		if (Instant.now().isBefore(w.startsAt())) {
-			throw new ApiException(HttpStatus.CONFLICT, "WAR_NOT_STARTED", "경기 시각이 지나야 결과를 입력할 수 있습니다");
-		}
-		String score = WarRules.normalizeScore(w.format(), form == null ? null : form.score());
-		if (score == null) {
-			throw invalid(w.format() + " 에서 고를 수 있는 스코어가 아닙니다");
-		}
-		List<String> shots = screenshots(viewer, form.screenshots());
-		wars.report(w.id(), s.sideA(), score);
-		if (!shots.isEmpty()) {
-			wars.insertEvidence(w.id(), s.team().id(), EvidenceKind.REPORT, null, shots);
-		}
-		String theirs = s.sideA() ? w.bReport() : w.aReport();
-		String mine = s.sideA() ? w.aReport() : w.bReport();
-		if (theirs == null) {
-			if (mine == null) { // 처음 넣을 때만 상대에게 알림 (고칠 때는 안 보냄)
-				events.publishEvent(new WarEvents.Reported(w.id(), s.team().id(), viewer.userId()));
-			}
-			return; // 상대 입력 대기 (48시간 뒤 자동 확정)
-		}
-		if (WarRules.flip(theirs).equals(score)) {
-			finish(w, s.sideA() ? score : WarRules.flip(score));
-			events.publishEvent(new WarEvents.Confirmed(w.id(), viewer.userId(), false));
-		}
-		else {
-			wars.dispute(w.id());
-			events.publishEvent(new WarEvents.Disputed(w.id(), viewer.userId()));
-		}
-	}
-
-	/** WarJob: 한쪽만 입력하고 48시간이 지난 대전 → 그 결과로 확정 */
-	@Transactional
-	public boolean autoConfirm(UUID warId) {
-		WarRow w = wars.lock(warId).orElse(null);
-		if (w == null || w.state() != WarState.REPORTING || w.autoConfirmAt() == null
-				|| w.autoConfirmAt().isAfter(Instant.now())) {
-			return false;
-		}
-		finish(w, w.aReport() != null ? w.aReport() : WarRules.flip(w.bReport()));
-		events.publishEvent(new WarEvents.Confirmed(w.id(), null, false));
-		return true;
-	}
-
-	/**
-	 * 운영팀 분쟁 판정 (6-4) — 분쟁 중인 경기를 scoreA(a 기준)로 확정. countPlayers = 결과 불일치면 true,
-	 * 노쇼 몰수면 false. 호출하는 쪽이 경기를 이미 잠금 (같은 트랜잭션)
-	 */
-	@Transactional(propagation = Propagation.MANDATORY)
-	public void judge(UUID warId, String scoreA, boolean countPlayers) {
-		WarRow w = wars.lock(warId).orElseThrow(ApiException::notFound);
-		finish(w, scoreA, countPlayers);
-	}
-
-	private void finish(WarRow w, String scoreA) {
-		finish(w, scoreA, true);
-	}
-
-	/**
-	 * 확정 — scoreA 는 a 기준. 레이팅 · 승패 · 배치 · 승강전, countPlayers 면 출전 선수 경기 수 +1
-	 * (노쇼 몰수승은 경기를 안 했으니 false)
-	 */
-	void finish(WarRow w, String scoreA, boolean countPlayers) {
-		wars.lockTeams(w.teamA(), w.teamB());
-		TeamRow a = wars.team(w.teamA()).orElseThrow();
-		TeamRow b = wars.team(w.teamB()).orElseThrow();
-		boolean aWon = WarRules.wins(scoreA);
-		int aDelta = WarRules.delta(a.rating(), b.rating(), aWon, w.promo());
-		int bDelta = WarRules.delta(b.rating(), a.rating(), !aWon, w.promo());
-		wars.confirm(w.id(), scoreA, aWon ? a.id() : b.id(), aDelta, bDelta);
-		if (countPlayers) {
-			wars.countMatches(w.id());
-		}
-		int aPlayed = wars.applyResult(a.id(), aDelta, aWon);
-		int bPlayed = wars.applyResult(b.id(), bDelta, !aWon);
-		place(a, aPlayed, w.id());
-		place(b, bPlayed, w.id());
-		if (w.promo() && a.league() != null && b.league() != null) {
-			TeamRow winner = aWon ? a : b;
-			TeamRow loser = aWon ? b : a;
-			Rules r = WarRules.of(a.game());
-			if (r.tierIndex(winner.league()) < r.tierIndex(loser.league())) {
-				wars.changeLeague(winner.id(), winner.league(), loser.league(), "PROMOTION", w.id());
-				wars.changeLeague(loser.id(), loser.league(), winner.league(), "RELEGATION", w.id());
-			}
-		}
-	}
-
-	/** 배치 5경기가 막 끝났으면 그 경기들 주전 평균 티어 → 리그 (명단이 없으면 팀 명단 평균, 그것도 없으면 맨 아래) */
-	private void place(TeamRow t, int played, UUID warId) {
-		if (t.league() != null || played < WarRules.PLACEMENT_GAMES) {
-			return;
-		}
-		Rules r = WarRules.of(t.game());
-		int idx = WarRules.averageTier(r, wars.placementTiers(t.id()));
-		if (idx < 0) {
-			idx = WarRules.averageTier(r, wars.rosterTiers(t.id()));
-		}
-		wars.changeLeague(t.id(), null, r.tiers().get(Math.max(idx, 0)), "PLACEMENT", warId);
-	}
-
 	// ─────────── 안쪽 ───────────
-
-	/** 보는 사람 쪽 팀 */
-	record Side(WarRow war, TeamRow team, boolean sideA) {
-
-		UUID otherTeam() {
-			return sideA ? war.teamB() : war.teamA();
-		}
-	}
-
-	/** 대전을 잠그고 보는 사람이 다룰 수 있는 쪽을 찾음. 클랜원이지만 권한 없으면 403, 남이면 404 */
-	Side side(String warId, AuthSession viewer) {
-		if (viewer == null) {
-			throw ApiException.unauthorized();
-		}
-		WarRow w = wars.lock(uuid(warId)).orElseThrow(ApiException::notFound);
-		for (UUID teamId : List.of(w.teamA(), w.teamB())) {
-			if (wars.canManage(teamId, viewer.userId())) {
-				return new Side(w, wars.team(teamId).orElseThrow(), teamId.equals(w.teamA()));
-			}
-		}
-		if (wars.inClanOf(w.teamA(), viewer.userId()) || wars.inClanOf(w.teamB(), viewer.userId())) {
-			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_CLAN_STAFF", "클랜장 · 운영진 · 팀장만 할 수 있습니다");
-		}
-		throw ApiException.notFound();
-	}
-
-	/** 결과 · 노쇼 · 소명 스크린샷: 내가 WAR_SHOT 으로 올린 공개 파일만 5장까지 */
-	List<String> screenshots(AuthSession viewer, List<String> urls) {
-		if (urls == null || urls.isEmpty()) {
-			return List.of();
-		}
-		if (urls.size() > SCREENSHOTS_MAX) {
-			throw invalid("스크린샷은 " + SCREENSHOTS_MAX + "장까지입니다");
-		}
-		String prefix = storage.publicUrl("");
-		for (String u : urls) {
-			if (u == null || !u.startsWith(prefix) || !wars.ownsUpload(viewer.userId(), u.substring(prefix.length()))) {
-				throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 결과 스크린샷만 쓸 수 있습니다");
-			}
-		}
-		return List.copyOf(urls);
-	}
 
 	/** 명단 응답 순서: 주전 먼저 (need 의 포지션 순서), 그다음 교체 */
 	private static List<String> ordered(Rules r, List<LineupRow> rows) {

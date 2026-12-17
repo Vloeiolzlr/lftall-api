@@ -19,9 +19,9 @@ import com.lftall.posting.PostingStatus;
 
 /**
  * 미가입 팀 공고 대신 올리기 (#110) — 대신 만든 구단(orgs.managed)의 공고 목록 · 넘겨주기. SQL 은 JdbcTemplate 로 직접.
- * 구단 · 공고 폼 저장은 OrgService · PostingService 가 함 (같은 검사).
+ * 구단 · 공고 폼 저장은 OrgAdminService · PostingService 가 함 (같은 검사).
  * 미가입 클랜 모집 글 대신 올리기 (#112) — 대신 만든 클랜(clans.managed)의 모집 글 목록 · 넘겨주기.
- * 클랜 · 모집 글 폼 저장은 ClanService · ManagedRecruitService
+ * 클랜 · 모집 글 폼 저장은 ManagedClanService · ManagedRecruitService
  */
 @Repository
 public class ManagedRepository {

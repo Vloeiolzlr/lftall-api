@@ -11,8 +11,8 @@ import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.MemberDtos.OrgHideBody;
-import com.lftall.org.OrgService;
-import com.lftall.org.OrgService.HideTarget;
+import com.lftall.org.OrgAdminService;
+import com.lftall.org.OrgAdminService.HideTarget;
 
 /**
  * 관리자 구단 숨기기 · 다시 보이기 (#193) — {id} = 구단 계정 회원 id. 모든 관리자.
@@ -22,11 +22,11 @@ import com.lftall.org.OrgService.HideTarget;
 @Service
 public class OrgHideService {
 
-	private final OrgService orgs;
+	private final OrgAdminService orgs;
 	private final AuditLog audit;
 	private final ApplicationEventPublisher events;
 
-	public OrgHideService(OrgService orgs, AuditLog audit, ApplicationEventPublisher events) {
+	public OrgHideService(OrgAdminService orgs, AuditLog audit, ApplicationEventPublisher events) {
 		this.orgs = orgs;
 		this.audit = audit;
 		this.events = events;

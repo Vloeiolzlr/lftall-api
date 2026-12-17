@@ -65,15 +65,17 @@ public class ClanManageService {
 	private final ClanRepository clans;
 	private final ClanManageRepository manage;
 	private final ClanService profiles;
+	private final ClanForms forms;
 	private final ApplicationEventPublisher events;
 	private final DiscordServerChecker discord;
 
 	public ClanManageService(ClanRepository clans, ClanManageRepository manage, ClanService profiles,
-			ApplicationEventPublisher events, DiscordServerChecker discord) {
+			ClanForms forms, ApplicationEventPublisher events, DiscordServerChecker discord) {
 		this.clans = clans;
 		this.manage = manage;
 		this.events = events;
 		this.profiles = profiles;
+		this.forms = forms;
 		this.discord = discord;
 	}
 
@@ -135,7 +137,7 @@ public class ClanManageService {
 			manage.updateSchedule(clan.id(), max(s.schedule(), 200, "정기 활동(schedule)"));
 		}
 		if (s.logoUrl() != null) { // #118
-			clans.updateLogo(clan.id(), profiles.logo(s.logoUrl(), clan.logoUrl(), viewer.userId()));
+			clans.updateLogo(clan.id(), forms.logo(s.logoUrl(), clan.logoUrl(), viewer.userId()));
 		}
 
 		// 모집 (운영진도)

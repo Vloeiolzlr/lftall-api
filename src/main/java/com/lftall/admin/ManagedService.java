@@ -35,7 +35,7 @@ import com.lftall.admin.ManagedRepository.TargetClan;
 import com.lftall.auth.User;
 import com.lftall.clan.ClanDtos.ClanProfile;
 import com.lftall.clan.ClanDtos.ManagedClanForm;
-import com.lftall.clan.ClanService;
+import com.lftall.clan.ManagedClanService;
 import com.lftall.clan.ClanStatus;
 import com.lftall.clan.ManagedRecruitService;
 import com.lftall.clan.RecruitDtos.ManagedRecruit;
@@ -44,7 +44,7 @@ import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.org.OrgDtos;
-import com.lftall.org.OrgService;
+import com.lftall.org.OrgAdminService;
 import com.lftall.player.ManagedPlayerService;
 import com.lftall.player.ManagedPlayerService.Handed;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
@@ -82,14 +82,14 @@ import com.lftall.posting.PostingService;
 public class ManagedService {
 
 	private final ManagedRepository repo;
-	private final OrgService orgs;
+	private final OrgAdminService orgs;
 	private final PostingService postings;
-	private final ClanService clans;
+	private final ManagedClanService clans;
 	private final ManagedRecruitService recruits;
 	private final ManagedPlayerService players;
 	private final AuditLog audit;
 
-	public ManagedService(ManagedRepository repo, OrgService orgs, PostingService postings, ClanService clans,
+	public ManagedService(ManagedRepository repo, OrgAdminService orgs, PostingService postings, ManagedClanService clans,
 			ManagedRecruitService recruits, ManagedPlayerService players, AuditLog audit) {
 		this.repo = repo;
 		this.orgs = orgs;

@@ -41,10 +41,12 @@ import com.lftall.war.WarDtos.RescheduleForm;
 public class WarController {
 
 	private final WarService wars;
+	private final WarResultService results;
 	private final WarRequestService requests;
 
-	public WarController(WarService wars, WarRequestService requests) {
+	public WarController(WarService wars, WarResultService results, WarRequestService requests) {
 		this.wars = wars;
+		this.results = results;
 		this.requests = requests;
 	}
 
@@ -83,7 +85,7 @@ public class WarController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void report(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
 			@RequestBody ReportForm form) {
-		wars.report(id, me, form);
+		results.report(id, me, form);
 	}
 
 	@PostMapping("/api/clan-wars/{id}/reschedule")
