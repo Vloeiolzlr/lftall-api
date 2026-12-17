@@ -5,12 +5,13 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import com.lftall.notification.Notifier;
 
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import com.lftall.inbox.RequestEvents;
 
 /**
  * 대전 게시판 예약 작업 — 기본 5분마다 (lftall.jobs.board-interval)
@@ -25,23 +26,23 @@ public class BoardJob {
 	private static final Logger log = LoggerFactory.getLogger(BoardJob.class);
 
 	private final BoardRepository board;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
-	public BoardJob(BoardRepository board, Notifier notifier) {
+	public BoardJob(BoardRepository board, ApplicationEventPublisher events) {
 		this.board = board;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	@Scheduled(initialDelayString = "PT1M", fixedDelayString = "${lftall.jobs.board-interval:PT5M}")
 	@SchedulerLock(name = "board", lockAtMostFor = "PT4M")
 	public void run() {
-		notifier.requestsClosed(board.closePastRequests(), null);
+		events.publishEvent(new RequestEvents.Closed(board.closePastRequests(), null));
 		int closed = board.closePastPosts();
 		if (closed > 0) {
 			log.info("경기 시각이 지난 대전 게시판 글 {}건을 내렸습니다", closed);
 		}
 		List<UUID> expired = board.closeExpiredRequests();
-		notifier.requestsClosed(expired, null);
+		events.publishEvent(new RequestEvents.Closed(expired, null));
 		if (!expired.isEmpty()) {
 			log.info("답이 없던 대전 게시판 신청 {}건을 마감했습니다", expired.size());
 		}

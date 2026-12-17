@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -41,7 +42,7 @@ import com.lftall.common.Codes.Game;
 import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
-import com.lftall.notification.Notifier;
+import com.lftall.inbox.RequestEvents;
 import com.lftall.upload.FileStorage;
 import com.lftall.site.AdminIps;
 
@@ -87,15 +88,16 @@ public class RecruitService {
 	private final ClanManageRepository manage;
 	private final JoinRequestRepository joins;
 	private final FileStorage storage;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
 
 	public RecruitService(RecruitRepository recruits, ClanRepository clans, ClanManageRepository manage,
-			JoinRequestRepository joins, FileStorage storage, Notifier notifier, JsonMapper json, AdminIps adminIps) {
+			JoinRequestRepository joins, FileStorage storage,
+					ApplicationEventPublisher events, JsonMapper json, AdminIps adminIps) {
 		this.adminIps = adminIps;
 		this.recruits = recruits;
 		this.json = json;
-		this.notifier = notifier;
+		this.events = events;
 		this.clans = clans;
 		this.manage = manage;
 		this.joins = joins;
@@ -169,7 +171,7 @@ public class RecruitService {
 	public void delete(String clanId, String recruitId, AuthSession viewer) {
 		RecruitRow r = ownRecruit(staffClan(clanId, viewer), recruitId);
 		recruits.delete(r.id());
-		notifier.requestsClosed(recruits.closePendingJoins(r.id()), viewer.userId());
+		events.publishEvent(new RequestEvents.Closed(recruits.closePendingJoins(r.id()), viewer.userId()));
 	}
 
 	/** GET /api/clans/{clanId}/recruits?status=ALL|DRAFT|OPEN|CLOSED — 클랜 관리 · 모집 글 탭 */
@@ -290,8 +292,8 @@ public class RecruitService {
 		String position = profile.map(ClanRepository.Player::position).orElse("");
 		String tier = profile.map(ClanRepository.Player::tier).orElse("");
 		try {
-			notifier.requestReceived(
-					joins.insertRecruit(c.id(), r.id(), me, position, tier, message, List.copyOf(interest)), me);
+			events.publishEvent(new RequestEvents.Received(
+					joins.insertRecruit(c.id(), r.id(), me, position, tier, message, List.copyOf(interest)), me));
 		}
 		catch (DuplicateKeyException e) {
 			throw new ApiException(HttpStatus.CONFLICT, "JOIN_REQUEST_PENDING", "이 모집 글에 대기 중인 가입 신청이 있습니다");

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,7 +18,6 @@ import com.lftall.inbox.InboxDtos.InboxCount;
 import com.lftall.inbox.InboxDtos.InboxItem;
 import com.lftall.inbox.InboxRepository.ActionRow;
 import com.lftall.inbox.InboxRepository.ItemRow;
-import com.lftall.notification.Notifier;
 
 /**
  * 신청함 (2026-10-12 결정, #31)
@@ -35,13 +35,14 @@ public class InboxService {
 	private final InboxRepository inbox;
 	private final BoardService board;
 	private final ClanJoinService joins;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
-	public InboxService(InboxRepository inbox, BoardService board, ClanJoinService joins, Notifier notifier) {
+	public InboxService(InboxRepository inbox, BoardService board, ClanJoinService joins,
+			ApplicationEventPublisher events) {
 		this.inbox = inbox;
 		this.board = board;
 		this.joins = joins;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	/** GET /api/inbox */
@@ -77,11 +78,11 @@ public class InboxService {
 			case "MATCH" -> {
 				inbox.decide(r.id(), "ACCEPTED");
 				board.acceptMatch(r.boardPostId(), r.fromTeamId(), r.message(), viewer.userId());
-				notifier.requestAccepted(r.id(), viewer.userId());
+				events.publishEvent(new RequestEvents.Accepted(r.id(), viewer.userId()));
 			}
 			default -> {
 				inbox.decide(r.id(), "ACCEPTED");
-				notifier.requestAccepted(r.id(), viewer.userId());
+				events.publishEvent(new RequestEvents.Accepted(r.id(), viewer.userId()));
 			}
 		}
 		inbox.setDecider(r.id(), viewer.userId());
@@ -96,7 +97,7 @@ public class InboxService {
 		}
 		else {
 			inbox.decide(r.id(), "DECLINED");
-			notifier.requestsClosed(List.of(r.id()), viewer.userId());
+			events.publishEvent(new RequestEvents.Closed(List.of(r.id()), viewer.userId()));
 		}
 		inbox.setDecider(r.id(), viewer.userId());
 	}

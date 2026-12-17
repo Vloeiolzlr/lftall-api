@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -34,7 +35,8 @@ import com.lftall.board.BoardRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
+import com.lftall.inbox.RequestEvents;
+import com.lftall.war.WarEvents;
 import com.lftall.war.WarRules;
 import com.lftall.war.WarRules.Rules;
 import com.lftall.war.WarService;
@@ -65,13 +67,13 @@ public class BoardService {
 	private final BoardRepository board;
 	private final WarService wars;
 	private final JsonMapper json;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
-	public BoardService(BoardRepository board, WarService wars, JsonMapper json, Notifier notifier) {
+	public BoardService(BoardRepository board, WarService wars, JsonMapper json, ApplicationEventPublisher events) {
 		this.board = board;
 		this.wars = wars;
 		this.json = json;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	// ─────────── 목록 · 보는 사람 ───────────
@@ -235,13 +237,13 @@ public class BoardService {
 			board.update(p.id(), d.league(), d.title(), d.needs(), d.startsAt(), d.format(), d.body(), d.roster(),
 					d.minTier(), null);
 		}
-		notifier.postEdited(p.id(), me);
+		events.publishEvent(new RequestEvents.PostEdited(p.id(), me));
 	}
 
 	/** POST /api/board/{id}/close — 작성자만. 받은 대기 신청은 CLOSED (신청자에게 마감 알림) */
 	@Transactional
 	public void close(String id, AuthSession viewer) {
-		notifier.requestsClosed(board.close(authored(id, viewer).id()), viewer.userId());
+		events.publishEvent(new RequestEvents.Closed(board.close(authored(id, viewer).id()), viewer.userId()));
 	}
 
 	/** 검사를 마친 글 내용 (roster · mercTier 는 JSON) */
@@ -380,8 +382,9 @@ public class BoardService {
 		payload.put("league", league);
 		payload.put("promo", promo);
 		payload.put("roster", board.roster(ours.id()));
-		notifier.requestReceived(board.insertRequest("MATCH", p.id(), me, ours.id(), null, p.clanId(), null, message,
-				json.writeValueAsString(payload), p.startsAt()), me);
+		events.publishEvent(new RequestEvents.Received(
+				board.insertRequest("MATCH", p.id(), me, ours.id(), null, p.clanId(), null, message,
+				json.writeValueAsString(payload), p.startsAt()), me));
 	}
 
 	private void applyMerc(PostRow p, UUID me, String position, String message) {
@@ -401,8 +404,9 @@ public class BoardService {
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("position", pos);
 		payload.put("tier", tier == null ? "" : tier);
-		notifier.requestReceived(board.insertRequest("MERC", p.id(), me, null, null, p.clanId(), pos, message,
-				json.writeValueAsString(payload), p.startsAt()), me);
+		events.publishEvent(new RequestEvents.Received(
+				board.insertRequest("MERC", p.id(), me, null, null, p.clanId(), pos, message,
+				json.writeValueAsString(payload), p.startsAt()), me));
 	}
 
 	private void applyOffer(PostRow p, UUID me, String message) {
@@ -410,8 +414,9 @@ public class BoardService {
 		Map<String, Object> payload = new LinkedHashMap<>();
 		payload.put("league", boardLeague(ours));
 		payload.put("roster", board.roster(ours.id()));
-		notifier.requestReceived(board.insertRequest("OFFER", p.id(), me, ours.id(), p.authorUserId(), null, null,
-				message, json.writeValueAsString(payload), p.startsAt()), me);
+		events.publishEvent(new RequestEvents.Received(
+				board.insertRequest("OFFER", p.id(), me, ours.id(), p.authorUserId(), null, null,
+				message, json.writeValueAsString(payload), p.startsAt()), me));
 	}
 
 	/** 클랜으로 신청하는 글(상대 구함 · 용병 지원): 그 게임 · 서버 팀을 다루는 사람만, 글쓴 클랜이면 안 됨 */
@@ -468,8 +473,8 @@ public class BoardService {
 			msg = msg.substring(0, WAR_MESSAGE_MAX);
 		}
 		UUID warId = wars.create(ours.id(), author.id(), p.startsAt(), p.format(), msg, promo, true, p.id());
-		notifier.requestsClosed(board.close(p.id()), actor);
-		notifier.warScheduled(warId, actor);
+		events.publishEvent(new RequestEvents.Closed(board.close(p.id()), actor));
+		events.publishEvent(new WarEvents.Scheduled(warId, actor));
 		return warId;
 	}
 
