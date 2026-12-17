@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
-import com.lftall.board.BoardService;
+import com.lftall.board.BoardApplyService;
 import com.lftall.clan.ClanJoinService;
 import com.lftall.common.error.ApiException;
 import com.lftall.inbox.InboxDtos.Detail;
@@ -35,11 +35,11 @@ import com.lftall.inbox.InboxRepository.ItemRow;
 public class InboxService {
 
 	private final InboxRepository inbox;
-	private final BoardService board;
+	private final BoardApplyService board;
 	private final ClanJoinService joins;
 	private final ApplicationEventPublisher events;
 
-	public InboxService(InboxRepository inbox, BoardService board, ClanJoinService joins,
+	public InboxService(InboxRepository inbox, BoardApplyService board, ClanJoinService joins,
 			ApplicationEventPublisher events) {
 		this.inbox = inbox;
 		this.board = board;
