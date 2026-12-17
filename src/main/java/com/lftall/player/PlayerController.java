@@ -1,7 +1,6 @@
 package com.lftall.player;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -18,11 +17,14 @@ import org.springframework.web.bind.annotation.RestController;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.ListSort;
 import com.lftall.player.PlayerDtos.OffersBody;
+import com.lftall.player.PlayerDtos.PlayerPatch;
 import com.lftall.player.PlayerDtos.PlayerProfile;
 import com.lftall.player.PlayerDtos.PlayerSummary;
 import com.lftall.translate.Translated;
 import com.lftall.translate.TranslationRepository.Target;
 import com.lftall.translate.TranslationService;
+
+import jakarta.validation.Valid;
 
 /**
  * GET   /api/players              → PlayerSummary[] (선수 찾기 목록, 누구나. 최대 500줄, 필터는 화면에서)
@@ -60,10 +62,10 @@ public class PlayerController {
 	}
 
 	// PATCH 는 SecurityConfig 에서 로그인 필요 → me 는 항상 있음
-	// 보낸 키 / 안 보낸 키를 구분하려고 Map 으로 받음 (null 을 보내면 지움)
+	// 보낸 칸만 바꿈 (null 을 보내면 지움) — PlayerPatch · Patch (#205)
 	@PatchMapping("/{id}")
 	public PlayerProfile update(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
-			@RequestBody Map<String, Object> body) {
+			@Valid @RequestBody PlayerPatch body) {
 		return players.update(id, me, body);
 	}
 

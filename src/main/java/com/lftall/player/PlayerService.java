@@ -25,11 +25,13 @@ import com.lftall.character.CharacterRepository;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.ListSort;
+import com.lftall.common.Patch;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
 import com.lftall.player.PlayerDtos.PlayerAward;
 import com.lftall.player.PlayerDtos.PlayerLink;
+import com.lftall.player.PlayerDtos.PlayerPatch;
 import com.lftall.player.PlayerDtos.PlayerProfile;
 import com.lftall.player.PlayerDtos.PlayerSummary;
 import com.lftall.player.PlayerDtos.SubTier;
@@ -39,9 +41,6 @@ import com.lftall.upload.FileStorage;
 import com.lftall.site.AdminIps;
 import com.lftall.translate.TranslationRepository.Target;
 import com.lftall.translate.TranslationService;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 선수 프로필 (2026-10-11 결정, #9)
@@ -61,7 +60,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class PlayerService {
 
-	private static final int MAX_ITEMS = 30; // 팀 이력 · 성적 · 링크 · 다른 포지션 티어 각각
 	private static final int LIST_LIMIT = 500; // 선수 찾기 목록 최대 인원 (화면에서 거름)
 	private static final int MAX_CHARACTERS = 3; // 주요 요원 · 영웅 · 챔피언 (#163)
 	private static final int MIN_AGE = 14; // 대신 등록할 수 있는 나이 (14세 미만은 법정대리인 동의 필요)
@@ -70,17 +68,15 @@ public class PlayerService {
 	private final AdminIps adminIps;
 	private final CharacterRepository characters;
 	private final FileStorage storage;
-	private final JsonMapper json;
 	private final TranslationService translations;
 
 	public PlayerService(PlayerRepository players, CharacterRepository characters, FileStorage storage,
-			JsonMapper json, AdminIps adminIps, TranslationService translations) {
+			AdminIps adminIps, TranslationService translations) {
 		this.adminIps = adminIps;
 		this.translations = translations;
 		this.players = players;
 		this.characters = characters;
 		this.storage = storage;
-		this.json = json;
 	}
 
 	/**
@@ -152,7 +148,7 @@ public class PlayerService {
 
 	/** PATCH /api/players/{id} — PlayerProfile 일부. 보낸 키만 바꾸고, null · 빈 문자열은 지움 */
 	@Transactional
-	public PlayerProfile update(String id, AuthSession viewer, Map<String, Object> body) {
+	public PlayerProfile update(String id, AuthSession viewer, PlayerPatch body) {
 		PlayerData p = findOwned(id, viewer);
 		save(p, body, p.userId);
 		return toProfile(players.findById(p.id).orElseThrow(), viewer, true);
@@ -166,7 +162,7 @@ public class PlayerService {
 
 	/** 관리자 회원 관리 — 회원 PATCH 와 같은 칸 · 같은 검사, 사진은 지우기만 (#100) */
 	@Transactional
-	public PlayerProfile adminUpdate(UUID userId, Map<String, Object> body) {
+	public PlayerProfile adminUpdate(UUID userId, PlayerPatch body) {
 		PlayerData p = players.findByUserId(userId).orElseThrow(ApiException::notFound);
 		save(p, body, null);
 		return toProfile(players.findById(p.id).orElseThrow(), null, true);
@@ -187,16 +183,16 @@ public class PlayerService {
 
 	/** 만들기. body = PlayerProfile 과 같은 키 + contact · permissionNote · ageConfirmed. adminUserId = 사진 올린 사람 */
 	@Transactional
-	public ManagedPlayer managedCreate(Map<String, Object> body, UUID adminUserId) {
-		if (!Boolean.TRUE.equals(body.get("ageConfirmed"))) {
+	public ManagedPlayer managedCreate(PlayerPatch body, UUID adminUserId) {
+		if (!Boolean.TRUE.equals(body.ageConfirmed())) {
 			throw invalid("만 14세 이상인지 확인해 주세요 (ageConfirmed)");
 		}
-		String nick = text(body, "nickname", 30);
+		String nick = text(body.nickname());
 		if (nick == null) {
 			throw invalid("닉네임을 입력해 주세요");
 		}
 		String note = permissionNote(body);
-		String contact = text(body, "contact", 200);
+		String contact = text(body.contact());
 		PlayerData p = players.findById(players.insertManaged(nick, note)).orElseThrow();
 		save(p, body, adminUserId);
 		players.setManagedExtra(p.id, contact, note);
@@ -205,10 +201,10 @@ public class PlayerService {
 
 	/** 고치기. 보낸 키만 바꿈 (contact · permissionNote 도). 허락 메모는 비울 수 없음 */
 	@Transactional
-	public ManagedPlayer managedUpdate(UUID id, Map<String, Object> body, UUID adminUserId) {
+	public ManagedPlayer managedUpdate(UUID id, PlayerPatch body, UUID adminUserId) {
 		PlayerData p = players.lockManaged(id).orElseThrow(ApiException::notFound);
-		String note = body.containsKey("permissionNote") ? permissionNote(body) : p.permissionNote;
-		String contact = body.containsKey("contact") ? text(body, "contact", 200) : p.contact;
+		String note = Patch.sent(body.permissionNote()) ? permissionNote(body) : p.permissionNote;
+		String contact = Patch.sent(body.contact()) ? text(body.contact()) : p.contact;
 		save(p, body, adminUserId);
 		players.setManagedExtra(p.id, contact, note);
 		return managedGet(p.id);
@@ -258,8 +254,8 @@ public class PlayerService {
 		return new ManagedPlayer(toProfile(p, null, true), p.permissionNote, p.createdAt);
 	}
 
-	private static String permissionNote(Map<String, Object> body) {
-		String note = text(body, "permissionNote", 500);
+	private static String permissionNote(PlayerPatch body) {
+		String note = text(body.permissionNote());
 		if (note == null) {
 			throw invalid("허락받은 곳 · 날짜를 허락 메모(permissionNote)에 적어 주세요");
 		}
@@ -270,10 +266,10 @@ public class PlayerService {
 	 * 보낸 키만 바꾸고 저장. uploader = 새 사진을 올렸어야 하는 사람 (본인 · 대신 등록한 관리자),
 	 * null = 관리자 회원 수정 (사진은 지우기만)
 	 */
-	private void save(PlayerData p, Map<String, Object> body, UUID uploader) {
+	private void save(PlayerData p, PlayerPatch b, UUID uploader) {
 		String oldGame = p.game;
-		if (body.containsKey("nickname")) {
-			String nick = text(body, "nickname", 30);
+		Patch.ifSent(b.nickname(), v -> {
+			String nick = text(v);
 			if (nick == null) {
 				throw invalid("닉네임을 입력해 주세요");
 			}
@@ -281,27 +277,25 @@ public class PlayerService {
 				throw nicknameTaken();
 			}
 			p.nickname = nick;
-		}
-		if (body.containsKey("realName")) p.realName = text(body, "realName", 30);
-		if (body.containsKey("birthYear")) p.birthYear = birthYear(body.get("birthYear"));
-		if (body.containsKey("gameTitle")) {
-			String v = text(body, "gameTitle", 30);
-			p.game = v == null ? null : Game.parse(v).orElseThrow(() -> invalid("게임(gameTitle)을 확인해 주세요")).name();
-		}
-		if (body.containsKey("roles")) p.roles = roles(body.get("roles"));
-		if (body.containsKey("position")) p.position = text(body, "position", 30);
-		if (body.containsKey("subPositions")) p.subPositions = text(body, "subPositions", 100);
-		if (body.containsKey("currentTier")) p.currentTier = text(body, "currentTier", 30);
-		if (body.containsKey("tierDivision")) p.tierDivision = text(body, "tierDivision", 10);
-		if (body.containsKey("rankPoints")) p.rankPoints = rankPoints(body.get("rankPoints"));
-		if (body.containsKey("rankServer")) p.rankServer = text(body, "rankServer", 10);
-		if (body.containsKey("subTiers")) p.subTiers = items(body, "subTiers", SubTier[].class);
-		if (body.containsKey("staffPosition")) p.staffPosition = text(body, "staffPosition", 30);
-		if (body.containsKey("staffCareer")) p.staffCareer = text(body, "staffCareer", 100);
-		if (body.containsKey("staffNote")) p.staffNote = text(body, "staffNote", 300);
-		if (body.containsKey("picks")) p.picks = text(body, "picks", 100); // 예전 웹 (#163 전) — 다음 자동 갱신 때 옮김
-		if (body.containsKey("characters")) {
-			p.characters = pickCharacters(body.get("characters"), p.game);
+		});
+		Patch.ifSent(b.realName(), v -> p.realName = text(v));
+		Patch.ifSent(b.birthYear(), v -> p.birthYear = v);
+		Patch.ifSent(b.gameTitle(), v -> p.game = text(v) == null ? null
+				: Game.parse(text(v)).orElseThrow(() -> invalid("게임(gameTitle)을 확인해 주세요")).name());
+		Patch.ifSent(b.roles(), v -> p.roles = roles(v));
+		Patch.ifSent(b.position(), v -> p.position = text(v));
+		Patch.ifSent(b.subPositions(), v -> p.subPositions = text(v));
+		Patch.ifSent(b.currentTier(), v -> p.currentTier = text(v));
+		Patch.ifSent(b.tierDivision(), v -> p.tierDivision = text(v));
+		Patch.ifSent(b.rankPoints(), v -> p.rankPoints = v);
+		Patch.ifSent(b.rankServer(), v -> p.rankServer = text(v));
+		Patch.ifSent(b.subTiers(), v -> p.subTiers = items(v, "subTiers"));
+		Patch.ifSent(b.staffPosition(), v -> p.staffPosition = text(v));
+		Patch.ifSent(b.staffCareer(), v -> p.staffCareer = text(v));
+		Patch.ifSent(b.staffNote(), v -> p.staffNote = text(v));
+		Patch.ifSent(b.picks(), v -> p.picks = text(v)); // 예전 웹 (#163 전) — 다음 자동 갱신 때 옮김
+		if (Patch.sent(b.characters())) {
+			p.characters = pickCharacters(b.characters().value(), p.game);
 		}
 		else if (!Objects.equals(oldGame, p.game)) {
 			// 게임이 바뀌면 그 게임 캐릭터가 아님. 아직 안 옮긴 예전 글(null)은 새 게임 목록으로 옮기게 그대로 둠
@@ -310,41 +304,34 @@ public class PlayerService {
 		else if (p.characters != null && !p.characters.isEmpty()) {
 			p.characters = activeOnly(p.game, p.characters); // 관리자가 지운 캐릭터는 저장할 때 빠짐
 		}
-		if (body.containsKey("peakTier")) p.peakTier = text(body, "peakTier", 100);
-		if (body.containsKey("level")) {
-			String v = text(body, "level", 10);
-			if (v != null && !v.equals("PRO") && !v.equals("AMATEUR")) {
+		Patch.ifSent(b.peakTier(), v -> p.peakTier = text(v));
+		Patch.ifSent(b.level(), v -> {
+			String level = text(v);
+			if (level != null && !level.equals("PRO") && !level.equals("AMATEUR")) {
 				throw invalid("레벨(level)은 PRO · AMATEUR 중 하나입니다");
 			}
-			p.level = v;
-		}
-		if (body.containsKey("region")) {
-			String v = text(body, "region", 10);
-			p.region = v == null ? null : Region.parse(v).orElseThrow(() -> invalid("지역(region)을 확인해 주세요")).name();
-		}
-		if (body.containsKey("career")) p.career = text(body, "career", 100);
-		if (body.containsKey("bio")) {
-			// 편집기 HTML 정리 · 보이는 글자 수 (#136). 태그 포함 전체 길이는 RichText 가 따로 막음
-			p.bio = RichText.clean(text(body, "bio", Integer.MAX_VALUE), 2000, "bio");
-		}
-		if (body.containsKey("teamHistory")) p.teamHistory = items(body, "teamHistory", TeamHistoryEntry[].class);
-		if (body.containsKey("awards")) p.awards = items(body, "awards", PlayerAward[].class);
-		if (body.containsKey("links")) p.links = items(body, "links", PlayerLink[].class);
-		if (body.containsKey("avatarUrl")) {
-			p.avatarUrl = uploadUrl(body, "avatarUrl", "AVATAR", p.avatarUrl, uploader);
-		}
-		if (body.containsKey("highlightThumbUrl")) {
-			p.highlightThumbUrl = uploadUrl(body, "highlightThumbUrl", "HIGHLIGHT", p.highlightThumbUrl, uploader);
-		}
-		if (body.containsKey("openToOffers")) {
-			if (!(body.get("openToOffers") instanceof Boolean on)) {
+			p.level = level;
+		});
+		Patch.ifSent(b.region(), v -> p.region = text(v) == null ? null
+				: Region.parse(text(v)).orElseThrow(() -> invalid("지역(region)을 확인해 주세요")).name());
+		Patch.ifSent(b.career(), v -> p.career = text(v));
+		// 편집기 HTML 정리 · 보이는 글자 수 (#136). 태그 포함 전체 길이는 RichText 가 따로 막음
+		Patch.ifSent(b.bio(), v -> p.bio = RichText.clean(text(v), 2000, "bio"));
+		Patch.ifSent(b.teamHistory(), v -> p.teamHistory = items(v, "teamHistory"));
+		Patch.ifSent(b.awards(), v -> p.awards = items(v, "awards"));
+		Patch.ifSent(b.links(), v -> p.links = items(v, "links"));
+		Patch.ifSent(b.avatarUrl(), v -> p.avatarUrl = uploadUrl(v, "AVATAR", p.avatarUrl, uploader));
+		Patch.ifSent(b.highlightThumbUrl(),
+				v -> p.highlightThumbUrl = uploadUrl(v, "HIGHLIGHT", p.highlightThumbUrl, uploader));
+		Patch.ifSent(b.openToOffers(), v -> {
+			if (v == null) {
 				throw invalid("openToOffers 는 true · false 입니다");
 			}
-			p.openToOffers = on;
-		}
+			p.openToOffers = v;
+		});
 		p.subPositions = subPositions(p.position, p.subPositions);
 		rank(p);
-		// playerId · views · updatedAt · isNew · clan · discord · managed 는 보내도 무시 (contact · permissionNote 는 대신 등록에서)
+		// contact · permissionNote · ageConfirmed 는 대신 등록에서만 씀 (managedCreate · managedUpdate)
 
 		if (p.managed && p.birthYear != null && Year.now(ZoneOffset.UTC).getValue() - p.birthYear < MIN_AGE) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "UNDER_14", "만 14세 미만은 대신 등록할 수 없습니다");
@@ -420,15 +407,15 @@ public class PlayerService {
 	// ─────────── 주요 요원 · 영웅 · 챔피언 (#163) ───────────
 
 	/** PATCH characters: 그 게임 목록의 id 최대 3개 (겹치면 한 번). 없는 id → 400 INVALID_CHARACTER, 지운 캐릭터는 조용히 뺌 */
-	private List<String> pickCharacters(Object value, String game) {
-		if (value == null) {
+	private List<String> pickCharacters(List<String> list, String game) {
+		if (list == null) {
 			return new ArrayList<>();
 		}
-		if (!(value instanceof List<?> list) || list.stream().anyMatch(v -> !(v instanceof String))) {
+		if (list.contains(null)) {
 			throw invalid("characters 는 캐릭터 id 목록입니다");
 		}
 		LinkedHashSet<String> ids = new LinkedHashSet<>();
-		list.forEach(v -> ids.add(((String) v).trim()));
+		list.forEach(v -> ids.add(v.trim()));
 		if (ids.size() > MAX_CHARACTERS) {
 			throw invalid("주요 캐릭터는 " + MAX_CHARACTERS + "개까지 고를 수 있습니다");
 		}
@@ -530,8 +517,8 @@ public class PlayerService {
 	}
 
 	/** 사진 url: 그대로면 통과, 바뀌었으면 uploader 가 이 용도로 올린 공개 파일인지 확인. uploader 없음(관리자 회원 수정) = 지우기만 */
-	private String uploadUrl(Map<String, Object> body, String key, String purpose, String current, UUID uploader) {
-		String url = text(body, key, 500);
+	private String uploadUrl(String value, String purpose, String current, UUID uploader) {
+		String url = text(value);
 		if (url == null || url.equals(current)) {
 			return url;
 		}
@@ -564,19 +551,18 @@ public class PlayerService {
 		return out.isEmpty() ? null : String.join(" · ", out);
 	}
 
-	private static String text(Map<String, Object> body, String key, int maxLength) {
-		Object v = body.get(key);
+	/** 앞뒤 공백을 지우고, 빈 글자는 null (= 지움). 길이는 PlayerPatch 의 @Size 가 봄 */
+	private static String text(String v) {
 		if (v == null) {
 			return null;
 		}
-		if (!(v instanceof String s)) {
-			throw invalid(key + " 값을 확인해 주세요");
-		}
-		String t = s.strip();
-		if (t.length() > maxLength) {
-			throw invalid(key + " 는 " + maxLength + "자까지입니다");
-		}
+		String t = v.strip();
 		return t.isEmpty() ? null : t;
+	}
+
+	/** 보낸 칸의 글자 (안 보냈으면 null) */
+	private static String text(Patch<String> v) {
+		return v == null ? null : text(v.value());
 	}
 
 	// ─────────── 랭크 점수 · 서버 (#187) ───────────
@@ -610,55 +596,29 @@ public class PlayerService {
 		}
 	}
 
-	private static Integer rankPoints(Object v) {
-		if (v == null) {
-			return null;
-		}
-		if (!(v instanceof Number n) || n.doubleValue() != n.intValue() || n.intValue() < 0 || n.intValue() > 9999) {
-			throw invalid("랭크 점수(rankPoints)는 0~9999 정수입니다");
-		}
-		return n.intValue();
-	}
-
-	private static Integer birthYear(Object v) {
-		if (v == null) {
-			return null;
-		}
-		if (!(v instanceof Number n) || n.doubleValue() != n.intValue() || n.intValue() < 1900 || n.intValue() > 2100) {
-			throw invalid("birthYear 값을 확인해 주세요");
-		}
-		return n.intValue();
-	}
-
-	private static List<String> roles(Object v) {
-		if (!(v instanceof List<?> list) || list.isEmpty()) {
+	private static List<String> roles(List<String> list) {
+		if (list == null || list.isEmpty()) {
 			throw invalid("roles 는 PLAYER · STAFF 중 하나 이상입니다");
 		}
 		var set = new LinkedHashSet<String>();
-		for (Object r : list) {
+		for (String r : list) {
 			if (!"PLAYER".equals(r) && !"STAFF".equals(r)) {
 				throw invalid("roles 는 PLAYER · STAFF 중 하나 이상입니다");
 			}
-			set.add((String) r);
+			set.add(r);
 		}
 		return new ArrayList<>(set);
 	}
 
-	/** JSON 배열 → 목록 (null 이면 빈 목록) */
-	private <T> List<T> items(Map<String, Object> body, String key, Class<T[]> type) {
-		Object v = body.get(key);
+	/** 목록 칸 (null 이면 빈 목록). 개수는 PlayerPatch 의 @Size 가 봄 */
+	private static <T> List<T> items(List<T> v, String key) {
 		if (v == null) {
 			return new ArrayList<>();
 		}
-		if (!(v instanceof List<?> list) || list.size() > MAX_ITEMS) {
-			throw invalid(key + " 는 " + MAX_ITEMS + "개까지의 목록입니다");
-		}
-		try {
-			return new ArrayList<>(List.of(json.convertValue(v, type)));
-		}
-		catch (JacksonException | IllegalArgumentException | NullPointerException e) {
+		if (v.contains(null)) {
 			throw invalid(key + " 값을 확인해 주세요");
 		}
+		return new ArrayList<>(v);
 	}
 
 	private static void need(String v, int maxLength, String name) {
