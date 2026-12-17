@@ -217,7 +217,7 @@ public class RecruitService {
 		RecruitRow r = recruits.find(uuid(id)).orElseThrow(ApiException::notFound);
 		ClanRow c = clans.findById(r.clanId()).orElseThrow(ApiException::notFound);
 		boolean owner = viewer != null && c.status() == ClanStatus.APPROVED
-				&& clans.roleOf(c.id(), viewer.userId()).filter(x -> !"MEMBER".equals(x)).isPresent();
+				&& clans.roleOf(c.id(), viewer.userId()).filter(x -> x != ClanRole.MEMBER).isPresent();
 		boolean live = r.status() == RecruitStatus.OPEN && !r.hidden() && c.status() == ClanStatus.APPROVED;
 		if (!owner && !live) {
 			throw ApiException.notFound();
@@ -515,7 +515,7 @@ public class RecruitService {
 		if (viewer == null) {
 			throw ApiException.unauthorized();
 		}
-		boolean staff = clans.roleOf(c.id(), viewer.userId()).filter(r -> !"MEMBER".equals(r)).isPresent();
+		boolean staff = clans.roleOf(c.id(), viewer.userId()).filter(r -> r != ClanRole.MEMBER).isPresent();
 		if (!staff) {
 			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_CLAN_STAFF", "클랜장 · 운영진만 할 수 있습니다");
 		}

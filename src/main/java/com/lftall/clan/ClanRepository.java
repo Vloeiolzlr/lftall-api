@@ -15,6 +15,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.war.WarKind;
+
 /**
  * clans · clan_teams · clan_members · clan_team_members · clan_reviews 표 읽기 · 쓰기 (SQL 직접).
  * 가입 신청(requests 표)은 JoinRequestRepository.
@@ -35,14 +37,14 @@ public class ClanRepository {
 			String recruitMinTier, TeamStatus status) {
 	}
 
-	record MemberRow(UUID userId, UUID playerId, String nickname, String role, Instant joinedAt) {
+	record MemberRow(UUID userId, UUID playerId, String nickname, ClanRole role, Instant joinedAt) {
 	}
 
 	record TeamMemberRow(UUID userId, String game, String position, String tier, int matches) {
 	}
 
 	/** 확정 경기 한 줄 — mineIsA = 이 클랜 팀이 a 쪽 (final_score 는 a 기준), delta 는 이 클랜 팀 쪽 */
-	record MatchRow(UUID id, String game, boolean mineIsA, boolean won, String oppTag, String oppName, String kind,
+	record MatchRow(UUID id, String game, boolean mineIsA, boolean won, String oppTag, String oppName, WarKind kind,
 			Instant startsAt, String finalScore, Integer delta) {
 	}
 
@@ -118,7 +120,7 @@ public class ClanRepository {
 				WHERE m.clan_id = ?
 				ORDER BY array_position(ARRAY['LEADER', 'STAFF', 'MEMBER'], m.role), m.joined_at""",
 				(rs, i) -> new MemberRow(rs.getObject("user_id", UUID.class), rs.getObject("player_id", UUID.class),
-						rs.getString("nickname"), rs.getString("role"), instant(rs, "joined_at")),
+						rs.getString("nickname"), ClanRole.valueOf(rs.getString("role")), instant(rs, "joined_at")),
 				clanId);
 	}
 
@@ -150,15 +152,15 @@ public class ClanRepository {
 				ORDER BY starts_at DESC, id DESC""",
 				(rs, i) -> new MatchRow(rs.getObject("id", UUID.class), rs.getString("game"),
 						rs.getBoolean("mine_is_a"), rs.getBoolean("won"), rs.getString("opp_tag"),
-						rs.getString("opp_name"), rs.getString("kind"), instant(rs, "starts_at"),
+						rs.getString("opp_name"), WarKind.valueOf(rs.getString("kind")), instant(rs, "starts_at"),
 						rs.getString("final_score"), rs.getObject("delta", Integer.class)),
 				clanId, perTeam);
 	}
 
 	/** 이 클랜에서 내 역할 (LEADER · STAFF · MEMBER), 클랜원이 아니면 빈 값 */
-	public Optional<String> roleOf(UUID clanId, UUID userId) {
+	public Optional<ClanRole> roleOf(UUID clanId, UUID userId) {
 		return jdbc.queryForList("SELECT role FROM clan_members WHERE clan_id = ? AND user_id = ?", String.class,
-				clanId, userId).stream().findFirst();
+				clanId, userId).stream().map(ClanRole::valueOf).findFirst();
 	}
 
 	/** 심사 중 · 인증 클랜의 클랜장이나 운영진인지 */
@@ -257,8 +259,8 @@ public class ClanRepository {
 				Boolean.class, userId, purpose, storageKey));
 	}
 
-	public void insertMember(UUID clanId, UUID userId, String role) {
-		jdbc.update("INSERT INTO clan_members (clan_id, user_id, role) VALUES (?, ?, ?)", clanId, userId, role);
+	public void insertMember(UUID clanId, UUID userId, ClanRole role) {
+		jdbc.update("INSERT INTO clan_members (clan_id, user_id, role) VALUES (?, ?, ?)", clanId, userId, role.name());
 	}
 
 	/** 클랜원 1줄 (가입 승인) — 이미 클랜원이면(다른 팀) 그대로 둠 */
@@ -284,15 +286,15 @@ public class ClanRepository {
 
 	/** 관리자 심사 1건 (NEW). teams = ClanTeamApplication[] · discordCheck = 봇 확인 결과 사본 */
 	public void insertReview(UUID clanId, String teamsJson, String discordCheckJson, UUID applicantUserId) {
-		insertReview(clanId, "NEW", teamsJson, discordCheckJson, applicantUserId);
+		insertReview(clanId, ClanReviewKind.NEW, teamsJson, discordCheckJson, applicantUserId);
 	}
 
 	/** 관리자 심사 1건 — kind NEW (새 클랜) · ADD_TEAM (게임 팀 추가, #55). 클랜마다 대기 심사는 1건 */
-	public void insertReview(UUID clanId, String kind, String teamsJson, String discordCheckJson,
+	public void insertReview(UUID clanId, ClanReviewKind kind, String teamsJson, String discordCheckJson,
 			UUID applicantUserId) {
 		jdbc.update("""
 				INSERT INTO clan_reviews (clan_id, kind, teams, discord_check, applicant_user_id)
-				VALUES (?, ?, ?::jsonb, ?::jsonb, ?)""", clanId, kind, teamsJson, discordCheckJson, applicantUserId);
+				VALUES (?, ?, ?::jsonb, ?::jsonb, ?)""", clanId, kind.name(), teamsJson, discordCheckJson, applicantUserId);
 	}
 
 	/** 대기 중인 심사가 있는지 (새 클랜 · 팀 추가 둘 다) */

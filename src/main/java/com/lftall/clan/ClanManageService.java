@@ -31,6 +31,7 @@ import com.lftall.clan.ClanManageRepository.Target;
 import com.lftall.clan.ClanRepository.ClanRow;
 import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
 import com.lftall.inbox.RequestEvents;
 
@@ -86,7 +87,7 @@ public class ClanManageService {
 					p.tier(), p.createdAt(), p.message(), p.game() == null ? null : Game.valueOf(p.game()).label(),
 					p.warMatches(), p.discord() == null ? "" : p.discord()))
 			.toList();
-		return new ManageView(profiles.get(m.clanId().toString(), viewer), requests, m.role().toLowerCase(),
+		return new ManageView(profiles.get(m.clanId().toString(), viewer), requests, m.role().name().toLowerCase(),
 				m.playerId().toString());
 	}
 
@@ -94,13 +95,13 @@ public class ClanManageService {
 	@Transactional
 	public void update(String id, AuthSession viewer, ClanSettings s) {
 		ClanRow clan = approvedClan(id);
-		String role = staffRole(clan.id(), viewer);
+		ClanRole role = staffRole(clan.id(), viewer);
 		if (s == null) {
 			throw invalid("바꿀 설정을 보내 주세요");
 		}
 		boolean leaderFields = s.name() != null || s.tag() != null || s.intro() != null || s.schedule() != null
 				|| s.logoUrl() != null;
-		if (leaderFields && !"LEADER".equals(role)) {
+		if (leaderFields && role != ClanRole.LEADER) {
 			throw notLeader("이름 · 태그 · 소개 · 정기 활동 · 로고는 클랜장만 바꿀 수 있습니다");
 		}
 
@@ -187,15 +188,15 @@ public class ClanManageService {
 	public void setRole(String id, String playerId, AuthSession viewer, RoleForm f) {
 		ClanRow clan = approvedClan(id);
 		requireLeader(clan.id(), viewer);
-		String role = f == null || f.role() == null ? "" : f.role().strip().toUpperCase();
-		if (!role.equals("STAFF") && !role.equals("MEMBER")) {
+		ClanRole role = Enums.of(ClanRole.class, f == null || f.role() == null ? "" : f.role().strip().toUpperCase());
+		if (role != ClanRole.STAFF && role != ClanRole.MEMBER) {
 			throw invalid("역할(role)은 STAFF · MEMBER 중 하나입니다");
 		}
 		Target t = target(clan.id(), playerId);
-		if ("LEADER".equals(t.role())) {
+		if (t.role() == ClanRole.LEADER) {
 			throw invalid("클랜장 역할은 클랜장 넘기기로만 바꿀 수 있습니다");
 		}
-		if ("STAFF".equals(role) && manage.staffElsewhere(t.userId(), clan.id())) {
+		if (role == ClanRole.STAFF && manage.staffElsewhere(t.userId(), clan.id())) {
 			throw staffElsewhere();
 		}
 		manage.setRole(clan.id(), t.userId(), role);
@@ -205,12 +206,12 @@ public class ClanManageService {
 	@Transactional
 	public void kick(String id, String playerId, AuthSession viewer) {
 		ClanRow clan = approvedClan(id);
-		String role = staffRole(clan.id(), viewer);
+		ClanRole role = staffRole(clan.id(), viewer);
 		Target t = target(clan.id(), playerId);
-		if ("LEADER".equals(t.role())) {
+		if (t.role() == ClanRole.LEADER) {
 			throw invalid("클랜장은 내보낼 수 없습니다");
 		}
-		if ("STAFF".equals(role) && !"MEMBER".equals(t.role())) {
+		if (role == ClanRole.STAFF && t.role() != ClanRole.MEMBER) {
 			throw notLeader("운영진은 클랜원만 내보낼 수 있습니다");
 		}
 		manage.kick(clan.id(), t.userId(), clan.leaderUserId());
@@ -224,9 +225,9 @@ public class ClanManageService {
 			throw ApiException.unauthorized();
 		}
 		ClanRow clan = approvedClan(id);
-		String role = clans.roleOf(clan.id(), viewer.userId())
+		ClanRole role = clans.roleOf(clan.id(), viewer.userId())
 			.orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "NOT_CLAN_MEMBER", "이 클랜의 클랜원이 아닙니다"));
-		if ("LEADER".equals(role)) {
+		if (role == ClanRole.LEADER) {
 			throw new ApiException(HttpStatus.CONFLICT, "LEADER_CANNOT_LEAVE",
 					"클랜장은 탈퇴할 수 없습니다. 클랜장을 넘기거나 클랜을 해체해 주세요");
 		}
@@ -291,13 +292,13 @@ public class ClanManageService {
 	}
 
 	/** 클랜장 · 운영진이면 역할, 아니면 403 NOT_CLAN_STAFF */
-	private String staffRole(UUID clanId, AuthSession viewer) {
-		return clans.roleOf(clanId, viewer.userId()).filter(r -> !"MEMBER".equals(r))
+	private ClanRole staffRole(UUID clanId, AuthSession viewer) {
+		return clans.roleOf(clanId, viewer.userId()).filter(r -> r != ClanRole.MEMBER)
 			.orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "NOT_CLAN_STAFF", "클랜장 · 운영진만 할 수 있습니다"));
 	}
 
 	private void requireLeader(UUID clanId, AuthSession viewer) {
-		if (!"LEADER".equals(staffRole(clanId, viewer))) {
+		if (staffRole(clanId, viewer) != ClanRole.LEADER) {
 			throw notLeader("클랜장만 할 수 있습니다");
 		}
 	}

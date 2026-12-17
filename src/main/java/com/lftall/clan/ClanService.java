@@ -49,6 +49,7 @@ import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.discord.DiscordLinkRepository;
 import com.lftall.upload.FileStorage;
+import com.lftall.war.WarKind;
 import com.lftall.war.WarRules;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -154,7 +155,7 @@ public class ClanService {
 		Player leader = clans.player(me).orElseThrow(ClanService::notPlayer);
 		try {
 			UUID clanId = clans.insertClan(tag, name, intro == null ? "" : intro, serverId, me, logoUrl);
-			clans.insertMember(clanId, me, "LEADER");
+			clans.insertMember(clanId, me, ClanRole.LEADER);
 			var teams = new ArrayList<Map<String, Object>>();
 			for (DivisionForm d : divisions) {
 				UUID teamId = clans.insertTeam(clanId, d.game(), d.server(), me);
@@ -252,7 +253,7 @@ public class ClanService {
 		if (!visible) {
 			throw ApiException.notFound();
 		}
-		Optional<String> myRole = viewer == null ? Optional.empty() : clans.roleOf(clanId, viewer.userId());
+		Optional<ClanRole> myRole = viewer == null ? Optional.empty() : clans.roleOf(clanId, viewer.userId());
 
 		List<TeamRow> teams = clans.teams(clanId);
 		TeamRow main = teams.getFirst(); // 등록할 때 1개 이상 만듦
@@ -262,7 +263,7 @@ public class ClanService {
 			rosterByUser.computeIfAbsent(tm.userId(), k -> new ArrayList<>()).add(tm);
 		}
 
-		String leaderName = members.stream().filter(m -> "LEADER".equals(m.role())).map(MemberRow::nickname)
+		String leaderName = members.stream().filter(m -> m.role() == ClanRole.LEADER).map(MemberRow::nickname)
 			.findFirst().orElse("");
 		var memberList = members.stream().map(m -> member(m, rosterByUser.getOrDefault(m.userId(), List.of()), main))
 			.toList();
@@ -275,7 +276,7 @@ public class ClanService {
 		var recruiting = new Recruiting(main.recruitOpen(), main.recruitWant(), orEmpty(main.recruitMinTier()),
 				orEmpty(c.recruitResponse()), clans.openRecruitId(clanId).map(UUID::toString).orElse(null));
 
-		boolean staff = myRole.filter(r -> !"MEMBER".equals(r)).isPresent();
+		boolean staff = myRole.filter(r -> r != ClanRole.MEMBER).isPresent();
 		Boolean myRequestPending = viewer != null && viewer.role() == User.Role.PLAYER && myRole.isEmpty()
 				&& !c.managed() ? clans.joinPending(clanId, viewer.userId()) : null;
 		int foundedYear = c.foundedYear() != null ? c.foundedYear() : c.createdAt().atZone(ZoneOffset.UTC).getYear();
@@ -381,7 +382,7 @@ public class ClanService {
 				inMain = tm;
 			}
 		}
-		return new ClanMember(m.playerId().toString(), m.nickname(), m.role(),
+		return new ClanMember(m.playerId().toString(), m.nickname(), m.role().name(),
 				inMain == null ? "" : inMain.position(), inMain == null ? "" : inMain.tier(),
 				inMain == null ? 0 : inMain.matches(), m.joinedAt(), games.isEmpty() ? null : games);
 	}
@@ -390,7 +391,7 @@ public class ClanService {
 	private static ClanMatch match(MatchRow m) {
 		String score = m.mineIsA() ? m.finalScore() : WarRules.flip(m.finalScore());
 		return new ClanMatch(m.id().toString(), m.won() ? "W" : "L", new Opponent(m.oppTag(), m.oppName()),
-				"SEASON".equals(m.kind()) ? "시즌 리그" : "매치", Game.valueOf(m.game()).label(), m.startsAt(), score,
+				m.kind() == WarKind.SEASON ? "시즌 리그" : "매치", Game.valueOf(m.game()).label(), m.startsAt(), score,
 				m.delta() == null ? 0 : m.delta());
 	}
 

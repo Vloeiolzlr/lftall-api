@@ -100,7 +100,7 @@ public class ClanDivisionService {
 			team.put("members", 1);
 			team.put("roster", List.of(List.of(leader.nickname(), position, tier)));
 			teams.add(team);
-			clans.insertReview(clan.id(), "ADD_TEAM", json.writeValueAsString(teams), json.writeValueAsString(check),
+			clans.insertReview(clan.id(), ClanReviewKind.ADD_TEAM, json.writeValueAsString(teams), json.writeValueAsString(check),
 					me);
 		}
 		catch (DuplicateKeyException e) { // 확인과 저장 사이에 다른 요청이 먼저 씀
