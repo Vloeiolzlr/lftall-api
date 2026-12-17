@@ -12,10 +12,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.lftall.admin.AdminRepository.Admin;
-import com.lftall.admin.AuditLog;
 import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
+import com.lftall.admin.AuditLog;
+import com.lftall.common.ReviewStatus;
 import com.lftall.common.error.ApiException;
 import com.lftall.tournament.TournamentRepository.AdminRow;
 import com.lftall.tournament.TournamentRepository.Row;
@@ -87,7 +88,7 @@ public class TournamentAdminService {
 	@Transactional
 	public void approve(Admin admin, UUID id, String memo, String ip) {
 		Row t = lock(id);
-		if ("APPROVED".equals(t.status())) {
+		if (t.status() == ReviewStatus.APPROVED) {
 			if (t.editedAt() == null) {
 				throw new ApiException(HttpStatus.CONFLICT, "ALREADY_APPROVED", "이미 승인된 글입니다");
 			}
@@ -104,7 +105,7 @@ public class TournamentAdminService {
 	@Transactional
 	public void reject(Admin admin, UUID id, ReasonBody body, String ip) {
 		Row t = lock(id);
-		if (!"PENDING".equals(t.status())) {
+		if (t.status() != ReviewStatus.PENDING) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_PENDING", "승인 대기 중인 글만 반려할 수 있습니다");
 		}
 		String reason = body.reason().strip();
@@ -156,7 +157,7 @@ public class TournamentAdminService {
 		Row t = a.t();
 		return new AdminTournament(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
 				t.sourceUrl(), t.signupUrl(), t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.conditions(),
-				t.body(), t.cover(), t.images(), t.status(), t.rejectReason(), t.editedAt(), t.hiddenAt() != null,
+				t.body(), t.cover(), t.images(), t.status().name(), t.rejectReason(), t.editedAt(), t.hiddenAt() != null,
 				t.hiddenReason(), t.closed(now), t.canceledAt() != null,
 				new Poster(t.userId().toString(), a.posterName(), a.posterRole()), t.createdAt(), t.updatedAt(),
 				t.organizerName(), t.sponsorName());

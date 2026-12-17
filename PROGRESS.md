@@ -424,6 +424,7 @@
 - [x] 선수 프로필 요청을 Map 대신 DTO 로 — `PATCH /api/players/{id}` · 관리자 회원 프로필 수정의 `player` · `POST/PATCH /api/admin/managed-players` 가 `Map<String, Object>` 대신 `PlayerDtos.PlayerPatch` (record) 를 받음. 새 `common/Patch<T>` 로 "칸 없음(그대로) / null(지움) / 값" 을 구별 (Jackson 역직렬화기 + Bean Validation `ValueExtractor`, `META-INF/services` 등록) → 길이 · 범위 검사는 `Patch<@Size(max = 30) String>` 처럼 DTO 에. 보내는 JSON · 응답 모양 그대로, 모르는 칸은 계속 무시 (웹이 PlayerProfile 통째로 보냄). 바뀐 점: 숫자 · true/false 칸에 글자가 오면 400 `BAD_REQUEST` (예전 `VALIDATION_FAILED`), 길이 초과는 `VALIDATION_FAILED` + `fields`. `PatchTest` (단위), `RankPointsFlowTest` 수정 (#205)
 - [x] 알림을 도메인 이벤트로 나누기 — 서비스 21곳이 부르던 `Notifier` (메서드 38개) 를 없애고, 서비스는 이벤트 record 만 발행 (`ApplicationEventPublisher`): `inbox/RequestEvents` · `war/WarEvents` · `application/ApplicationEvents` · `clan/ClanEvents` · `admin/AdminEvents` · `tournament/TournamentEvents` · `site/NoticeEvents`. 알림은 `notification` 의 리스너 7개 (`RequestNotifications` · `WarNotifications` · `ApplicationNotifications` · `ClanNotifications` · `AdminNotifications` · `TournamentNotifications` · `NoticeNotifications`) 가 만들고, 공통 문구는 `NotificationTexts`. 리스너는 일반 `@EventListener` (같은 트랜잭션) 라서 본 작업이 실패하면 알림도 안 남고, 실제 발송은 지금처럼 `DeliveryJob` 이 커밋 뒤에. 문구 · 받는 사람 · DM/이메일 규칙 · API 응답 그대로 (#207)
 - [x] 복사된 코드 한 곳으로 — 28개 파일에 똑같이 있던 `invalid(message)` (400 `VALIDATION_FAILED`) 는 `ApiException.invalid`, 16개 파일의 `uuid(id)` (틀리면 404) 는 `common/Ids.uuid` 하나로 (호출 코드는 static import 라 그대로, `BannerService` 의 null 을 돌려주는 것만 따로 둠). 선수 · 공고 · 클랜 모집 · 대회 상세의 "주인 · 관리자 계정 · 관리자 IP 가 아니면 조회수 +1" 은 `site/ViewCounter` 로. 에러 코드 · 문구 · 응답 그대로. `IdsTest` (단위) (#209)
+- [x] 상태값 글자를 enum 으로 — DB 상태 칸마다 enum 17개 (`User.Status` 는 원래 있던 것): `AdminStatus` · `ReviewStatus` (구단 인증 · 클랜 심사 · 대회 공통) · `ClanStatus` · `TeamStatus` · `RecruitStatus` · `PostingStatus` · `ApplicationStatus` · `ReportStatus` · `BoardStatus` · `WarState` · `WarRequestStatus` · `DisputeStatus` · `RequestStatus` · `NoticeStatus` · `DeliveryStatus` · `TipStatus`. DB 에서 읽은 행(Row)이 enum 을 들고, 서비스는 `"OPEN".equals(x)` 대신 `x == RecruitStatus.OPEN`. SQL 에 넣을 땐 `.name()`, 응답 DTO 는 지금처럼 글자. 주소의 `?status=` 검사는 `common/Enums.of` (없는 값이면 null). 화면 필터에만 있는 값(HIDDEN · EDITED · EXPIRING · 지원 CANCELED)과 서버 상태 화면의 계산 값(OK · FAILED · OFF/ON/CAPPED)은 그대로 글자. DB · API 응답 · 에러 코드 · 문구 그대로, 마이그레이션 없음 (#211)
 ## 진행 중
 - (없음)
 
@@ -437,6 +438,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-17
-- 한 일: 복사된 invalid · uuid · 조회수 코드를 한 곳으로 (#209)
-- 그 전: 알림을 도메인 이벤트로 나누기 (#207)
-- 남은 것: 설계 점검 다음 후보 — 상태값 enum, 알림 문구를 MessageSource 로
+- 한 일: 상태값 글자를 enum 으로 (#211)
+- 그 전: 복사된 invalid · uuid · 조회수 코드를 한 곳으로 (#209)
+- 남은 것: 설계 점검 다음 후보 — 알림 문구를 MessageSource 로

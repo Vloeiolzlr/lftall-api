@@ -20,7 +20,7 @@ import org.springframework.stereotype.Repository;
 public class NoticeRepository {
 
 	public record Row(UUID id, String kind, String title, String summary, String body, String infoJson,
-			boolean pinned, Instant startAt, Instant endAt, String status, boolean mail, boolean dm, String audience,
+			boolean pinned, Instant startAt, Instant endAt, NoticeStatus status, boolean mail, boolean dm, String audience,
 			Instant sentAt, boolean sendPending, Instant publishedAt, Instant updatedAt) {
 	}
 
@@ -73,12 +73,12 @@ public class NoticeRepository {
 	}
 
 	/** 게시 · 예약 (내용 + 상태 + 알림 잠금) */
-	public void publish(UUID id, Fields f, String status, Instant publishedAt, Instant sentAt, boolean sendPending) {
+	public void publish(UUID id, Fields f, NoticeStatus status, Instant publishedAt, Instant sentAt, boolean sendPending) {
 		jdbc.update("""
 				UPDATE notices SET kind = ?, title = ?, body = ?, pinned = ?, start_at = ?, end_at = ?, mail = ?, dm = ?,
 				                   audience = ?, status = ?, published_at = ?, sent_at = ?, send_pending = ?
 				WHERE id = ?""", f.kind(), f.title(), f.body(), f.pinned(), ts(f.startAt()), ts(f.endAt()), f.mail(),
-				f.dm(), f.audience(), status, ts(publishedAt), ts(sentAt), sendPending, id);
+				f.dm(), f.audience(), status.name(), ts(publishedAt), ts(sentAt), sendPending, id);
 	}
 
 	/** 상단 띠는 하나만 — 다른 게시 중 공지의 띠를 끔 (공지는 계속 게시) */
@@ -211,7 +211,7 @@ public class NoticeRepository {
 	private static Row row(ResultSet rs, int i) throws SQLException {
 		return new Row(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("title"),
 				rs.getString("summary"), rs.getString("body"), rs.getString("info"), rs.getBoolean("pinned"),
-				instant(rs, "start_at"), instant(rs, "end_at"), rs.getString("status"), rs.getBoolean("mail"),
+				instant(rs, "start_at"), instant(rs, "end_at"), NoticeStatus.valueOf(rs.getString("status")), rs.getBoolean("mail"),
 				rs.getBoolean("dm"), rs.getString("audience"), instant(rs, "sent_at"), rs.getBoolean("send_pending"),
 				instant(rs, "published_at"), instant(rs, "updated_at"));
 	}

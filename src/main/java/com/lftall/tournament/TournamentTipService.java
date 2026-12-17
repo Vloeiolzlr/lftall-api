@@ -14,11 +14,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.lftall.admin.AdminRepository.Admin;
-import com.lftall.admin.AuditLog;
 import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
+import com.lftall.admin.AuditLog;
 import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
 import com.lftall.tournament.TournamentAdminService.Poster;
 import com.lftall.tournament.TournamentAdminService.ReasonBody;
@@ -93,7 +94,7 @@ public class TournamentTipService {
 	public List<MyTip> mine(AuthSession me) {
 		TournamentService.requireLogin(me);
 		return repo.mine(me.userId()).stream()
-			.map(t -> new MyTip(t.id().toString(), t.sourceUrl(), t.game(), t.memo(), t.status(),
+			.map(t -> new MyTip(t.id().toString(), t.sourceUrl(), t.game(), t.memo(), t.status().name(),
 					t.tournamentId() == null ? null : t.tournamentId().toString(), t.closeReason(), t.createdAt()))
 			.toList();
 	}
@@ -104,10 +105,11 @@ public class TournamentTipService {
 	@Transactional(readOnly = true)
 	public List<AdminTip> list(String status) {
 		String s = status == null || status.isBlank() ? null : status.strip().toUpperCase(Locale.ROOT);
-		if (s != null && !List.of("OPEN", "USED", "CLOSED").contains(s)) {
+		TipStatus filter = Enums.of(TipStatus.class, s);
+		if (s != null && filter == null) {
 			throw ApiException.invalid("status 는 OPEN · USED · CLOSED 중 하나입니다");
 		}
-		return repo.adminList(s, LIST_LIMIT).stream().map(TournamentTipService::map).toList();
+		return repo.adminList(filter, LIST_LIMIT).stream().map(TournamentTipService::map).toList();
 	}
 
 	/** 제보 닫기 — 열린 제보만 (409 TIP_NOT_OPEN), 사유는 제보자에게 그대로 전달 */
@@ -124,7 +126,7 @@ public class TournamentTipService {
 	/** 열린 제보 잠금 (없으면 404, 이미 처리했으면 409 TIP_NOT_OPEN) — 글 쓰기 · 닫기 공통 */
 	Tip lockOpen(UUID id) {
 		Tip t = repo.lock(id).orElseThrow(ApiException::notFound);
-		if (!"OPEN".equals(t.status())) {
+		if (t.status() != TipStatus.OPEN) {
 			throw new ApiException(HttpStatus.CONFLICT, "TIP_NOT_OPEN", "이미 처리한 대회 공유입니다");
 		}
 		return t;
@@ -138,7 +140,7 @@ public class TournamentTipService {
 
 	private static AdminTip map(AdminTipRow a) {
 		Tip t = a.tip();
-		return new AdminTip(t.id().toString(), t.sourceUrl(), t.game(), t.memo(), t.status(),
+		return new AdminTip(t.id().toString(), t.sourceUrl(), t.game(), t.memo(), t.status().name(),
 				t.tournamentId() == null ? null : t.tournamentId().toString(), t.closeReason(),
 				a.duplicateOf() == null ? null : a.duplicateOf().toString(),
 				new Poster(t.userId().toString(), a.reporterName(), a.reporterRole()), t.createdAt(), t.handledAt());

@@ -21,9 +21,11 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.ListSort;
+import com.lftall.common.ReviewStatus;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.posting.PostingDtos.Page;
+import com.lftall.site.ViewCounter;
 import com.lftall.tournament.TournamentDtos.Created;
 import com.lftall.tournament.TournamentDtos.MyTournament;
 import com.lftall.tournament.TournamentDtos.TournamentCard;
@@ -32,7 +34,6 @@ import com.lftall.tournament.TournamentDtos.TournamentForm;
 import com.lftall.tournament.TournamentRepository.Fields;
 import com.lftall.tournament.TournamentRepository.Row;
 import com.lftall.upload.FileStorage;
-import com.lftall.site.ViewCounter;
 
 /**
  * 대회 게시판 등록 · 수정 · 취소 (#146, 2026-12-02 결정).
@@ -112,7 +113,7 @@ public class TournamentService {
 		return new TournamentDetail(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
 				t.sourceUrl(), t.signupUrl(), t.signupEndsAt(), t.startsAt(), t.endsAt(), t.prize(), t.conditions(),
 				t.body(), t.cover(), t.images(), t.closed(Instant.now()), t.canceledAt() != null, t.createdAt(),
-				t.updatedAt(), extra ? t.status() : null, extra ? t.rejectReason() : null,
+				t.updatedAt(), extra ? t.status().name() : null, extra ? t.rejectReason() : null,
 				extra ? t.hiddenAt() != null : null, owner ? true : null, t.organizerName(), t.sponsorName(),
 				"HOST".equals(t.badge()) ? repo.posterName(t.userId()).orElse(null) : null);
 	}
@@ -124,7 +125,7 @@ public class TournamentService {
 		Instant now = Instant.now();
 		return repo.mine(me.userId()).stream()
 			.map(t -> new MyTournament(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(),
-					t.signupEndsAt(), t.status(), t.rejectReason(), t.hiddenAt() != null, t.closed(now),
+					t.signupEndsAt(), t.status().name(), t.rejectReason(), t.hiddenAt() != null, t.closed(now),
 					t.canceledAt() != null, t.createdAt()))
 			.toList();
 	}
@@ -166,18 +167,18 @@ public class TournamentService {
 	public void update(String id, AuthSession me, TournamentForm f) {
 		Row t = own(id, me);
 		Fields v = validate(f, t, me.userId());
-		String status = t.status();
+		ReviewStatus status = t.status();
 		Instant editedAt = t.editedAt();
 		if (me.role() != User.Role.ADMIN) {
 			boolean linksChanged = !v.sourceUrl().equals(t.sourceUrl())
 					|| !Objects.equals(v.signupUrl(), t.signupUrl());
 			String what = null;
-			if ("REJECTED".equals(status) || ("APPROVED".equals(status) && linksChanged)) {
-				what = "REJECTED".equals(status) ? "다시 제출된 대회 글" : "링크가 바뀐 대회 글 (다시 승인 대기)";
-				status = "PENDING";
+			if (status == ReviewStatus.REJECTED || (status == ReviewStatus.APPROVED && linksChanged)) {
+				what = status == ReviewStatus.REJECTED ? "다시 제출된 대회 글" : "링크가 바뀐 대회 글 (다시 승인 대기)";
+				status = ReviewStatus.PENDING;
 				editedAt = null;
 			}
-			else if ("APPROVED".equals(status) && changed(v, t)) {
+			else if (status == ReviewStatus.APPROVED && changed(v, t)) {
 				what = t.editedAt() == null ? "승인 뒤 수정된 대회 글" : null; // 확인 전 여러 번 고치면 첫 번만
 				editedAt = Instant.now();
 			}

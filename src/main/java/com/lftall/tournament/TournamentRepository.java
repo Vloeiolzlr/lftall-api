@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import com.lftall.common.ListSort;
+import com.lftall.common.ReviewStatus;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -29,7 +30,7 @@ public class TournamentRepository {
 	/** 표 한 줄 */
 	record Row(UUID id, UUID userId, String badge, String title, String game, String gameName, String hostName,
 			String sourceUrl, String signupUrl, Instant signupEndsAt, Instant startsAt, Instant endsAt, String prize,
-			String conditions, String body, String posterUrl, String status, String rejectReason, Instant reviewedAt,
+			String conditions, String body, String posterUrl, ReviewStatus status, String rejectReason, Instant reviewedAt,
 			Instant editedAt, Instant firstApprovedAt, Instant canceledAt, Instant hiddenAt, String hiddenReason,
 			Instant createdAt, Instant updatedAt, List<String> images, String organizerName, String sponsorName) {
 
@@ -43,7 +44,7 @@ public class TournamentRepository {
 		}
 
 		boolean visible() {
-			return "APPROVED".equals(status) && hiddenAt == null;
+			return status == ReviewStatus.APPROVED && hiddenAt == null;
 		}
 	}
 
@@ -77,12 +78,12 @@ public class TournamentRepository {
 				        CASE WHEN ? THEN now() END, CASE WHEN ? THEN now() END, ?, ?)
 				RETURNING id""", UUID.class, userId, badge, f.title(), f.game(), f.gameName(), f.hostName(),
 				f.sourceUrl(), f.signupUrl(), ts(f.signupEndsAt()), ts(f.startsAt()), ts(f.endsAt()), f.prize(),
-				f.conditions(), f.body(), f.cover(), json(f.images()), approved ? "APPROVED" : "PENDING", approved, approved,
+				f.conditions(), f.body(), f.cover(), json(f.images()), (approved ? ReviewStatus.APPROVED : ReviewStatus.PENDING).name(), approved, approved,
 				f.organizerName(), f.sponsorName());
 	}
 
 	/** 등록자 수정 — status · edited_at 은 서비스가 정한 값. PENDING 으로 가면 반려 사유는 지움 */
-	public void update(UUID id, Fields f, String status, Instant editedAt) {
+	public void update(UUID id, Fields f, ReviewStatus status, Instant editedAt) {
 		jdbc.update("""
 				UPDATE tournaments SET title = ?, game = ?, game_name = ?, host_name = ?, source_url = ?,
 				       signup_url = ?, signup_ends_at = ?, starts_at = ?, ends_at = ?, prize = ?, conditions = ?,
@@ -91,7 +92,7 @@ public class TournamentRepository {
 				       organizer_name = ?, sponsor_name = ?
 				WHERE id = ?""", f.title(), f.game(), f.gameName(), f.hostName(), f.sourceUrl(), f.signupUrl(),
 				ts(f.signupEndsAt()), ts(f.startsAt()), ts(f.endsAt()), f.prize(), f.conditions(), f.body(),
-				f.cover(), json(f.images()), status, ts(editedAt), status, f.organizerName(), f.sponsorName(), id);
+				f.cover(), json(f.images()), status.name(), ts(editedAt), status.name(), f.organizerName(), f.sponsorName(), id);
 	}
 
 	/** 등록자 "대회 취소" — 이미 취소면 그대로 */
@@ -268,7 +269,7 @@ public class TournamentRepository {
 				rs.getString("title"), rs.getString("game"), rs.getString("game_name"), rs.getString("host_name"),
 				rs.getString("source_url"), rs.getString("signup_url"), instant(rs, "signup_ends_at"),
 				instant(rs, "starts_at"), instant(rs, "ends_at"), rs.getString("prize"), rs.getString("conditions"),
-				rs.getString("body"), rs.getString("poster_url"), rs.getString("status"),
+				rs.getString("body"), rs.getString("poster_url"), ReviewStatus.valueOf(rs.getString("status")),
 				rs.getString("reject_reason"), instant(rs, "reviewed_at"), instant(rs, "edited_at"),
 				instant(rs, "first_approved_at"), instant(rs, "canceled_at"), instant(rs, "hidden_at"),
 				rs.getString("hidden_reason"), instant(rs, "created_at"), instant(rs, "updated_at"),
