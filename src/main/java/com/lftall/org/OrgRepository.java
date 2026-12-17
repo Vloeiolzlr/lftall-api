@@ -151,21 +151,6 @@ public class OrgRepository {
 		}
 	}
 
-	/** 이 회원이 이 용도로 올린 파일인지 (공개 파일은 storage_key, 비공개 파일은 id 로 찾음) */
-	public boolean ownsPublicUpload(UUID userId, String purpose, String storageKey) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads
-				               WHERE owner_user_id = ? AND purpose = ? AND storage_key = ? AND NOT is_private)""",
-				Boolean.class, userId, purpose, storageKey));
-	}
-
-	public boolean ownsPrivateUpload(UUID userId, String purpose, UUID uploadId) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads
-				               WHERE owner_user_id = ? AND purpose = ? AND id = ? AND is_private)""",
-				Boolean.class, userId, purpose, uploadId));
-	}
-
 	public Optional<LastVerification> lastVerification(UUID orgId) {
 		return jdbc.query("""
 				SELECT id, status, allow_resubmit FROM org_verifications

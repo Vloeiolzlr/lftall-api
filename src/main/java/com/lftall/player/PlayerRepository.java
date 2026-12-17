@@ -222,14 +222,6 @@ public class PlayerRepository {
 				userId, mainGame).stream().findFirst();
 	}
 
-	/** 이 회원이 이 용도로 올린 공개 파일인지 (uploads.storage_key 로) */
-	public boolean ownsUpload(UUID userId, String purpose, String storageKey) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads
-				               WHERE owner_user_id = ? AND purpose = ? AND storage_key = ? AND NOT is_private)""",
-				Boolean.class, userId, purpose, storageKey));
-	}
-
 	private PlayerData map(ResultSet rs, int i) throws SQLException {
 		PlayerData p = new PlayerData();
 		p.id = rs.getObject("id", UUID.class);

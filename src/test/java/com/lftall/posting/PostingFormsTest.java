@@ -23,6 +23,9 @@ import com.lftall.posting.PostingDtos.ManagedExtra;
 import com.lftall.posting.PostingDtos.PostingForm;
 import com.lftall.posting.PostingRepository.PostingData;
 import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
+import com.lftall.upload.UploadRepository;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -34,6 +37,7 @@ class PostingFormsTest {
 
 	private PostingRepository postings;
 	private PostingForms forms;
+	private UploadRepository uploads;
 
 	@BeforeEach
 	void setUp() {
@@ -41,7 +45,8 @@ class PostingFormsTest {
 		when(postings.userTimezone(any())).thenReturn("Asia/Seoul");
 		FileStorage storage = mock(FileStorage.class);
 		when(storage.publicUrl("")).thenReturn(FILES);
-		forms = new PostingForms(postings, storage, JsonMapper.builder().build());
+		uploads = mock(UploadRepository.class);
+		forms = new PostingForms(postings, new OwnedUploads(uploads, storage), JsonMapper.builder().build());
 	}
 
 	/** 통과하는 기본 폼에서 바꿀 칸만 바꿈 */
@@ -131,7 +136,7 @@ class PostingFormsTest {
 
 	@Test
 	void 블록은_빈_제목을_버리고_이미지는_직접_올린_것만() {
-		when(postings.ownsUpload(ORG_USER, "POSTING_IMAGE", "posting/a.png")).thenReturn(true);
+		when(uploads.ownsPublic(ORG_USER, UploadPurpose.POSTING_IMAGE, "posting/a.png")).thenReturn(true);
 		List<Block> blocks = List.of(
 				new Block("text", "소개", "<p>안녕하세요</p>", null, null, null),
 				new Block("text", " ", "제목 없는 블록", null, null, null),
@@ -166,7 +171,7 @@ class PostingFormsTest {
 		assertThat(PostingForms.kind("STAFF")).isEqualTo(PostingKind.STAFF);
 		assertThat(code(() -> fill(new PostingForm("제목", "PRO", "all", null, "탱커", null, null, null, "정규", null, "KR",
 				null, null, "t#1", null, null, null, null), false))).isEqualTo("VALIDATION_FAILED");
-		verify(postings, never()).ownsUpload(any(), anyString(), anyString());
+		verify(uploads, never()).ownsPublic(any(), any(), anyString());
 	}
 
 }

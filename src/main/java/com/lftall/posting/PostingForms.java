@@ -35,7 +35,8 @@ import com.lftall.posting.PostingDtos.PostingForm;
 import com.lftall.posting.PostingDtos.PostingSection;
 import com.lftall.posting.PostingRepository.OrgData;
 import com.lftall.posting.PostingRepository.PostingData;
-import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -52,12 +53,12 @@ class PostingForms {
 	private static final int MAX_POSITIONS = 10;
 
 	private final PostingRepository postings;
-	private final FileStorage storage;
+	private final OwnedUploads owned;
 	private final JsonMapper json;
 
-	PostingForms(PostingRepository postings, FileStorage storage, JsonMapper json) {
+	PostingForms(PostingRepository postings, OwnedUploads owned, JsonMapper json) {
 		this.postings = postings;
-		this.storage = storage;
+		this.owned = owned;
 		this.json = json;
 	}
 
@@ -232,12 +233,7 @@ class PostingForms {
 	}
 
 	private void checkUpload(String url, UUID userId) {
-		String prefix = storage.publicUrl("");
-		boolean ok = url.startsWith(prefix)
-				&& postings.ownsUpload(userId, "POSTING_IMAGE", url.substring(prefix.length()));
-		if (!ok) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 이미지만 쓸 수 있습니다");
-		}
+		owned.requireOwnPublic(userId, UploadPurpose.POSTING_IMAGE, url, "직접 올린 이미지만 쓸 수 있습니다");
 	}
 
 	List<PostingSection> sections(String sectionsJson) {

@@ -25,7 +25,8 @@ import com.lftall.clan.RecruitRepository.RecruitRow;
 import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
-import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -50,13 +51,13 @@ class RecruitForms {
 
 	private final RecruitRepository recruits;
 	private final RecruitViews views;
-	private final FileStorage storage;
+	private final OwnedUploads owned;
 	private final JsonMapper json;
 
-	RecruitForms(RecruitRepository recruits, RecruitViews views, FileStorage storage, JsonMapper json) {
+	RecruitForms(RecruitRepository recruits, RecruitViews views, OwnedUploads owned, JsonMapper json) {
 		this.recruits = recruits;
 		this.views = views;
-		this.storage = storage;
+		this.owned = owned;
 		this.json = json;
 	}
 
@@ -134,7 +135,6 @@ class RecruitForms {
 		if (before != null) {
 			views.images(before.imagesJson()).forEach(i -> kept.add(i.url()));
 		}
-		String prefix = storage.publicUrl("");
 		var out = new ArrayList<RecruitImage>();
 		var seen = new HashSet<String>();
 		for (RecruitImage i : in) {
@@ -148,8 +148,7 @@ class RecruitForms {
 			if (!seen.add(url)) {
 				throw invalid("같은 사진을 두 번 넣을 수 없습니다");
 			}
-			if (!kept.contains(url)
-					&& (!url.startsWith(prefix) || !recruits.ownsUpload(userId, url.substring(prefix.length())))) {
+			if (!kept.contains(url) && !owned.isOwnPublic(userId, UploadPurpose.RECRUIT_IMAGE, url)) {
 				throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 이미지만 쓸 수 있습니다");
 			}
 			out.add(new RecruitImage(url, i.width(), i.height()));

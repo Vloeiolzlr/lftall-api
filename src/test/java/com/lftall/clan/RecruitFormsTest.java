@@ -18,6 +18,9 @@ import com.lftall.clan.RecruitDtos.RecruitImage;
 import com.lftall.clan.RecruitRepository.RecruitData;
 import com.lftall.common.error.ApiException;
 import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
+import com.lftall.upload.UploadRepository;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -30,6 +33,7 @@ class RecruitFormsTest {
 
 	private RecruitRepository recruits;
 	private RecruitForms forms;
+	private UploadRepository uploads;
 
 	@BeforeEach
 	void setUp() {
@@ -38,7 +42,9 @@ class RecruitFormsTest {
 		FileStorage storage = mock(FileStorage.class);
 		when(storage.publicUrl("")).thenReturn(FILES);
 		JsonMapper json = JsonMapper.builder().build();
-		forms = new RecruitForms(recruits, new RecruitViews(recruits, mock(ClanRepository.class), json), storage, json);
+		uploads = mock(UploadRepository.class);
+		forms = new RecruitForms(recruits, new RecruitViews(recruits, mock(ClanRepository.class), json),
+				new OwnedUploads(uploads, storage), json);
 	}
 
 	private static RecruitForm form(String status, String title, List<String> extraGames, List<String> activities,
@@ -96,7 +102,7 @@ class RecruitFormsTest {
 
 	@Test
 	void 사진은_5장까지_크기_필수_겹치면_안_되고_직접_올린_것만() {
-		when(recruits.ownsUpload(WRITER, "recruit/a.png")).thenReturn(true);
+		when(uploads.ownsPublic(WRITER, UploadPurpose.RECRUIT_IMAGE, "recruit/a.png")).thenReturn(true);
 		RecruitImage a = new RecruitImage(FILES + "recruit/a.png", 800, 600);
 		RecruitData d = forms.data(form("OPEN", "클랜원 모집합니다", null, null, null, List.of(a)), WRITER, null);
 		assertThat(d.first()).isEqualTo(a);

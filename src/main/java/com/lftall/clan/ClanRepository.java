@@ -261,14 +261,6 @@ public class ClanRepository {
 		jdbc.update("UPDATE clans SET logo_url = ? WHERE id = ?", logoUrl, clanId);
 	}
 
-	/** 이 회원이 이 용도로 올린 공개 파일인지 (로고 확인) */
-	public boolean ownsPublicUpload(UUID userId, String purpose, String storageKey) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads
-				               WHERE owner_user_id = ? AND purpose = ? AND storage_key = ? AND NOT is_private)""",
-				Boolean.class, userId, purpose, storageKey));
-	}
-
 	public void insertMember(UUID clanId, UUID userId, ClanRole role) {
 		jdbc.update("INSERT INTO clan_members (clan_id, user_id, role) VALUES (?, ?, ?)", clanId, userId, role.name());
 	}
