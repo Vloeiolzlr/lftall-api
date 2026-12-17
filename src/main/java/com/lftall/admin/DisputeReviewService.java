@@ -1,5 +1,7 @@
 package com.lftall.admin;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -213,10 +215,6 @@ public class DisputeReviewService {
 		}
 		String win = aWon ? d.score() : WarRules.flip(d.score());
 		return who + " · " + winner.tag() + " " + win + (noShow ? " 몰수승" : " 승") + " · " + d.reason();
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

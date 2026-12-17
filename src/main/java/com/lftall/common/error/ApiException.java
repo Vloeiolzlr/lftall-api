@@ -34,6 +34,11 @@ public class ApiException extends RuntimeException {
 		return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다");
 	}
 
+	/** 400 VALIDATION_FAILED — 입력값이 규칙에 안 맞음. message 는 화면에 그대로 보여도 되는 문구 (#209) */
+	public static ApiException invalid(String message) {
+		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
+	}
+
 	public static ApiException notFound() {
 		return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "찾을 수 없습니다");
 	}

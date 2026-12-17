@@ -1,10 +1,12 @@
 package com.lftall.admin;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,19 +76,6 @@ public class AdminNotificationLogService {
 
 	private static boolean blank(String s) {
 		return s == null || s.isBlank();
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
-	}
-
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException | NullPointerException e) {
-			throw ApiException.notFound();
-		}
 	}
 
 }

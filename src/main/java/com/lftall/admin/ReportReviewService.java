@@ -1,5 +1,7 @@
 package com.lftall.admin;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -196,10 +198,6 @@ public class ReportReviewService {
 
 	private static String memo(String memo) {
 		return memo == null || memo.isBlank() ? null : memo.trim();
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

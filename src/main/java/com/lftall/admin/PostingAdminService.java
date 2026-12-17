@@ -1,5 +1,7 @@
 package com.lftall.admin;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -228,10 +230,6 @@ public class PostingAdminService {
 
 	private static String upper(String v) {
 		return v == null || v.isBlank() ? null : v.strip().toUpperCase(Locale.ROOT);
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

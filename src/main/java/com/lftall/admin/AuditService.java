@@ -1,5 +1,7 @@
 package com.lftall.admin;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -10,7 +12,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -137,10 +138,6 @@ public class AuditService {
 	private static AuditEntry entry(Row r) {
 		return new AuditEntry(r.id().toString(), r.at(), r.actor(), r.action(), r.tone(), r.target(), r.note(),
 				AdminAccountDtos.maskIp(r.ip()), r.link());
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

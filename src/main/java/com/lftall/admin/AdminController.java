@@ -1,8 +1,9 @@
 package com.lftall.admin;
 
+import static com.lftall.common.Ids.uuid;
+
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -366,15 +367,6 @@ public class AdminController {
 	public void deleteNotice(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			HttpServletRequest req) {
 		notices.delete(admins.current(me), uuid(id), req.getRemoteAddr());
-	}
-
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException e) {
-			throw ApiException.notFound();
-		}
 	}
 
 }

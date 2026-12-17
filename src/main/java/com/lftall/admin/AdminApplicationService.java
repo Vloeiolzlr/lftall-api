@@ -1,11 +1,13 @@
 package com.lftall.admin;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -136,19 +138,6 @@ public class AdminApplicationService {
 	private static Entry viewed(String action, Row r, AdminApplication item) {
 		return new Entry(action, Category.CONTENT, Tone.banner, "APPLICATION", r.id().toString(),
 				"지원서 · " + item.nickname() + " → " + r.postingTitle(), "구단 · " + r.orgName(), "members");
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
-	}
-
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException | NullPointerException e) {
-			throw ApiException.notFound();
-		}
 	}
 
 }

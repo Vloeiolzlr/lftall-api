@@ -1,5 +1,7 @@
 package com.lftall.admin;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -128,10 +130,6 @@ public class MemberProfileService {
 			}
 		}
 		return out;
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }
