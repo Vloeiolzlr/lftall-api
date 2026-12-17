@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lftall.common.Enums;
 import com.lftall.common.Forms;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
@@ -42,7 +43,6 @@ public final class ApplyQuestions {
 	private static final int MAX_SHORT = 300;
 	private static final int MAX_LONG = 3000;
 	private static final int MAX_OTHER = 100;
-	private static final Set<String> TYPES = Set.of("SHORT", "LONG", "CHOICE", "MULTI", "DATE", "FILE");
 	private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,40}");
 	/** 휴대폰 번호를 묻는 질문 */
 	private static final Pattern PHONE_QUESTION = Pattern.compile(
@@ -92,8 +92,8 @@ public final class ApplyQuestions {
 			if (!ID.matcher(id).matches() || !ids.add(id)) {
 				throw invalid("질문 id 를 확인해 주세요");
 			}
-			String type = strip(q.type());
-			if (type == null || !TYPES.contains(type)) {
+			QuestionType type = Enums.of(QuestionType.class, strip(q.type()));
+			if (type == null) {
 				throw invalid("질문 종류(type)는 SHORT · LONG · CHOICE · MULTI · DATE · FILE 중 하나입니다");
 			}
 			String title = max(q.title(), 100, "질문 제목");
@@ -102,7 +102,7 @@ public final class ApplyQuestions {
 			}
 			// 편집기 HTML 은 허용 태그만 남기고, 300자는 보이는 글자로 셈 (#136)
 			String help = RichText.clean(q.help(), 300, "질문 설명");
-			boolean choice = "CHOICE".equals(type) || "MULTI".equals(type);
+			boolean choice = type.hasOptions();
 			List<String> options = null;
 			if (choice) {
 				options = q.options() == null ? List.of()
@@ -113,7 +113,7 @@ public final class ApplyQuestions {
 				options.forEach(o -> max(o, 100, "선택지"));
 			}
 			Integer maxFiles = null;
-			if ("FILE".equals(type)) {
+			if (type == QuestionType.FILE) {
 				maxFiles = q.maxFiles() == null ? 1 : q.maxFiles();
 				if (maxFiles < 1 || maxFiles > MAX_FILES) {
 					throw invalid("'" + title + "' 질문의 파일 개수는 1~" + MAX_FILES + "개입니다");
@@ -124,7 +124,7 @@ public final class ApplyQuestions {
 				throw new ApiException(HttpStatus.BAD_REQUEST, "PHONE_NOT_ALLOWED",
 						"휴대폰 번호는 지원서로 받을 수 없어요. 연락은 디스코드나 이메일로 해 주세요");
 			}
-			out.add(new Question(id, type, title, help, Boolean.TRUE.equals(q.required()), options,
+			out.add(new Question(id, type.name(), title, help, Boolean.TRUE.equals(q.required()), options,
 					choice ? Boolean.TRUE.equals(q.allowOther()) : null, maxFiles));
 		}
 		return out;
@@ -170,12 +170,13 @@ public final class ApplyQuestions {
 			return null;
 		}
 		String name = "'" + q.title() + "' 답";
-		switch (q.type()) {
-			case "SHORT", "LONG" -> {
-				String v = max(a.value(), "SHORT".equals(q.type()) ? MAX_SHORT : MAX_LONG, name);
+		QuestionType type = QuestionType.valueOf(q.type());
+		switch (type) {
+			case SHORT, LONG -> {
+				String v = max(a.value(), type == QuestionType.SHORT ? MAX_SHORT : MAX_LONG, name);
 				return v == null ? null : text(q, noPhone(v), null);
 			}
-			case "DATE" -> {
+			case DATE -> {
 				String v = strip(a.value());
 				if (v == null) {
 					return null;
@@ -191,7 +192,7 @@ public final class ApplyQuestions {
 				}
 				return text(q, v, null);
 			}
-			case "CHOICE" -> {
+			case CHOICE -> {
 				String v = max(a.value(), MAX_OTHER, name);
 				if (v == null) {
 					return null;
@@ -201,7 +202,7 @@ public final class ApplyQuestions {
 				}
 				return text(q, noPhone(v), null);
 			}
-			case "MULTI" -> {
+			case MULTI -> {
 				List<String> vs = list(a.values());
 				if (vs.isEmpty()) {
 					return null;
@@ -213,7 +214,7 @@ public final class ApplyQuestions {
 				vs.forEach(v -> noPhone(max(v, MAX_OTHER, name)));
 				return text(q, null, vs);
 			}
-			case "FILE" -> {
+			case FILE -> {
 				List<String> vs = list(a.values());
 				if (vs.isEmpty()) {
 					return null;
