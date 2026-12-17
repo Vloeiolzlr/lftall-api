@@ -1,8 +1,7 @@
 package com.lftall.admin;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -202,11 +201,6 @@ public class ManagedRepository {
 	public void deleteClan(UUID clanId) {
 		jdbc.update("DELETE FROM clan_teams WHERE clan_id = ? AND status = 'MANAGED'", clanId);
 		jdbc.update("DELETE FROM clans WHERE id = ? AND managed", clanId);
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
 	}
 
 }

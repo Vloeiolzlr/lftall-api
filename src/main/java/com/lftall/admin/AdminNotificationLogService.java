@@ -1,6 +1,7 @@
 package com.lftall.admin;
 
 import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.Texts.blank;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.util.List;
@@ -74,10 +75,6 @@ public class AdminNotificationLogService {
 			throw invalid(name + " 는 " + String.join(" · ", allowed.stream().sorted().toList()) + " 중 하나입니다");
 		}
 		return value;
-	}
-
-	private static boolean blank(String s) {
-		return s == null || s.isBlank();
 	}
 
 }

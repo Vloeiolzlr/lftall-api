@@ -1,5 +1,7 @@
 package com.lftall.admin;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -161,11 +163,6 @@ public class MemberRepository {
 				rs.getString("login_method"), rs.getString("discord"), org ? rs.getBoolean("verified") : null,
 				rs.getLong("postings"), rs.getLong("applies"), rs.getLong("reports_received"), rs.getInt("warn_count"),
 				rs.getBoolean("suspend_perm"), instant(rs, "suspended_until"), instant(rs, "withdraw_requested_at"));
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
 	}
 
 }

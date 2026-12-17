@@ -1,8 +1,9 @@
 package com.lftall.admin;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -168,11 +169,6 @@ public class PostingAdminRepository {
 				rs.getLong("views"), rs.getLong("applies"), rs.getObject("case_id", UUID.class),
 				rs.getLong("open_reports"), rs.getString("report_reason"), rs.getString("sections"),
 				rs.getString("contact_discord"), rs.getString("contact_email"), rs.getBoolean("managed"));
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
 	}
 
 }

@@ -1,5 +1,7 @@
 package com.lftall.admin;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -173,11 +175,6 @@ public class AdminAccountRepository {
 		return new Target(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class), rs.getString("name"),
 				rs.getString("email"), rs.getString("level"), AdminStatus.valueOf(rs.getString("status")),
 				instant(rs, "invite_expires_at"));
-	}
-
-	private static Instant instant(ResultSet rs, String col) throws SQLException {
-		Timestamp t = rs.getTimestamp(col);
-		return t == null ? null : t.toInstant();
 	}
 
 }
