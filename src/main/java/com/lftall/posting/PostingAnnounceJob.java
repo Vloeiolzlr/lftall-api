@@ -41,7 +41,7 @@ public class PostingAnnounceJob {
 	/** 박스 왼쪽 색 띠 — DM 의 공고 알림과 같은 파랑 */
 	static final int COLOR = 0x3B82F6;
 
-	record Row(UUID id, String title, String org, boolean verified, boolean managed, String kind, String game,
+	record Row(UUID id, String title, String org, boolean verified, boolean managed, PostingKind kind, String game,
 			String position, String requiredTier, String employmentType, String level, String region,
 			LocalDate deadline, Instant createdAt) {
 	}
@@ -101,7 +101,7 @@ public class PostingAnnounceJob {
 			Date d = rs.getDate("deadline");
 			Timestamp at = rs.getTimestamp("created_at");
 			return new Row(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("org"),
-					rs.getBoolean("verified"), rs.getBoolean("managed"), rs.getString("kind"), rs.getString("game"),
+					rs.getBoolean("verified"), rs.getBoolean("managed"), PostingKind.valueOf(rs.getString("kind")), rs.getString("game"),
 					rs.getString("position"), rs.getString("required_tier"), rs.getString("employment_type"),
 					rs.getString("level"), rs.getString("region"), d == null ? null : d.toLocalDate(), at.toInstant());
 		}, BATCH);
@@ -118,12 +118,12 @@ public class PostingAnnounceJob {
 		if (r.managed()) {
 			body.append("📝 운영자 등록 — 지원은 공고의 팀 링크로").append('\n');
 		}
-		body.append(Game.valueOf(r.game()).label()).append(" · ").append("STAFF".equals(r.kind()) ? "스태프" : "선수")
+		body.append(Game.valueOf(r.game()).label()).append(" · ").append(r.kind() == PostingKind.STAFF ? "스태프" : "선수")
 				.append(" · ").append(r.position()).append('\n');
 		body.append(r.employmentType()).append(" · ").append("PRO".equals(r.level()) ? "프로" : "아마추어").append(" · ")
 				.append(Region.valueOf(r.region()).label());
 		if (r.requiredTier() != null && !r.requiredTier().isBlank()) {
-			body.append('\n').append("STAFF".equals(r.kind()) ? "요구 경력: " : "요구 티어: ").append(r.requiredTier());
+			body.append('\n').append(r.kind() == PostingKind.STAFF ? "요구 경력: " : "요구 티어: ").append(r.requiredTier());
 		}
 		body.append('\n').append("마감: ").append(r.deadline() == null ? "상시 모집" : r.deadline().toString());
 		// 디스코드는 인터넷에서 열리는 https 그림만 보여 줌 → 배포 뒤에만 로고

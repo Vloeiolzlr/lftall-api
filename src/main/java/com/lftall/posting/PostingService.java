@@ -26,6 +26,7 @@ import com.lftall.application.ApplyQuestions.Question;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
+import com.lftall.common.Enums;
 import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
@@ -253,7 +254,7 @@ public class PostingService {
 				.map(o -> new OtherPosting(o.id.toString(), o.title, o.position, o.positions, o.employmentType,
 						o.deadline, o.status))
 				.toList();
-		return new JobPostingDetail(p.id.toString(), orgOut, p.title, Game.valueOf(p.game).label(), p.kind,
+		return new JobPostingDetail(p.id.toString(), orgOut, p.title, Game.valueOf(p.game).label(), p.kind.name(),
 				p.position, p.positions, p.requiredTier, p.employmentType, p.employmentDetail, p.level,
 				Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt, sections(p.sectionsJson), p.views, others,
 				questions(p.questionsJson), org.managed() ? p.sourceUrl : null,
@@ -364,11 +365,11 @@ public class PostingService {
 		p.title = need(f.title(), 100, "공고 제목(title)");
 		p.level = level(need(f.level(), 10, "레벨(level)"));
 		p.game = game(choice(f.game(), "게임(game)"));
-		p.kind = f.kind() == null ? "PLAYER" : kind(f.kind());
-		p.positions = positions(f, "STAFF".equals(p.kind) ? "직무" : "포지션");
+		p.kind = f.kind() == null ? PostingKind.PLAYER : kind(f.kind());
+		p.positions = positions(f, p.kind == PostingKind.STAFF ? "직무" : "포지션");
 		p.position = p.positions.getFirst();
 		// 선수 공고는 요구 티어, 스태프 공고는 요구 경력이 requiredTier 자리에
-		p.requiredTier = "STAFF".equals(p.kind) ? max(f.career(), 30, "career")
+		p.requiredTier = p.kind == PostingKind.STAFF ? max(f.career(), 30, "career")
 				: "all".equals(strip(f.tier())) ? null : max(f.tier(), 30, "tier");
 		p.employmentType = need(f.employmentType(), 10, "고용 형태(employmentType)");
 		if (!EMPLOYMENT_TYPES.contains(p.employmentType)) {
@@ -522,7 +523,7 @@ public class PostingService {
 	private static JobPosting toJobPosting(PostingData p, boolean withViews) {
 		return new JobPosting(p.id.toString(),
 				new OrgBrief(p.orgId.toString(), p.orgName, p.orgLogoUrl, p.orgVerified, p.orgManaged ? true : null),
-				p.title, Game.valueOf(p.game).label(), p.kind, p.position, p.positions, p.requiredTier, p.employmentType,
+				p.title, Game.valueOf(p.game).label(), p.kind.name(), p.position, p.positions, p.requiredTier, p.employmentType,
 				p.employmentDetail, p.level, Region.valueOf(p.region).label(), p.description, p.status, p.deadline, p.createdAt,
 				withViews ? p.views : null, null, null);
 	}
@@ -549,11 +550,12 @@ public class PostingService {
 		return v;
 	}
 
-	private static String kind(String v) {
-		if (!"PLAYER".equals(v) && !"STAFF".equals(v)) {
+	private static PostingKind kind(String v) {
+		PostingKind k = Enums.of(PostingKind.class, v);
+		if (k == null) {
 			throw invalid("공고 종류(kind)는 PLAYER · STAFF 중 하나입니다");
 		}
-		return v;
+		return k;
 	}
 
 	/** 고르는 칸: 비었거나 "all" 이면 400 */

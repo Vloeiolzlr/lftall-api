@@ -33,6 +33,7 @@ import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
+import com.lftall.posting.PostingKind;
 import com.lftall.posting.PostingStatus;
 import com.lftall.upload.UploadService;
 
@@ -260,8 +261,8 @@ public class ApplicationService {
 	}
 
 	/** 프로필 → 스냅샷. 선수 목록에 나올 만큼 안 채웠거나 공고 종류의 역할이 없으면 PROFILE_INCOMPLETE */
-	private static Snapshot snapshot(ProfileRef p, String postingKind, String appliedPosition) {
-		boolean staff = "STAFF".equals(postingKind);
+	private static Snapshot snapshot(ProfileRef p, PostingKind postingKind, String appliedPosition) {
+		boolean staff = postingKind == PostingKind.STAFF;
 		boolean ok = p != null && p.game() != null && p.region() != null && p.level() != null
 				&& (!p.roles().contains("PLAYER") || (p.position() != null && p.currentTier() != null))
 				&& (!p.roles().contains("STAFF") || p.staffPosition() != null)

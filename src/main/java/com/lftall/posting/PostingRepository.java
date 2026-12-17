@@ -34,7 +34,7 @@ public class PostingRepository {
 		UUID id;
 		UUID orgId;
 		UUID ownerUserId;
-		String kind;
+		PostingKind kind;
 		String title;
 		String game;
 		String position;            // = positions 의 첫 번째
@@ -72,7 +72,7 @@ public class PostingRepository {
 	}
 
 	/** GET /api/postings 필터 — null 이면 그 조건 없음 */
-	record ListFilter(String kind, String level, String game, String position, String region, List<String> types,
+	record ListFilter(PostingKind kind, String level, String game, String position, String region, List<String> types,
 			boolean includeClosed, String q) {
 	}
 
@@ -119,7 +119,7 @@ public class PostingRepository {
 				                      permission_note)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)
 				RETURNING id""", UUID.class,
-				p.orgId, p.kind, p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier, p.employmentType,
+				p.orgId, p.kind.name(), p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier, p.employmentType,
 				p.employmentDetail, p.level, p.region, p.description, p.sectionsJson, p.deadline, p.deadlineTz, ts(p.closesAt), p.contactDiscord,
 				p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl, p.permissionNote);
 	}
@@ -132,7 +132,7 @@ public class PostingRepository {
 				       closes_at = ?, contact_discord = ?, contact_email = ?, questions = ?::jsonb,
 				       external_apply_url = ?, source_url = ?, permission_note = ?
 				WHERE id = ?""",
-				p.kind, p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier,
+				p.kind.name(), p.title, p.game, p.position, p.positions.toArray(String[]::new), p.requiredTier,
 				p.employmentType, p.employmentDetail, p.level, p.region, p.description, p.sectionsJson, p.deadline,
 				p.deadlineTz, ts(p.closesAt), p.contactDiscord, p.contactEmail, p.questionsJson, p.externalApplyUrl, p.sourceUrl,
 				p.permissionNote, p.id);
@@ -300,7 +300,7 @@ public class PostingRepository {
 	private static String where(ListFilter f, List<Object> args) {
 		var sql = new StringBuilder(VISIBLE);
 		if (!f.includeClosed()) sql.append(" AND ").append(LIVE);
-		if (f.kind() != null) add(sql, args, " AND p.kind = ?", f.kind());
+		if (f.kind() != null) add(sql, args, " AND p.kind = ?", f.kind().name());
 		if (f.level() != null) add(sql, args, " AND p.level = ?", f.level());
 		if (f.game() != null) add(sql, args, " AND p.game = ?", f.game());
 		if (f.position() != null) add(sql, args, " AND p.positions @> ARRAY[?]::text[]", f.position());
@@ -330,7 +330,7 @@ public class PostingRepository {
 		p.id = rs.getObject("id", UUID.class);
 		p.orgId = rs.getObject("org_id", UUID.class);
 		p.ownerUserId = rs.getObject("owner_user_id", UUID.class);
-		p.kind = rs.getString("kind");
+		p.kind = PostingKind.valueOf(rs.getString("kind"));
 		p.title = rs.getString("title");
 		p.game = rs.getString("game");
 		p.position = rs.getString("position");
