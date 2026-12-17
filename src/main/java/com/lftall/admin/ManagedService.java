@@ -37,18 +37,18 @@ import com.lftall.clan.ClanDtos.ClanProfile;
 import com.lftall.clan.ClanDtos.ManagedClanForm;
 import com.lftall.clan.ClanService;
 import com.lftall.clan.ClanStatus;
+import com.lftall.clan.ManagedRecruitService;
 import com.lftall.clan.RecruitDtos.ManagedRecruit;
-import com.lftall.clan.RecruitService;
 import com.lftall.common.Patch;
 import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.org.OrgDtos;
 import com.lftall.org.OrgService;
+import com.lftall.player.ManagedPlayerService;
+import com.lftall.player.ManagedPlayerService.Handed;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
 import com.lftall.player.PlayerDtos.PlayerPatch;
-import com.lftall.player.PlayerService.Handed;
-import com.lftall.player.PlayerService;
 import com.lftall.posting.PostingDtos.ManagedExtra;
 import com.lftall.posting.PostingDtos.ManagedPosting;
 import com.lftall.posting.PostingDtos.Saved;
@@ -66,12 +66,12 @@ import com.lftall.posting.PostingService;
  *
  * 미가입 클랜 모집 글 대신 올리기 (#112, 2026-10-22 결정 — /clan-proxy 1~8 모두 A)
  * - 클랜 만들기 · 고치기: 이름 · 태그 · 소개 · 게임(서버) · 가입 링크만 (ClanService). 모집 글: 모집 글 폼 + 원문 링크 · 허락 메모
- *   (RecruitService). 마감 · 삭제도 여기서 (클랜장이 없어서), 숨김은 신고 처리 그대로
+ *   (ManagedRecruitService). 마감 · 삭제도 여기서 (클랜장이 없어서), 숨김은 신고 처리 그대로
  * - 넘겨주기: 클랜이 평소처럼 등록 · 승인된 뒤 요청 → 태그로 그 클랜을 찾아 모집 글을 옮기고(작성자 = 클랜장) 대신 만든 클랜은 지움.
  *   그 클랜에 게시 중 글이 있으면 옮기는 게시 중 글은 마감으로. 없음 404 CLAN_NOT_FOUND, 심사 중 409 CLAN_NOT_APPROVED
  * - 모두 처리 기록 (바로가기 managed)
  *
- * 선수 대신 등록 (#126, 2026-10-29 결정 — /player-proxy 1~10 모두 A). 칸 · 검사는 PlayerService
+ * 선수 대신 등록 (#126, 2026-10-29 결정 — /player-proxy 1~10 모두 A). 칸 · 검사는 ManagedPlayerService (저장 규칙 PlayerWriter)
  * - 본인 허락을 받은 경우만 (허락 메모 필수, 관리자만 봄). 본인이 요청하면 바로 완전 삭제
  * - 넘겨주기: 선수가 가입한 뒤 요청 → 그 이메일의 선수 계정에 이 프로필을 붙임 (playerId 그대로).
  *   회원 없음 404 ACCOUNT_NOT_FOUND, 선수 계정 아님 409 NOT_PLAYER_ACCOUNT, 활동 중 아님 409 ACCOUNT_NOT_ACTIVE,
@@ -85,12 +85,12 @@ public class ManagedService {
 	private final OrgService orgs;
 	private final PostingService postings;
 	private final ClanService clans;
-	private final RecruitService recruits;
-	private final PlayerService players;
+	private final ManagedRecruitService recruits;
+	private final ManagedPlayerService players;
 	private final AuditLog audit;
 
 	public ManagedService(ManagedRepository repo, OrgService orgs, PostingService postings, ClanService clans,
-			RecruitService recruits, PlayerService players, AuditLog audit) {
+			ManagedRecruitService recruits, ManagedPlayerService players, AuditLog audit) {
 		this.repo = repo;
 		this.orgs = orgs;
 		this.postings = postings;

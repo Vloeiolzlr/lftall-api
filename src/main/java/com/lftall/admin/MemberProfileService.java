@@ -25,14 +25,14 @@ import com.lftall.admin.MemberRepository.Target;
 import com.lftall.auth.User;
 import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgService;
-import com.lftall.player.PlayerService;
+import com.lftall.player.ManagedPlayerService;
 
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 관리자 회원 프로필 수정 (#100, 2026-10-21 결정: 회원이 고치는 칸 전부). SUPER · OPERATOR 둘 다
  * - GET: 선수면 PlayerProfile, 구단이면 OrgProfile (본인이 보는 모양, 조회수 안 올림)
- * - PATCH: 회원 수정과 같은 검사 · 저장 (PlayerService · OrgService), 사진 · 로고는 지우기만, 구단 인증 신청 칸은 무시
+ * - PATCH: 회원 수정과 같은 검사 · 저장 (ManagedPlayerService · OrgService), 사진 · 로고는 지우기만, 구단 인증 신청 칸은 무시
  * - 바뀐 칸이 있으면 처리 기록 "프로필 수정" (사유 · 바뀐 칸) + 회원 알림 (사유). 바뀐 게 없으면 아무것도 안 남김
  * - 없는 회원 · 관리자 404, 탈퇴 대기 409 MEMBER_WITHDRAWING
  */
@@ -43,13 +43,13 @@ public class MemberProfileService {
 	private static final Set<String> IGNORED = Set.of("views", "updatedAt", "isNew");
 
 	private final MemberRepository repo;
-	private final PlayerService players;
+	private final ManagedPlayerService players;
 	private final OrgService orgs;
 	private final AuditLog audit;
 	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
 
-	public MemberProfileService(MemberRepository repo, PlayerService players, OrgService orgs, AuditLog audit,
+	public MemberProfileService(MemberRepository repo, ManagedPlayerService players, OrgService orgs, AuditLog audit,
 			ApplicationEventPublisher events, JsonMapper json) {
 		this.repo = repo;
 		this.players = players;

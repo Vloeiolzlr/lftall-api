@@ -38,9 +38,13 @@ import com.lftall.board.BoardDtos.PostForm;
 public class BoardController {
 
 	private final BoardService board;
+	private final BoardPostService posts;
+	private final BoardApplyService applies;
 
-	public BoardController(BoardService board) {
+	public BoardController(BoardService board, BoardPostService posts, BoardApplyService applies) {
 		this.board = board;
+		this.posts = posts;
+		this.applies = applies;
 	}
 
 	@GetMapping("/api/board")
@@ -63,33 +67,33 @@ public class BoardController {
 
 	@PostMapping("/api/board")
 	public Created create(@AuthenticationPrincipal AuthSession me, @RequestBody PostForm form) {
-		return board.create(me, form);
+		return posts.create(me, form);
 	}
 
 	@PatchMapping("/api/board/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void update(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
 			@RequestBody PostForm form) {
-		board.update(id, me, form);
+		posts.update(id, me, form);
 	}
 
 	@PostMapping("/api/board/{id}/close")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void close(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
-		board.close(id, me);
+		posts.close(id, me);
 	}
 
 	@PostMapping("/api/board/{id}/apply")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void apply(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
 			@RequestBody(required = false) ApplyForm form) {
-		board.apply(id, me, form);
+		applies.apply(id, me, form);
 	}
 
 	@DeleteMapping("/api/board/{id}/apply")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void cancelApply(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
-		board.cancelApply(id, me);
+		applies.cancelApply(id, me);
 	}
 
 }

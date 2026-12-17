@@ -119,7 +119,7 @@ public final class PlayerDtos {
 	 * 대신 등록 만들기 · 고치기. 프론트는 {@code Partial<PlayerProfile>} 를 보냄.
 	 * 칸이 없으면 그대로, null 이면 지움 ({@link Patch}). 글자는 앞뒤 공백을 지우고 빈 글자는 null 로 저장.
 	 * PlayerProfile 의 다른 칸 (playerId · views · updatedAt · isNew · clan · discord · managed) 은 보내도 무시.
-	 * 필수 값 · 게임별 규칙 (닉네임 비움 · 역할 · 캐릭터 목록 · 사진 주인 등) 은 PlayerService 가 봄
+	 * 필수 값 · 게임별 규칙 (닉네임 비움 · 역할 · 캐릭터 목록 · 사진 주인 등) 은 PlayerWriter 가 봄
 	 */
 	public record PlayerPatch(
 			Patch<@Size(max = 30, message = "닉네임은 30자까지입니다") String> nickname,

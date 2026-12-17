@@ -47,10 +47,12 @@ import com.lftall.translate.TranslationService;
 public class PostingController {
 
 	private final PostingService postings;
+	private final PostingQueryService queries;
 	private final TranslationService translations;
 
-	public PostingController(PostingService postings, TranslationService translations) {
+	public PostingController(PostingService postings, PostingQueryService queries, TranslationService translations) {
 		this.postings = postings;
+		this.queries = queries;
 		this.translations = translations;
 	}
 
@@ -69,7 +71,7 @@ public class PostingController {
 			@RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "20") int size,
 			@RequestParam(required = false) String lang) {
-		Page<JobPosting> p = postings.list(kind, level, game, position, region, type, status, q, ListSort.parse(sort),
+		Page<JobPosting> p = queries.list(kind, level, game, position, region, type, status, q, ListSort.parse(sort),
 				page, size);
 		return new Page<>(cards(p.content(), lang), p.page(), p.size(), p.totalElements());
 	}
@@ -78,7 +80,7 @@ public class PostingController {
 	@GetMapping("/api/postings/{id}")
 	public Translated<JobPostingDetail> get(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
 			@RequestParam(required = false) String lang) {
-		JobPostingDetail d = postings.get(id, me);
+		JobPostingDetail d = queries.get(id, me);
 		if (!Translated.wantsEn(lang)) {
 			return new Translated<>(d, null);
 		}
@@ -122,14 +124,14 @@ public class PostingController {
 		if (me == null) {
 			throw ApiException.unauthorized();
 		}
-		return postings.myPostings(me);
+		return queries.myPostings(me);
 	}
 
 	// 구단 공개 프로필 (/orgs/[id]) 의 공고 목록 — 누구나. /api/orgs/me/postings 가 먼저 잡힘
 	@GetMapping("/api/orgs/{id}/postings")
 	public List<Translated<JobPosting>> orgPostings(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
 			@RequestParam(required = false) String lang) {
-		return cards(postings.orgPostings(id, me), lang);
+		return cards(queries.orgPostings(id, me), lang);
 	}
 
 	/** 목록 카드: 제목 · 기타 고용형태 · 카드 설명만 */
@@ -171,7 +173,7 @@ public class PostingController {
 
 	@GetMapping("/api/players/{id}/matches")
 	public List<JobPosting> matches(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
-		return postings.matches(id, me);
+		return queries.matches(id, me);
 	}
 
 }

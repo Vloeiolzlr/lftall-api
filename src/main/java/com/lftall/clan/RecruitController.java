@@ -43,9 +43,11 @@ import com.lftall.common.ListSort;
 public class RecruitController {
 
 	private final RecruitService recruits;
+	private final RecruitJoinService joins;
 
-	public RecruitController(RecruitService recruits) {
+	public RecruitController(RecruitService recruits, RecruitJoinService joins) {
 		this.recruits = recruits;
+		this.joins = joins;
 	}
 
 	// GET 은 SecurityConfig 에서 열려 있음 → 비로그인이면 me 는 null
@@ -110,13 +112,13 @@ public class RecruitController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void join(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
 			@RequestBody RecruitJoinForm form) {
-		recruits.join(id, me, form);
+		joins.join(id, me, form);
 	}
 
 	@DeleteMapping("/api/recruits/{id}/join")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void cancelJoin(@PathVariable String id, @AuthenticationPrincipal AuthSession me) {
-		recruits.cancelJoin(id, me);
+		joins.cancelJoin(id, me);
 	}
 
 }
