@@ -421,6 +421,7 @@
 - [x] AI 번역 (영어) — V52 `postings.translate_en` (구단이 켬, 기본 꺼짐) · `content_translations` (대상 · id · lang, 필드별 번역문 · 원문 SHA-256) · `translation_queue` · `translation_usage` (월별 토큰 · 비용 · 상한 걸린 때). 번역기 `translate/Translator` 인터페이스 + `ClaudeTranslator` (Claude Haiku 5.5, anthropic-java, 구조화 출력, 생각 끔, 키 `ANTHROPIC_API_KEY` 없으면 꺼짐). 대상: 공고 (translateEn 켠 것만: 제목 · 기타 고용 형태 · 블록 제목 · 본문 · 사진 설명 · 항목), 선수 · 스태프 프로필 (자동: bio · staffNote), 구단 소개 (번역 켠 공고가 있을 때만). 클랜 · 대회 · 공지 · 닉네임 · 팀 이름 · 연락처 · 지원 질문은 안 보냄. 저장 때 대기열에 넣고 `TranslationJob` 이 15초마다 5개씩, 바뀐 필드만 다시 번역, 실패는 5분 · 10분 ... 다섯 번까지, 월 상한 (기본 5달러) 넘으면 멈추고 알림 한 번. 6시간마다 빠진 것 채우고 남은 것 지움 (첫 배포 때 기존 프로필도 채움). `PostingForm.translateEn` · `JobPostingDetail.translateEn` 추가. `?lang=en` 이면 공고 목록 · 상세 · 구단 공고 · 선수 · 구단 응답에 `translation { lang, machine, fields }` (번역이 있을 때만, 나머지 모양 그대로). `TranslateFlowTest` (#199)
 - [x] AI 번역에 주요 성적 · 소속 이력 메모 추가 — 선수 · 스태프 프로필 번역 칸에 `awards.{i}.event` · `awards.{i}.result` · `teamHistory.{i}.note` (팀 이름 · 연도 · 기간 · 역할은 안 보냄). 빠진 번역 채우기도 성적 · 이력만 있는 프로필 포함. 응답 모양 그대로 (`translation.fields` 키만 늘어남) (#201)
 - [x] 서버 상태에 AI 번역 칸 — `GET /api/admin/server-status` 응답에 `translate` 추가 `{ status: OFF|ON|CAPPED, model, month: "YYYY-MM", costMicros, capMicros, inputTokens, outputTokens, chars, cappedAt?, queued, retrying, translated{ POSTING, PLAYER, ORG }, lastTranslatedAt? }` (돈 = 달러 × 1,000,000, 이번 달 UTC, OFF = 키 없음, CAPPED = 이번 달 비용 ≥ 상한, retrying = 한 번 넘게 실패해 다시 기다리는 줄). 상한에 걸리면 경고 코드 `TRANSLATE_CAPPED`. 키 값은 안 내보냄. 나머지 응답 모양 그대로. `TranslationService.overview()`, `ServerStatusFlowTest` · `TranslateFlowTest` 보강 (#203, 프론트 lftall-web 따로 · api 먼저 배포)
+- [x] 선수 프로필 요청을 Map 대신 DTO 로 — `PATCH /api/players/{id}` · 관리자 회원 프로필 수정의 `player` · `POST/PATCH /api/admin/managed-players` 가 `Map<String, Object>` 대신 `PlayerDtos.PlayerPatch` (record) 를 받음. 새 `common/Patch<T>` 로 "칸 없음(그대로) / null(지움) / 값" 을 구별 (Jackson 역직렬화기 + Bean Validation `ValueExtractor`, `META-INF/services` 등록) → 길이 · 범위 검사는 `Patch<@Size(max = 30) String>` 처럼 DTO 에. 보내는 JSON · 응답 모양 그대로, 모르는 칸은 계속 무시 (웹이 PlayerProfile 통째로 보냄). 바뀐 점: 숫자 · true/false 칸에 글자가 오면 400 `BAD_REQUEST` (예전 `VALIDATION_FAILED`), 길이 초과는 `VALIDATION_FAILED` + `fields`. `PatchTest` (단위), `RankPointsFlowTest` 수정 (#205)
 ## 진행 중
 - (없음)
 
@@ -433,7 +434,7 @@
 - (없음)
 
 ## 마지막 작업
-- 날짜: 2026-12-15
-- 한 일: 서버 상태에 AI 번역 칸 (#203)
-- 그 전: AI 번역에 주요 성적 · 소속 이력 메모 추가 (#201)
-- 남은 것: 웹 서버 상태 화면에 「AI 번역」 카드 (lftall-web)
+- 날짜: 2026-12-17
+- 한 일: 선수 프로필 요청을 Map 대신 DTO 로 (#205)
+- 그 전: 서버 상태에 AI 번역 칸 (#203)
+- 남은 것: 설계 점검 다음 후보 — 알림(Notifier)을 도메인 이벤트로 나누기, 검사 함수 · 조회수 규칙 중복 정리, 상태값 enum
