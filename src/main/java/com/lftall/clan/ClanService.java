@@ -1,5 +1,8 @@
 package com.lftall.clan;
 
+import static com.lftall.common.Forms.max;
+import static com.lftall.common.Forms.need;
+import static com.lftall.common.Forms.strip;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.Duration;
@@ -438,31 +441,6 @@ public class ClanService {
 
 	private static String orEmpty(String v) {
 		return v == null ? "" : v;
-	}
-
-	private static String need(String v, int maxLength, String name) {
-		String t = max(v, maxLength, name);
-		if (t == null) {
-			throw invalid(name + " 을 입력해 주세요");
-		}
-		return t;
-	}
-
-	/** 앞뒤 공백 자르고 길이 확인. 비면 null */
-	private static String max(String v, int maxLength, String name) {
-		String t = strip(v);
-		if (t != null && t.length() > maxLength) {
-			throw invalid(name + " 는 " + maxLength + "자까지입니다");
-		}
-		return t;
-	}
-
-	private static String strip(String v) {
-		if (v == null) {
-			return null;
-		}
-		String t = v.strip();
-		return t.isEmpty() ? null : t;
 	}
 
 	private static ApiException notPlayer() {

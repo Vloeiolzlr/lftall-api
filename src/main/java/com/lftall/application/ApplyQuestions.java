@@ -1,5 +1,6 @@
 package com.lftall.application;
 
+import static com.lftall.common.Forms.strip;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.LocalDate;
@@ -18,6 +19,7 @@ import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lftall.common.Forms;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 
@@ -104,7 +106,7 @@ public final class ApplyQuestions {
 			List<String> options = null;
 			if (choice) {
 				options = q.options() == null ? List.of()
-						: q.options().stream().map(ApplyQuestions::strip).filter(Objects::nonNull).distinct().toList();
+						: q.options().stream().map(Forms::strip).filter(Objects::nonNull).distinct().toList();
 				if (options.isEmpty() || options.size() > MAX_OPTIONS) {
 					throw invalid("'" + title + "' 질문의 선택지는 1~" + MAX_OPTIONS + "개입니다");
 				}
@@ -234,7 +236,7 @@ public final class ApplyQuestions {
 
 	private static List<String> list(List<String> in) {
 		return in == null ? List.of()
-				: in.stream().map(ApplyQuestions::strip).filter(Objects::nonNull).distinct().toList();
+				: in.stream().map(Forms::strip).filter(Objects::nonNull).distinct().toList();
 	}
 
 	private static String noPhone(String v) {
@@ -251,14 +253,6 @@ public final class ApplyQuestions {
 			throw invalid(name + "은 " + maxLength + "자까지입니다");
 		}
 		return t;
-	}
-
-	private static String strip(String v) {
-		if (v == null) {
-			return null;
-		}
-		String t = v.strip();
-		return t.isEmpty() ? null : t;
 	}
 
 }
