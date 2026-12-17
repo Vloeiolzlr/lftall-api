@@ -8,6 +8,7 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +19,6 @@ import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.site.NoticeRepository.Fields;
 import com.lftall.site.NoticeRepository.Row;
 import com.lftall.site.SiteDtos.AdminNotice;
@@ -52,13 +52,13 @@ public class NoticeService {
 
 	private final NoticeRepository repo;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
 
-	public NoticeService(NoticeRepository repo, AuditLog audit, Notifier notifier, JsonMapper json) {
+	public NoticeService(NoticeRepository repo, AuditLog audit, ApplicationEventPublisher events, JsonMapper json) {
 		this.repo = repo;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 		this.json = json;
 	}
 
@@ -205,7 +205,7 @@ public class NoticeService {
 	/** 알림 큐에 넣기 — 이벤트 공지는 수신 동의자만. 처리 기록 메모를 돌려줌 */
 	private String send(UUID id, Fields f, UUID actor) {
 		List<UUID> to = repo.recipients(f.audience(), "EVENT".equals(f.kind()));
-		notifier.noticePublished(to, id, f.kind(), f.title(), f.body(), f.mail(), f.dm(), actor);
+		events.publishEvent(new NoticeEvents.Published(to, id, f.kind(), f.title(), f.body(), f.mail(), f.dm(), actor));
 		String channels = f.mail() && f.dm() ? "이메일 · 디스코드 DM" : f.mail() ? "이메일" : f.dm() ? "디스코드 DM" : "사이트";
 		String summary = "알림 " + to.size() + "명 · " + channels;
 		repo.markSent(id, summary);

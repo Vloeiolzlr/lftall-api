@@ -2,6 +2,7 @@ package com.lftall.admin;
 
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -10,7 +11,6 @@ import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.MemberDtos.OrgHideBody;
-import com.lftall.notification.Notifier;
 import com.lftall.org.OrgService;
 import com.lftall.org.OrgService.HideTarget;
 
@@ -24,12 +24,12 @@ public class OrgHideService {
 
 	private final OrgService orgs;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
-	public OrgHideService(OrgService orgs, AuditLog audit, Notifier notifier) {
+	public OrgHideService(OrgService orgs, AuditLog audit, ApplicationEventPublisher events) {
 		this.orgs = orgs;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	@Transactional
@@ -38,7 +38,7 @@ public class OrgHideService {
 		String reason = body.reason().strip();
 		orgs.hide(t.orgId(), reason);
 		audit.write(admin, entry("구단 숨김", Tone.hide, memberId, t, join(reason, body.memo())), ip);
-		notifier.orgHidden(memberId, true, reason, admin.userId());
+		events.publishEvent(new AdminEvents.OrgHidden(memberId, true, reason, admin.userId()));
 	}
 
 	@Transactional
@@ -46,7 +46,7 @@ public class OrgHideService {
 		HideTarget t = orgs.hideTarget(memberId);
 		orgs.unhide(t.orgId());
 		audit.write(admin, entry("구단 다시 보이기", Tone.approve, memberId, t, join(null, memo)), ip);
-		notifier.orgHidden(memberId, false, null, admin.userId());
+		events.publishEvent(new AdminEvents.OrgHidden(memberId, false, null, admin.userId()));
 	}
 
 	private static Entry entry(String action, Tone tone, UUID memberId, HideTarget t, String note) {

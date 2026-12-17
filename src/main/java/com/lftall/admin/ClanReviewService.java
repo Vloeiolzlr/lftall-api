@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,7 +21,6 @@ import com.lftall.admin.ClanReviewRepository.Row;
 import com.lftall.admin.ClanReviewRepository.Target;
 import com.lftall.clan.ClanDtos.DiscordServerCheck;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,13 +41,14 @@ public class ClanReviewService {
 
 	private final ClanReviewRepository repo;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
 
-	public ClanReviewService(ClanReviewRepository repo, AuditLog audit, Notifier notifier, JsonMapper json) {
+	public ClanReviewService(ClanReviewRepository repo, AuditLog audit,
+			ApplicationEventPublisher events, JsonMapper json) {
 		this.repo = repo;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 		this.json = json;
 	}
 
@@ -72,8 +73,9 @@ public class ClanReviewService {
 		repo.decide(t.reviewId(), "APPROVED", admin.id(), note, null, null);
 		audit.write(admin, new Entry("승인", Category.REVIEW, Tone.approve, "CLAN", t.clanId().toString(),
 				label(t), note, null), ip); // 바로가기 칸(AuditEntry.link)에 클랜 심사가 없어서 비움
-		notifier.clanReviewDecided(t.leaderUserId(), t.clanId(), t.tag(), t.name(), addTeam, true, null,
-				admin.userId());
+		events.publishEvent(new AdminEvents.ClanReviewDecided(
+				t.leaderUserId(), t.clanId(), t.tag(), t.name(), addTeam, true, null,
+				admin.userId()));
 	}
 
 	@Transactional
@@ -91,8 +93,9 @@ public class ClanReviewService {
 		repo.decide(t.reviewId(), "REJECTED", admin.id(), note, reasons, body.allowResubmit());
 		audit.write(admin, new Entry("반려", Category.REVIEW, Tone.reject, "CLAN", t.clanId().toString(),
 				label(t), note, null), ip); // 바로가기 칸(AuditEntry.link)에 클랜 심사가 없어서 비움
-		notifier.clanReviewDecided(t.leaderUserId(), t.clanId(), t.tag(), t.name(), addTeam, false,
-				body.message().trim(), admin.userId());
+		events.publishEvent(new AdminEvents.ClanReviewDecided(
+				t.leaderUserId(), t.clanId(), t.tag(), t.name(), addTeam, false,
+				body.message().trim(), admin.userId()));
 	}
 
 	private Target pending(UUID clanId) {

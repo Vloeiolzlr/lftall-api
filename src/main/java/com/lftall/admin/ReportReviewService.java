@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,7 +18,6 @@ import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.report.ReportDtos.OwnerStat;
 import com.lftall.report.ReportDtos.ReportCase;
 import com.lftall.report.ReportDtos.ReportEntry;
@@ -49,13 +49,14 @@ public class ReportReviewService {
 
 	private final ReportRepository repo;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
 
-	public ReportReviewService(ReportRepository repo, AuditLog audit, Notifier notifier, JsonMapper json) {
+	public ReportReviewService(ReportRepository repo, AuditLog audit,
+			ApplicationEventPublisher events, JsonMapper json) {
 		this.repo = repo;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 		this.json = json;
 	}
 
@@ -131,9 +132,10 @@ public class ReportReviewService {
 		audit.write(admin, new Entry(label, category, "HIDE".equals(action) ? Tone.hide : Tone.suspend,
 				c.kind().name(), c.targetId().toString(), targetLabel(c, t), note(reason, memo), "reports"), ip);
 
-		notifier.reportOwnerNotified(t.ownerUserId(), c.kind().href(c.targetId().toString()), t.label(), message,
-				admin.userId());
-		notifier.reportDecided(repo.reporters(c.id()), t.label(), true, admin.userId());
+		events.publishEvent(new AdminEvents.ReportActionTaken(
+				t.ownerUserId(), c.kind().href(c.targetId().toString()), t.label(), message,
+				admin.userId()));
+		events.publishEvent(new AdminEvents.ReportDecided(repo.reporters(c.id()), t.label(), true, admin.userId()));
 	}
 
 	@Transactional
@@ -144,8 +146,9 @@ public class ReportReviewService {
 		repo.close(c.id(), "DISMISS", null, null, admin.id(), note);
 		audit.write(admin, new Entry("기각", Category.CONTENT, Tone.reject, c.kind().name(), c.targetId().toString(),
 				targetLabel(c, t), note, "reports"), ip);
-		notifier.reportDecided(repo.reporters(c.id()), t == null ? c.kind().label() : t.label(), false,
-				admin.userId());
+		events.publishEvent(new AdminEvents.ReportDecided(
+				repo.reporters(c.id()), t == null ? c.kind().label() : t.label(), false,
+				admin.userId()));
 	}
 
 	private CaseRow open(UUID caseId) {

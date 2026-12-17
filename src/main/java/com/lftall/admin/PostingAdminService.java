@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +30,6 @@ import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
-import com.lftall.notification.Notifier;
 import com.lftall.posting.PostingDtos.PostingSection;
 import com.lftall.report.ReportRepository;
 
@@ -58,15 +58,15 @@ public class PostingAdminService {
 	private final PostingAdminRepository repo;
 	private final ReportRepository reports;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
 
 	public PostingAdminService(PostingAdminRepository repo, ReportRepository reports, AuditLog audit,
-			Notifier notifier, JsonMapper json) {
+			ApplicationEventPublisher events, JsonMapper json) {
 		this.repo = repo;
 		this.reports = reports;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 		this.json = json;
 	}
 
@@ -110,12 +110,13 @@ public class PostingAdminService {
 			if (caseId != null) {
 				List<UUID> reporters = reports.reporters(caseId);
 				reports.close(caseId, "HIDE", null, message, admin.id(), join(reason, memo));
-				notifier.reportDecided(reporters, t.title(), true, admin.userId());
+				events.publishEvent(new AdminEvents.ReportDecided(reporters, t.title(), true, admin.userId()));
 				resolved = "신고 " + reporters.size() + "건 함께 처리";
 			}
 		}
 		audit.write(admin, entry("숨김", Category.CONTENT, Tone.hide, t, join(reason, resolved, memo)), ip);
-		notifier.postingModerated(t.ownerUserId(), t.id(), t.title(), true, message, admin.userId());
+		events.publishEvent(new AdminEvents.PostingModerated(
+				t.ownerUserId(), t.id(), t.title(), true, message, admin.userId()));
 	}
 
 	@Transactional
@@ -126,7 +127,7 @@ public class PostingAdminService {
 		}
 		repo.unhide(t.id());
 		audit.write(admin, entry("숨김 해제", Category.CONTENT, Tone.approve, t, memo(memo)), ip);
-		notifier.postingUnhidden(t.ownerUserId(), t.id(), t.title(), admin.userId());
+		events.publishEvent(new AdminEvents.PostingUnhidden(t.ownerUserId(), t.id(), t.title(), admin.userId()));
 	}
 
 	@Transactional
@@ -138,7 +139,8 @@ public class PostingAdminService {
 		String message = body.message().strip();
 		repo.close(t.id());
 		audit.write(admin, entry("강제 마감", Category.CONTENT, Tone.reject, t, memo(body.memo())), ip);
-		notifier.postingModerated(t.ownerUserId(), t.id(), t.title(), false, message, admin.userId());
+		events.publishEvent(new AdminEvents.PostingModerated(
+				t.ownerUserId(), t.id(), t.title(), false, message, admin.userId()));
 	}
 
 	@Transactional
@@ -152,11 +154,11 @@ public class PostingAdminService {
 		if (caseId != null) {
 			List<UUID> reporters = reports.reporters(caseId);
 			reports.close(caseId, "HIDE", null, null, admin.id(), "공고 삭제 · " + reason);
-			notifier.reportDecided(reporters, t.title(), true, admin.userId());
+			events.publishEvent(new AdminEvents.ReportDecided(reporters, t.title(), true, admin.userId()));
 		}
 		repo.delete(t.id());
 		audit.write(admin, entry("삭제", Category.IRREVERSIBLE, Tone.reject, t, reason), ip);
-		notifier.postingDeleted(t.ownerUserId(), t.title(), admin.userId());
+		events.publishEvent(new AdminEvents.PostingDeleted(t.ownerUserId(), t.title(), admin.userId()));
 	}
 
 	private Target lock(UUID id) {

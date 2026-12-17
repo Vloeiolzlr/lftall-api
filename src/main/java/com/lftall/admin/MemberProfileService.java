@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,7 +21,6 @@ import com.lftall.admin.MemberDtos.OrgHidden;
 import com.lftall.admin.MemberDtos.ProfileEditBody;
 import com.lftall.admin.MemberRepository.Target;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.org.OrgService;
 import com.lftall.player.PlayerService;
 
@@ -43,16 +43,16 @@ public class MemberProfileService {
 	private final PlayerService players;
 	private final OrgService orgs;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
 
 	public MemberProfileService(MemberRepository repo, PlayerService players, OrgService orgs, AuditLog audit,
-			Notifier notifier, JsonMapper json) {
+			ApplicationEventPublisher events, JsonMapper json) {
 		this.repo = repo;
 		this.players = players;
 		this.orgs = orgs;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 		this.json = json;
 	}
 
@@ -88,7 +88,8 @@ public class MemberProfileService {
 			String name = after.player() != null ? after.player().nickname() : after.org().name();
 			audit.write(admin, new Entry("프로필 수정", Category.CONTENT, Tone.hide, "USER", memberId.toString(),
 					"회원 · " + name, reason + " — 바꾼 칸: " + String.join(", ", changed), "members"), ip);
-			notifier.memberProfileEdited(memberId, after.org() != null, reason, admin.userId());
+			events.publishEvent(new AdminEvents.MemberProfileEdited(
+					memberId, after.org() != null, reason, admin.userId()));
 		}
 		return after;
 	}

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,7 +32,6 @@ import com.lftall.admin.MemberRepository.Target;
 import com.lftall.common.error.ApiException;
 import com.lftall.notification.NotificationDtos.AlertPref;
 import com.lftall.notification.NotificationService;
-import com.lftall.notification.Notifier;
 import com.lftall.report.ReportRepository;
 
 /**
@@ -56,16 +56,17 @@ public class MemberService {
 	private final MemberRepository repo;
 	private final ReportRepository sanctions;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final WithdrawService withdrawals;
 	private final NotificationService notifications;
 
-	public MemberService(MemberRepository repo, ReportRepository sanctions, AuditLog audit, Notifier notifier,
+	public MemberService(MemberRepository repo, ReportRepository sanctions, AuditLog audit,
+			ApplicationEventPublisher events,
 			WithdrawService withdrawals, NotificationService notifications) {
 		this.repo = repo;
 		this.sanctions = sanctions;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 		this.withdrawals = withdrawals;
 		this.notifications = notifications;
 	}
@@ -114,14 +115,14 @@ public class MemberService {
 		sanctions.sanction(t.id(), "WARN", null, null, reason, body.message().strip(), memo, admin.id(), null);
 		audit.write(admin, new Entry("경고", Category.SANCTION, Tone.suspend, "USER", t.id().toString(),
 				label(t), note(reason, memo), "members"), ip);
-		notifier.memberSanctioned(t.id(), null, body.message().strip(), admin.userId());
+		events.publishEvent(new AdminEvents.MemberSanctioned(t.id(), null, body.message().strip(), admin.userId()));
 		if (warns % AUTO_SUSPEND_EVERY == 0) {
 			Instant until = sanctions.suspend(t.id(), AUTO_SUSPEND_DAYS);
 			String note = "경고 " + warns + "회 누적";
 			sanctions.sanction(t.id(), "SUSPEND", AUTO_SUSPEND_DAYS, until, note, null, null, null, null);
 			audit.write(null, new Entry("정지 " + AUTO_SUSPEND_DAYS + "일", Category.SANCTION, Tone.suspend, "USER",
 					t.id().toString(), label(t), note, "members"), ip);
-			notifier.memberAutoSuspended(t.id(), warns, AUTO_SUSPEND_DAYS);
+			events.publishEvent(new AdminEvents.MemberAutoSuspended(t.id(), warns, AUTO_SUSPEND_DAYS));
 		}
 	}
 
@@ -146,7 +147,7 @@ public class MemberService {
 		sanctions.sanction(t.id(), "SUSPEND", days, until, reason, body.message().strip(), memo, admin.id(), null);
 		audit.write(admin, new Entry(action("SUSPEND", days), perm ? Category.IRREVERSIBLE : Category.SANCTION,
 				Tone.suspend, "USER", t.id().toString(), label(t), note(reason, memo), "members"), ip);
-		notifier.memberSanctioned(t.id(), days, body.message().strip(), admin.userId());
+		events.publishEvent(new AdminEvents.MemberSanctioned(t.id(), days, body.message().strip(), admin.userId()));
 	}
 
 	@Transactional
@@ -163,7 +164,7 @@ public class MemberService {
 		sanctions.sanction(t.id(), "UNSUSPEND", null, null, null, null, note, admin.id(), null);
 		audit.write(admin, new Entry("정지 해제", Category.SANCTION, Tone.approve, "USER", t.id().toString(), label(t),
 				note, "members"), ip);
-		notifier.memberReleased(t.id(), admin.userId());
+		events.publishEvent(new AdminEvents.MemberReleased(t.id(), admin.userId()));
 	}
 
 	@Transactional
@@ -178,7 +179,7 @@ public class MemberService {
 		sanctions.sanction(t.id(), "WITHDRAW", null, null, null, null, note, admin.id(), null);
 		audit.write(admin, new Entry("탈퇴 처리", Category.IRREVERSIBLE, Tone.reject, "USER", t.id().toString(),
 				label(t), note, "members"), ip);
-		notifier.memberWithdrawn(t.id(), admin.userId());
+		events.publishEvent(new AdminEvents.MemberWithdrawn(t.id(), admin.userId()));
 	}
 
 	/** MemberJob — 기간 끝난 정지를 풀고 회원마다 이력 한 줄 + 알림. 푼 회원 수 */
@@ -187,7 +188,7 @@ public class MemberService {
 		List<UUID> released = repo.releaseExpired();
 		for (UUID id : released) {
 			sanctions.sanction(id, "UNSUSPEND", null, null, EXPIRED, null, null, null, null);
-			notifier.memberReleased(id, null);
+			events.publishEvent(new AdminEvents.MemberReleased(id, null));
 		}
 		return released.size();
 	}
