@@ -12,11 +12,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -37,7 +35,6 @@ import com.lftall.clan.ClanDtos.DivisionForm;
 import com.lftall.clan.ClanDtos.DivisionRecruit;
 import com.lftall.clan.ClanDtos.ListClan;
 import com.lftall.clan.ClanDtos.ListTeam;
-import com.lftall.clan.ClanDtos.ManagedClanForm;
 import com.lftall.clan.ClanDtos.Opponent;
 import com.lftall.clan.ClanDtos.Rank;
 import com.lftall.clan.ClanDtos.Record;
@@ -51,7 +48,6 @@ import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.discord.DiscordLinkRepository;
-import com.lftall.upload.FileStorage;
 import com.lftall.war.WarKind;
 import com.lftall.war.WarRules;
 
@@ -68,15 +64,12 @@ import tools.jackson.databind.json.JsonMapper;
  * - 클랜대전 전이라 레이팅 1000 · 2부 · 순위 0/0 · 경기 기록 [] (클랜대전 단계에서 채움)
  * - 관리자 심사(승인 · 반려)는 6단계
  * - 가입 신청은 ClanJoinService (#19) — 프로필 requests 는 클랜장 · 운영진에게 대기 신청
- * - 운영자가 대신 만든 미가입 클랜 (#112): 관리자만 만들기 · 고치기 (managedCreate · managedUpdate). 클랜장 · 디스코드 확인 없이
- *   바로 목록에 보임 (managed: true, 인증 표시 없음), 게임 팀은 MANAGED (레이팅 0 · 리그 null · 랭킹 · 대전 제외),
- *   가입은 externalJoinUrl 로만. 태그는 찜하지 않음 (진짜 클랜이 같은 태그로 가입 가능)
+ * - 운영자가 대신 만든 미가입 클랜 (#112)은 ManagedClanService: 목록에 managed: true, 게임 팀은 MANAGED (레이팅 0 · 리그 null · 랭킹 · 대전 제외)
+ * - 태그 · 게임 팀 · 로고 검사는 ClanForms
  * - 로고 (#118): 클랜장(등록 · 설정) · 대신 만든 클랜은 그 관리자가 CLAN_LOGO 로 올린 파일만 (400 INVALID_UPLOAD). 없으면 응답에서 빠짐
  */
 @Service
 public class ClanService {
-
-	private static final Set<String> SERVERS = Set.of("KR", "ASIA", "NA");
 	private static final int PLACEMENT_GAMES = 5;
 	private static final int MATCHES_PER_TEAM = 20;
 
@@ -85,11 +78,11 @@ public class ClanService {
 	private final DiscordLinkRepository invites;
 	private final ClanJoinService joins;
 	private final JsonMapper json;
-	private final FileStorage storage;
+	private final ClanForms forms;
 
 	public ClanService(ClanRepository clans, DiscordServerChecker discord, DiscordLinkRepository invites,
-			ClanJoinService joins, JsonMapper json, FileStorage storage) {
-		this.storage = storage;
+			ClanJoinService joins, JsonMapper json, ClanForms forms) {
+		this.forms = forms;
 		this.invites = invites;
 		this.clans = clans;
 		this.discord = discord;
@@ -119,19 +112,16 @@ public class ClanService {
 			throw invalid("클랜 정보를 보내 주세요");
 		}
 		String name = need(f.name(), 30, "클랜 이름(name)");
-		String tag = strip(f.tag());
-		if (tag == null || !tag.matches("^[A-Za-z0-9]{2,5}$")) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CLAN_TAG", "태그는 영문 · 숫자 2~5자입니다");
-		}
+		String tag = ClanForms.tag(f.tag());
 		String intro = max(f.intro(), 500, "intro");
-		List<DivisionForm> divisions = divisions(f.divisions());
+		List<DivisionForm> divisions = ClanForms.divisions(f.divisions());
 		String serverId = strip(f.discordServerId());
 		if (serverId == null) {
 			throw invalid("디스코드 서버(discordServerId)를 보내 주세요");
 		}
 
 		UUID me = viewer.userId();
-		String logoUrl = logo(f.logoUrl(), null, me);
+		String logoUrl = forms.logo(f.logoUrl(), null, me);
 		if (clans.isClanStaff(me)) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_CLAN_STAFF", "이미 클랜장이나 운영진인 클랜이 있습니다");
 		}
@@ -291,82 +281,12 @@ public class ClanService {
 				c.managed() ? c.externalJoinUrl() : null, c.logoUrl());
 	}
 
-	// ─────────── 대신 만든 클랜 (#112, 관리자만 — 권한 확인은 admin.ManagedController) ───────────
-
-	/** 대신 만든 클랜 전부 (최근 만든 순) — 비로그인 시점의 프로필 */
-	@Transactional(readOnly = true)
-	public List<ClanProfile> managedList() {
-		return clans.findManaged().stream().map(c -> get(c.id().toString(), null)).toList();
-	}
-
-	/** 대신 만든 클랜 만들기 → clanId. 클랜 등록 폼과 같은 검사 (이름 · 태그 · 소개 · 게임 팀) + 가입 링크 · 로고 */
-	@Transactional
-	public String managedCreate(ManagedClanForm f, UUID adminUserId) {
-		ManagedClanForm v = managedForm(f);
-		UUID id = clans.insertManagedClan(v.tag(), v.name(), v.intro(), v.externalJoinUrl(),
-				logo(v.logoUrl(), null, adminUserId));
-		clans.replaceManagedTeams(id, gameServers(v.divisions()));
-		return id.toString();
-	}
-
-	/** 대신 만든 클랜 고치기 (보낸 값으로 통째로, 로고만 안 보내면 그대로). 일반 클랜이면 404 */
-	@Transactional
-	public ClanProfile managedUpdate(UUID clanId, ManagedClanForm f, UUID adminUserId) {
-		ClanRow c = clans.findById(clanId).filter(ClanRow::managed).orElseThrow(ApiException::notFound);
-		ManagedClanForm v = managedForm(f);
-		clans.updateManagedClan(c.id(), v.tag(), v.name(), v.intro(), v.externalJoinUrl(),
-				logo(v.logoUrl(), c.logoUrl(), adminUserId));
-		clans.replaceManagedTeams(c.id(), gameServers(v.divisions()));
-		return get(c.id().toString(), null);
-	}
-
 	// ─────────── 안쪽 ───────────
 
 	private ListTeam listTeam(TeamRow t) {
 		boolean managed = t.status() == TeamStatus.MANAGED;
 		return new ListTeam(Game.valueOf(t.game()).label(), t.server(), rating(t), t.wins(), t.losses(),
 				t.recruitOpen() ? t.recruitWant() : null, !managed && t.placementPlayed() < PLACEMENT_GAMES, t.shownLeague());
-	}
-
-	/** 대신 만든 클랜 폼 검사 · 정리 (게임 · 서버는 코드로) */
-	private static ManagedClanForm managedForm(ManagedClanForm f) {
-		if (f == null) {
-			throw invalid("클랜 정보를 보내 주세요");
-		}
-		String name = need(f.name(), 30, "클랜 이름(name)");
-		String tag = strip(f.tag());
-		if (tag == null || !tag.matches("^[A-Za-z0-9]{2,5}$")) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CLAN_TAG", "태그는 영문 · 숫자 2~5자입니다");
-		}
-		String intro = max(f.intro(), 500, "intro");
-		String url = need(f.externalJoinUrl(), 500, "가입 링크(externalJoinUrl)");
-		if (!url.matches("(?i)^https?://\\S+$")) {
-			throw invalid("가입 링크(externalJoinUrl)는 http(s) 주소여야 합니다 (디스코드 초대 · 카카오톡 오픈채팅 등)");
-		}
-		return new ManagedClanForm(name, tag, intro == null ? "" : intro, divisions(f.divisions()), url, f.logoUrl());
-	}
-
-	/**
-	 * 로고 (#118): null(안 보냄)이면 그대로, "" 이면 지움, 바뀌었으면 이 회원이 CLAN_LOGO 로 올린 공개 파일인지 확인.
-	 * 클랜 설정(ClanManageService)도 씀
-	 */
-	String logo(String url, String current, UUID userId) {
-		if (url == null) {
-			return current;
-		}
-		String u = max(url, 500, "logoUrl");
-		if (u == null || u.equals(current)) {
-			return u;
-		}
-		String prefix = storage.publicUrl("");
-		if (!u.startsWith(prefix) || !clans.ownsPublicUpload(userId, "CLAN_LOGO", u.substring(prefix.length()))) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 로고만 쓸 수 있습니다");
-		}
-		return u;
-	}
-
-	private static List<String[]> gameServers(List<DivisionForm> divisions) {
-		return divisions.stream().map(d -> new String[] { d.game(), d.server() }).toList();
 	}
 
 	/** 대신 만든 클랜 팀은 레이팅이 없음 (0) */
@@ -395,30 +315,6 @@ public class ClanService {
 		return new ClanMatch(m.id().toString(), m.won() ? "W" : "L", new Opponent(m.oppTag(), m.oppName()),
 				m.kind() == WarKind.SEASON ? "시즌 리그" : "매치", Game.valueOf(m.game()).label(), m.startsAt(), score,
 				m.delta() == null ? 0 : m.delta());
-	}
-
-	/** 게임 팀 1~3개, 게임은 겹치면 안 됨. 게임 · 서버는 코드로 바꿔 둠 */
-	private static List<DivisionForm> divisions(List<DivisionForm> divisions) {
-		if (divisions == null || divisions.isEmpty()) {
-			throw invalid("게임 팀(divisions)을 하나 이상 고르세요");
-		}
-		var games = new LinkedHashSet<String>();
-		var out = new ArrayList<DivisionForm>();
-		for (DivisionForm d : divisions) {
-			if (d == null) {
-				throw invalid("게임 팀(divisions)을 확인해 주세요");
-			}
-			String game = Game.parse(d.game()).orElseThrow(() -> invalid("게임(divisions.game)을 확인해 주세요")).name();
-			String server = strip(d.server());
-			if (server == null || !SERVERS.contains(server)) {
-				throw invalid("서버(divisions.server)는 KR · ASIA · NA 중 하나입니다");
-			}
-			if (!games.add(game)) {
-				throw invalid("같은 게임 팀을 두 번 만들 수 없습니다");
-			}
-			out.add(new DivisionForm(game, server));
-		}
-		return out;
 	}
 
 	private static String orEmpty(String v) {
