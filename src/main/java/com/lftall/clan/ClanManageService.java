@@ -1,5 +1,7 @@
 package com.lftall.clan;
 
+import static com.lftall.common.Forms.max;
+import static com.lftall.common.Forms.need;
 import static com.lftall.common.Ids.uuid;
 import static com.lftall.common.error.ApiException.invalid;
 
@@ -335,23 +337,6 @@ public class ClanManageService {
 
 	private static String minTier(String v) {
 		return max(v, 30, "최소 티어(minTier)");
-	}
-
-	private static String need(String v, int maxLength, String name) {
-		String t = max(v, maxLength, name);
-		if (t == null) {
-			throw invalid(name + " 을 입력해 주세요");
-		}
-		return t;
-	}
-
-	/** 앞뒤 공백 자르고 길이 확인. 비면 null */
-	private static String max(String v, int maxLength, String name) {
-		String t = v == null ? "" : v.strip();
-		if (t.length() > maxLength) {
-			throw invalid(name + " 는 " + maxLength + "자까지입니다");
-		}
-		return t.isEmpty() ? null : t;
 	}
 
 	private static ApiException notLeader(String message) {

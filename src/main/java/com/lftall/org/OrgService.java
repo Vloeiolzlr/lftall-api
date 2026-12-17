@@ -1,5 +1,9 @@
 package com.lftall.org;
 
+import static com.lftall.common.Forms.choice;
+import static com.lftall.common.Forms.max;
+import static com.lftall.common.Forms.need;
+import static com.lftall.common.Forms.strip;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.Instant;
@@ -19,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.ReviewStatus;
 import com.lftall.common.error.ApiException;
@@ -86,7 +91,7 @@ public class OrgService {
 		}
 		String g = strip(game);
 		String l = strip(level);
-		if (l != null && !"all".equals(l) && !List.of("PRO", "AMATEUR").contains(l)) {
+		if (l != null && !"all".equals(l) && !Level.valid(l)) {
 			throw invalid("level 은 PRO · AMATEUR 입니다");
 		}
 		String query = strip(q);
@@ -240,7 +245,7 @@ public class OrgService {
 		if (!LEAGUES.contains(o.league)) {
 			throw invalid("소속 리그(league)는 TIER1 · TIER2 · AMATEUR 중 하나입니다");
 		}
-		o.level = "AMATEUR".equals(o.league) ? "AMATEUR" : "PRO"; // 보낸 level 은 무시
+		o.level = ("AMATEUR".equals(o.league) ? Level.AMATEUR : Level.PRO).name(); // 보낸 level 은 무시
 		o.region = Region.parse(choice(f.region(), "활동 지역(region)"))
 				.orElseThrow(() -> invalid("활동 지역(region)을 확인해 주세요")).name();
 		o.founded = max(f.founded(), 20, "founded");
@@ -410,40 +415,6 @@ public class OrgService {
 			throw notOrg();
 		}
 		return orgs.findByOwner(viewer.userId()).orElseThrow(OrgService::notOrg);
-	}
-
-	/** "all"(미선택) · 빈 값이면 400 */
-	private static String choice(String v, String name) {
-		String t = strip(v);
-		if (t == null || "all".equals(t)) {
-			throw invalid(name + " 을 선택하세요");
-		}
-		return t;
-	}
-
-	private static String need(String v, int maxLength, String name) {
-		String t = max(v, maxLength, name);
-		if (t == null) {
-			throw invalid(name + " 을 입력해 주세요");
-		}
-		return t;
-	}
-
-	/** 앞뒤 공백 자르고 길이 확인. 비면 null */
-	private static String max(String v, int maxLength, String name) {
-		String t = strip(v);
-		if (t != null && t.length() > maxLength) {
-			throw invalid(name + " 는 " + maxLength + "자까지입니다");
-		}
-		return t;
-	}
-
-	private static String strip(String v) {
-		if (v == null) {
-			return null;
-		}
-		String t = v.strip();
-		return t.isEmpty() ? null : t;
 	}
 
 	private static ApiException invalidUpload(String message) {

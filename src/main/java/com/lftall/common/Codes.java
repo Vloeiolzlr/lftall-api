@@ -13,16 +13,23 @@ public final class Codes {
 	}
 
 	public enum Game {
-		OW2("오버워치 2"), VAL("발로란트"), LOL("리그 오브 레전드");
+		OW2("오버워치 2", "/games/ow2.png"), VAL("발로란트", "/games/valorant.svg"), LOL("리그 오브 레전드", "/games/lol.png");
 
 		private final String label;
+		private final String logo;
 
-		Game(String label) {
+		Game(String label, String logo) {
 			this.label = label;
+			this.logo = logo;
 		}
 
 		public String label() {
 			return label;
+		}
+
+		/** 게임 로고 — 프론트 public/games 의 파일 (#223) */
+		public String logo() {
+			return logo;
 		}
 
 		public static Optional<Game> parse(String value) {
@@ -45,6 +52,31 @@ public final class Codes {
 
 		public static Optional<Region> parse(String value) {
 			return find(values(), value, Region::label);
+		}
+	}
+
+	/** 선수 · 공고 레벨 (#223). 요청은 코드만 받음 (PRO · AMATEUR) */
+	public enum Level {
+		PRO("프로"), AMATEUR("아마추어");
+
+		private final String label;
+
+		Level(String label) {
+			this.label = label;
+		}
+
+		public String label() {
+			return label;
+		}
+
+		/** PRO · AMATEUR 중 하나인지 */
+		public static boolean valid(String code) {
+			return Enums.of(Level.class, code) != null;
+		}
+
+		/** "PRO" → 프로, 그 밖 → 아마추어 */
+		public static String labelOf(String code) {
+			return (PRO.name().equals(code) ? PRO : AMATEUR).label;
 		}
 	}
 

@@ -12,6 +12,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.auth.User.Role;
+
 /**
  * notification_deliveries (V13) — DM · 이메일 발송 대기표 (SQL 직접)
  */
@@ -19,7 +21,7 @@ import org.springframework.stereotype.Repository;
 public class DeliveryRepository {
 
 	/** 받는 사람 — discordId 는 연결 안 했으면 null, email = 로그인 이메일 */
-	public record Recipient(UUID userId, String role, boolean active, String discordId, String email) {
+	public record Recipient(UUID userId, Role role, boolean active, String discordId, String email) {
 	}
 
 	/** 보낼 차례가 된 줄. attempts 는 이번 시도를 센 값 */
@@ -45,7 +47,7 @@ public class DeliveryRepository {
 				FROM users u LEFT JOIN user_identities d ON d.user_id = u.id AND d.provider = 'DISCORD'
 				WHERE u.id = ANY (?::uuid[]) AND u.status <> 'DELETED'""", rs -> { // 개인정보를 지운 회원에겐 안 보냄 (6-9)
 			UUID id = rs.getObject("id", UUID.class);
-			out.put(id, new Recipient(id, rs.getString("role"), rs.getBoolean("active"), rs.getString("discord_id"),
+			out.put(id, new Recipient(id, Role.valueOf(rs.getString("role")), rs.getBoolean("active"), rs.getString("discord_id"),
 					rs.getString("email")));
 		}, (Object) userIds.stream().map(UUID::toString).toArray(String[]::new));
 		return out;

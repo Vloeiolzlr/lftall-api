@@ -57,7 +57,7 @@ public class BoardPostService {
 	/** POST /api/board */
 	@Transactional
 	public Created create(AuthSession viewer, PostForm f) {
-		BoardSupport.requirePlayer(viewer);
+		AuthSession.requirePlayer(viewer);
 		if (f == null) {
 			throw invalid("글 내용을 보내 주세요");
 		}
@@ -217,7 +217,7 @@ public class BoardPostService {
 
 	/** 작성자의 열린 글 (남의 글이면 403 NOT_BOARD_AUTHOR) */
 	private PostRow authored(String id, AuthSession viewer) {
-		BoardSupport.requirePlayer(viewer);
+		AuthSession.requirePlayer(viewer);
 		UUID postId = uuid(id);
 		board.lock(postId);
 		PostRow p = board.find(postId).orElseThrow(ApiException::notFound);

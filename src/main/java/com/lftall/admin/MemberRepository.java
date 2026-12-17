@@ -23,7 +23,7 @@ import com.lftall.report.SanctionType;
 public class MemberRepository {
 
 	/** 목록 한 줄 (이력 · 정지 정보 빼고) */
-	public record Row(UUID id, UUID profileId, String name, String role, String email, User.Status status, Instant joinedAt,
+	public record Row(UUID id, UUID profileId, String name, User.Role role, String email, User.Status status, Instant joinedAt,
 			Instant lastSeenAt, String loginMethod, String discord, Boolean verified, long postings, long applies,
 			long reportsReceived, int warns, boolean suspendPerm, Instant suspendedUntil,
 			Instant withdrawRequestedAt) {
@@ -158,9 +158,10 @@ public class MemberRepository {
 	}
 
 	private Row row(ResultSet rs, int i) throws SQLException {
-		boolean org = "ORG".equals(rs.getString("role"));
+		User.Role role = User.Role.valueOf(rs.getString("role"));
+		boolean org = role == User.Role.ORG;
 		return new Row(rs.getObject("id", UUID.class), rs.getObject("profile_id", UUID.class), rs.getString("name"),
-				rs.getString("role"), rs.getString("email"), User.Status.valueOf(rs.getString("status")), instant(rs, "created_at"), instant(rs, "last_seen_at"),
+				role, rs.getString("email"), User.Status.valueOf(rs.getString("status")), instant(rs, "created_at"), instant(rs, "last_seen_at"),
 				rs.getString("login_method"), rs.getString("discord"), org ? rs.getBoolean("verified") : null,
 				rs.getLong("postings"), rs.getLong("applies"), rs.getLong("reports_received"), rs.getInt("warn_count"),
 				rs.getBoolean("suspend_perm"), instant(rs, "suspended_until"), instant(rs, "withdraw_requested_at"));

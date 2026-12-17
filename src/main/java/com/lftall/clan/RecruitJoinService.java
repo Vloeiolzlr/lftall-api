@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
-import com.lftall.auth.User;
 import com.lftall.clan.ClanRepository.ClanRow;
 import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.clan.RecruitDtos.RecruitJoinForm;
@@ -52,9 +51,7 @@ public class RecruitJoinService {
 	/** POST /api/recruits/{id}/join — 신청함에 JOIN + recruitId, 받는 쪽에 신청자 디스코드 공개 */
 	@Transactional
 	public void join(String id, AuthSession viewer, RecruitJoinForm f) {
-		if (viewer.role() != User.Role.PLAYER) {
-			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAYER", "선수 계정만 쓸 수 있습니다");
-		}
+		AuthSession.requirePlayer(viewer);
 		RecruitRow r = recruits.find(uuid(id)).orElseThrow(ApiException::notFound);
 		ClanRow c = clans.findById(r.clanId()).orElseThrow(ApiException::notFound);
 		if (r.status() == RecruitStatus.DRAFT || r.hidden() || c.status() != ClanStatus.APPROVED) {

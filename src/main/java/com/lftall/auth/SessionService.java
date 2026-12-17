@@ -13,6 +13,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.lftall.common.error.ApiException;
+
 /**
  * 로그인 세션 (V7 sessions). 쿠키 lftall_session 값 = 랜덤 토큰, DB 에는 SHA-256 해시만.
  * - 30일 유효, 쓸 때마다 연장 (1시간에 한 번만 UPDATE → 요청마다 쓰기 안 함)
@@ -31,6 +33,16 @@ public class SessionService {
 
 	/** 로그인한 사람 — 필터가 SecurityContext 에 넣습니다 */
 	public record AuthSession(UUID sessionId, UUID userId, User.Role role) {
+
+		/** 비로그인 401, 선수 아니면 403 NOT_PLAYER (#223) */
+		public static void requirePlayer(AuthSession viewer) {
+			if (viewer == null) {
+				throw ApiException.unauthorized();
+			}
+			if (viewer.role() != User.Role.PLAYER) {
+				throw ApiException.notPlayer();
+			}
+		}
 	}
 
 	private final SessionRepository sessions;

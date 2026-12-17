@@ -1,7 +1,9 @@
 package com.lftall.admin;
 
 import java.util.List;
+import java.util.EnumSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -16,6 +18,8 @@ import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.MemberRepository.Target;
 import com.lftall.auth.SessionService;
 import com.lftall.auth.User;
+import com.lftall.auth.User.Role;
+import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
 import com.lftall.player.PlayerService;
 
@@ -32,7 +36,7 @@ import com.lftall.player.PlayerService;
 @Service
 public class MemberRoleService {
 
-	static final List<String> ROLES = List.of("PLAYER", "ORG", "HOST");
+	static final Set<Role> ROLES = EnumSet.of(Role.PLAYER, Role.ORG, Role.HOST);
 	/** 선수 닉네임 길이 (가입 SignupBody.nickname 과 같음) */
 	static final int NICKNAME_MAX = 30;
 
@@ -55,7 +59,7 @@ public class MemberRoleService {
 
 	@Transactional
 	public void change(Admin admin, UUID id, String newRole, String reason, String ip) {
-		String to = newRole == null ? "" : newRole.strip().toUpperCase(Locale.ROOT);
+		Role to = Enums.of(Role.class, newRole == null ? "" : newRole.strip().toUpperCase(Locale.ROOT));
 		if (!ROLES.contains(to)) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "role 은 PLAYER · ORG · HOST 중 하나입니다");
 		}
@@ -63,13 +67,13 @@ public class MemberRoleService {
 		if (t.status() == User.Status.WITHDRAWING) {
 			throw new ApiException(HttpStatus.CONFLICT, "MEMBER_WITHDRAWING", "탈퇴 처리 중인 회원입니다");
 		}
-		String from = repo.role(t.id());
-		if (from.equals(to)) {
+		Role from = repo.role(t.id());
+		if (from == to) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "SAME_ROLE", "이미 " + label(to) + " 회원입니다");
 		}
 		List<String> activity = switch (from) {
-			case "PLAYER" -> repo.playerActivity(t.id());
-			case "ORG" -> repo.orgActivity(t.id());
+			case PLAYER -> repo.playerActivity(t.id());
+			case ORG -> repo.orgActivity(t.id());
 			default -> repo.hostActivity(t.id()); // HOST — 올린 대회 글 (#146)
 		};
 		if (!activity.isEmpty()) {
@@ -78,19 +82,19 @@ public class MemberRoleService {
 		}
 
 		// 예전 역할 줄 지우기 → 역할 바꾸기 → 새 역할 줄
-		if ("PLAYER".equals(from)) {
+		if (from == Role.PLAYER) {
 			repo.deletePlayerProfile(t.id());
 		}
-		else if ("ORG".equals(from)) {
+		else if (from == Role.ORG) {
 			repo.deleteOrg(t.id());
 		}
 		repo.setRole(t.id(), to);
 		String name = repo.displayName(t.id());
-		if ("PLAYER".equals(to)) {
+		if (to == Role.PLAYER) {
 			String nick = name.length() > NICKNAME_MAX ? name.substring(0, NICKNAME_MAX) : name;
 			players.createForSignup(t.id(), nick, null, true); // 겹치면 숫자 4자리, display_name 도 닉네임으로
 		}
-		else if ("ORG".equals(to)) {
+		else if (to == Role.ORG) {
 			repo.insertOrg(t.id(), name);
 		}
 
@@ -102,12 +106,12 @@ public class MemberRoleService {
 	}
 
 	/** PLAYER → "선수", ORG → "구단", HOST → "주최자" */
-	static String label(String role) {
+	static String label(Role role) {
 		return switch (role) {
-			case "PLAYER" -> "선수";
-			case "ORG" -> "구단";
-			case "HOST" -> "주최자";
-			default -> role;
+			case PLAYER -> "선수";
+			case ORG -> "구단";
+			case HOST -> "주최자";
+			default -> role.name();
 		};
 	}
 

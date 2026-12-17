@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.auth.User.Role;
 import com.lftall.common.Lang;
 import com.lftall.notification.DeliveryService.Created;
 import com.lftall.notification.NotificationService.Reader;
@@ -37,7 +38,7 @@ public class NotificationRepository {
 	}
 
 	/** 설정 화면용 회원 정보 */
-	record AccountRow(String role, String email, boolean hasPassword, boolean google, String zone,
+	record AccountRow(Role role, String email, boolean hasPassword, boolean google, String zone,
 			String orgName, String discordName, String discordHandle, Instant discordLinkedAt, String locale) {
 	}
 
@@ -114,7 +115,7 @@ public class NotificationRepository {
 				LEFT JOIN orgs o ON o.owner_user_id = u.id
 				LEFT JOIN user_identities d ON d.user_id = u.id AND d.provider = 'DISCORD'
 				WHERE u.id = ?""",
-				(rs, i) -> new AccountRow(rs.getString("role"), rs.getString("email"), rs.getBoolean("has_password"),
+				(rs, i) -> new AccountRow(Role.valueOf(rs.getString("role")), rs.getString("email"), rs.getBoolean("has_password"),
 						rs.getBoolean("google"), rs.getString("timezone"), rs.getString("org_name"),
 						rs.getString("discord_name"), rs.getString("discord_handle"),
 						instant(rs, "discord_linked_at"), rs.getString("locale")),

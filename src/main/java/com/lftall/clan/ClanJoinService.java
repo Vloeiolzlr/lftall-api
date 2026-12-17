@@ -1,5 +1,6 @@
 package com.lftall.clan;
 
+import static com.lftall.common.Forms.need;
 import static com.lftall.common.Ids.uuid;
 import static com.lftall.common.error.ApiException.invalid;
 
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
-import com.lftall.auth.User;
 import com.lftall.clan.ClanDtos.JoinForm;
 import com.lftall.clan.ClanDtos.JoinRequest;
 import com.lftall.clan.ClanRepository.ClanRow;
@@ -58,9 +58,7 @@ public class ClanJoinService {
 	/** POST /api/clans/{id}/join-requests */
 	@Transactional
 	public void send(String id, AuthSession viewer, JoinForm f) {
-		if (viewer.role() != User.Role.PLAYER) {
-			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAYER", "선수 계정만 쓸 수 있습니다");
-		}
+		AuthSession.requirePlayer(viewer);
 		if (f == null) {
 			throw invalid("가입 신청 내용을 보내 주세요");
 		}
@@ -193,17 +191,6 @@ public class ClanJoinService {
 			throw ApiException.notFound();
 		}
 		return c;
-	}
-
-	private static String need(String v, int maxLength, String name) {
-		String t = v == null ? "" : v.strip();
-		if (t.isEmpty()) {
-			throw invalid(name + " 을 입력해 주세요");
-		}
-		if (t.length() > maxLength) {
-			throw invalid(name + " 는 " + maxLength + "자까지입니다");
-		}
-		return t;
 	}
 
 	private static ApiException inClanGame() {

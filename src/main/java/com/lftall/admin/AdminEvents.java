@@ -3,6 +3,8 @@ package com.lftall.admin;
 import java.util.Collection;
 import java.util.UUID;
 
+import com.lftall.auth.User.Role;
+
 /**
  * 관리자가 처리한 일 (심사 · 신고 · 회원 · 공고 · 구단) (#207). 서비스가 {@code ApplicationEventPublisher} 로 발행하고,
  * 알림은 notification 패키지의 AdminNotifications 가 같은 트랜잭션 안에서 만듦 (이 패키지는 알림을 모름).
@@ -56,7 +58,7 @@ public final class AdminEvents {
 	}
 
 	/** 운영팀이 역할을 바꿈 → 회원 (#144). 세션이 끊겨서 DM · 이메일로도 (스위치 무시), 다시 로그인하면 새 역할 첫 화면 */
-	public record MemberRoleChanged(UUID userId, String label, String role, String reason, UUID actor) {
+	public record MemberRoleChanged(UUID userId, String label, Role role, String reason, UUID actor) {
 	}
 
 	/**

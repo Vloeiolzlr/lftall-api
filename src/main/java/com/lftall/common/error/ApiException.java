@@ -39,6 +39,11 @@ public class ApiException extends RuntimeException {
 		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
+	/** 403 NOT_PLAYER — 선수 계정만 쓰는 기능 (#223) */
+	public static ApiException notPlayer() {
+		return new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAYER", "선수 계정만 쓸 수 있습니다");
+	}
+
 	public static ApiException notFound() {
 		return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "찾을 수 없습니다");
 	}

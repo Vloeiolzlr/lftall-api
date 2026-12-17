@@ -7,6 +7,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.auth.User.Role;
+
 /** 회원 역할 바꾸기 (#144) — 지금 역할로 쌓인 활동 세기 · 예전 역할 줄 지우기 · 구단 줄 만들기. SQL 은 JdbcTemplate 로 직접 */
 @Repository
 public class MemberRoleRepository {
@@ -18,8 +20,8 @@ public class MemberRoleRepository {
 	}
 
 	/** 지금 역할 (FOR UPDATE 는 MemberRepository.lock 이 users 줄에 걸어 둠) */
-	public String role(UUID userId) {
-		return jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, userId);
+	public Role role(UUID userId) {
+		return Role.valueOf(jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, userId));
 	}
 
 	/** 선수 활동 — 있는 것만 "프로필 저장" · "지원 2건" … 모양으로. 비어 있으면 바꿔도 됨 */
@@ -73,8 +75,8 @@ public class MemberRoleRepository {
 		jdbc.update("INSERT INTO orgs (owner_user_id, name) VALUES (?, ?)", userId, name);
 	}
 
-	public void setRole(UUID userId, String role) {
-		jdbc.update("UPDATE users SET role = ? WHERE id = ?", role, userId);
+	public void setRole(UUID userId, Role role) {
+		jdbc.update("UPDATE users SET role = ? WHERE id = ?", role.name(), userId);
 	}
 
 	public String displayName(UUID userId) {

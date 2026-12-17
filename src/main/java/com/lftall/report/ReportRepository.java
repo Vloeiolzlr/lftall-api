@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.report.ReportRules.Kind;
 
@@ -345,7 +346,7 @@ public class ReportRepository {
 	}
 
 	private static String level(String code) {
-		return code == null ? null : "PRO".equals(code) ? "프로" : "아마추어";
+		return code == null ? null : Level.labelOf(code);
 	}
 
 	/** null · 빈 값 뺌 */

@@ -1,5 +1,9 @@
 package com.lftall.posting;
 
+import static com.lftall.common.Forms.choice;
+import static com.lftall.common.Forms.max;
+import static com.lftall.common.Forms.need;
+import static com.lftall.common.Forms.strip;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.Instant;
@@ -19,8 +23,10 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.application.ApplyQuestions;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.Enums;
+import com.lftall.common.Forms;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.posting.PostingDtos.Block;
@@ -199,7 +205,7 @@ class PostingForms {
 				}
 				case "list" -> {
 					List<String> items = b.items() == null ? List.of()
-							: b.items().stream().map(PostingForms::strip).filter(Objects::nonNull).toList();
+							: b.items().stream().map(Forms::strip).filter(Objects::nonNull).toList();
 					if (items.size() > MAX_ITEMS) {
 						throw invalid("blocks.items 는 " + MAX_ITEMS + "개까지입니다");
 					}
@@ -247,7 +253,7 @@ class PostingForms {
 	}
 
 	static String level(String v) {
-		if (!"PRO".equals(v) && !"AMATEUR".equals(v)) {
+		if (!Level.valid(v)) {
 			throw invalid("레벨(level)은 PRO · AMATEUR 중 하나입니다");
 		}
 		return v;
@@ -259,40 +265,6 @@ class PostingForms {
 			throw invalid("공고 종류(kind)는 PLAYER · STAFF 중 하나입니다");
 		}
 		return k;
-	}
-
-	/** 고르는 칸: 비었거나 "all" 이면 400 */
-	private static String choice(String v, String name) {
-		String t = strip(v);
-		if (t == null || "all".equals(t)) {
-			throw invalid(name + " 을 선택하세요");
-		}
-		return t;
-	}
-
-	private static String need(String v, int maxLength, String name) {
-		String t = max(v, maxLength, name);
-		if (t == null) {
-			throw invalid(name + " 을 입력해 주세요");
-		}
-		return t;
-	}
-
-	/** 앞뒤 공백 자르고 빈 값은 null. 길이 넘으면 400 */
-	private static String max(String v, int maxLength, String name) {
-		String t = strip(v);
-		if (t != null && t.length() > maxLength) {
-			throw invalid(name + " 는 " + maxLength + "자까지입니다");
-		}
-		return t;
-	}
-
-	private static String strip(String v) {
-		if (v == null) {
-			return null;
-		}
-		String t = v.strip();
-		return t.isEmpty() ? null : t;
 	}
 
 	private static ApiException notOrg() {
