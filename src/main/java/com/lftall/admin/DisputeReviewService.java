@@ -31,7 +31,7 @@ import com.lftall.war.DisputeStatus;
 import com.lftall.war.EvidenceKind;
 import com.lftall.war.WarEvents;
 import com.lftall.war.WarRules;
-import com.lftall.war.WarService;
+import com.lftall.war.WarResultService;
 import com.lftall.war.WarState;
 
 /**
@@ -48,11 +48,11 @@ public class DisputeReviewService {
 	static final int DECIDED_LIMIT = 100;
 
 	private final DisputeRepository repo;
-	private final WarService wars;
+	private final WarResultService wars;
 	private final AuditLog audit;
 	private final ApplicationEventPublisher events;
 
-	public DisputeReviewService(DisputeRepository repo, WarService wars, AuditLog audit,
+	public DisputeReviewService(DisputeRepository repo, WarResultService wars, AuditLog audit,
 			ApplicationEventPublisher events) {
 		this.repo = repo;
 		this.wars = wars;

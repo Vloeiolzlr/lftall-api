@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
+import com.lftall.war.WarAccess.Side;
 import com.lftall.war.WarDtos.AnswerForm;
 import com.lftall.war.WarDtos.CancelForm;
 import com.lftall.war.WarDtos.ExplainForm;
@@ -22,7 +23,6 @@ import com.lftall.war.WarDtos.RescheduleForm;
 import com.lftall.war.WarRepository.WarRow;
 import com.lftall.war.WarRequestRepository.NoShowRow;
 import com.lftall.war.WarRequestRepository.RequestRow;
-import com.lftall.war.WarService.Side;
 
 /**
  * 클랜대전 일정 변경 · 취소 · 노쇼 (2026-10-12 결정, #27)
@@ -46,14 +46,16 @@ public class WarRequestService {
 	private static final int REASON_MAX = 100;
 	private static final int TEXT_MAX = 1000;
 
-	private final WarService wars;
+	private final WarAccess access;
+	private final WarResultService results;
 	private final WarRepository warRows;
 	private final WarRequestRepository requests;
 	private final ApplicationEventPublisher events;
 
-	public WarRequestService(WarService wars, WarRepository warRows, WarRequestRepository requests,
-			ApplicationEventPublisher events) {
-		this.wars = wars;
+	public WarRequestService(WarAccess access, WarResultService results, WarRepository warRows,
+			WarRequestRepository requests, ApplicationEventPublisher events) {
+		this.access = access;
+		this.results = results;
 		this.warRows = warRows;
 		this.requests = requests;
 		this.events = events;
@@ -64,7 +66,7 @@ public class WarRequestService {
 	/** POST /api/clan-wars/{id}/reschedule — 받은 신청이면 역제안, 잡힌 경기면 일정 변경 요청 */
 	@Transactional
 	public void reschedule(String warId, AuthSession viewer, RescheduleForm form) {
-		Side s = wars.side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		WarRow w = s.war();
 		Instant now = Instant.now();
 		Instant at = form == null ? null : form.at();
@@ -91,7 +93,7 @@ public class WarRequestService {
 	/** POST /api/clan-wars/{id}/cancel-request — 경기 2시간 전까지만 */
 	@Transactional
 	public void requestCancel(String warId, AuthSession viewer, CancelForm form) {
-		Side s = wars.side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		WarRow w = s.war();
 		Instant now = Instant.now();
 		requireScheduled(w, now);
@@ -113,7 +115,7 @@ public class WarRequestService {
 	/** POST /api/clan-wars/{id}/request/answer — 상대가 보낸 요청에만 */
 	@Transactional
 	public void answer(String warId, AuthSession viewer, AnswerForm form) {
-		Side s = wars.side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		if (form == null || form.accept() == null) {
 			throw invalid("accept 가 필요합니다");
 		}
@@ -139,7 +141,7 @@ public class WarRequestService {
 	/** DELETE /api/clan-wars/{id}/request — 내가 보낸 요청 철회 */
 	@Transactional
 	public void withdraw(String warId, AuthSession viewer) {
-		Side s = wars.side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		RequestRow r = requests.pending(s.war().id())
 			.filter(x -> x.byTeam().equals(s.team().id()))
 			.orElseThrow(() -> noRequest("철회할 요청이 없습니다"));
@@ -151,7 +153,7 @@ public class WarRequestService {
 	/** POST /api/clan-wars/{id}/no-show — 경기 시각 ~ 24시간, 아무도 결과를 안 넣은 잡힌 경기 */
 	@Transactional
 	public void reportNoShow(String warId, AuthSession viewer, NoShowForm form) {
-		Side s = wars.side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		WarRow w = s.war();
 		Instant now = Instant.now();
 		if (w.state() != WarState.SCHEDULED || now.isBefore(w.startsAt())
@@ -159,7 +161,7 @@ public class WarRequestService {
 			throw new ApiException(HttpStatus.CONFLICT, "NO_SHOW_NOT_ALLOWED",
 					"경기 시각부터 24시간 안, 결과를 넣기 전에만 노쇼를 신고할 수 있습니다");
 		}
-		List<String> shots = wars.screenshots(viewer, form == null ? null : form.screenshots());
+		List<String> shots = access.screenshots(viewer, form == null ? null : form.screenshots());
 		if (shots.isEmpty()) {
 			throw invalid("스크린샷을 1장 이상 올려 주세요");
 		}
@@ -172,7 +174,7 @@ public class WarRequestService {
 	/** POST /api/clan-wars/{id}/no-show/explain — 신고당한 팀이 24시간 안에 한 번 */
 	@Transactional
 	public void explain(String warId, AuthSession viewer, ExplainForm form) {
-		Side s = wars.side(warId, viewer);
+		Side s = access.side(warId, viewer);
 		NoShowRow n = requests.noShow(s.war().id()).orElse(null);
 		if (n == null || n.status() != DisputeStatus.OPEN || s.team().id().equals(n.reporterTeam()) || n.explained()
 				|| !Instant.now().isBefore(n.explainUntil())) {
@@ -182,7 +184,7 @@ public class WarRequestService {
 		if (text == null) {
 			throw invalid("소명 내용을 써 주세요");
 		}
-		warRows.insertEvidence(s.war().id(), s.team().id(), EvidenceKind.EXPLAIN, text, wars.screenshots(viewer, form.screenshots()));
+		warRows.insertEvidence(s.war().id(), s.team().id(), EvidenceKind.EXPLAIN, text, access.screenshots(viewer, form.screenshots()));
 	}
 
 	/** WarJob: 소명 없이 24시간이 지난 노쇼 신고 → 신고한 팀 몰수승 */
@@ -198,7 +200,7 @@ public class WarRequestService {
 		boolean aWon = w.teamA().equals(n.reporterTeam());
 		String scoreA = aWon ? win : WarRules.flip(win);
 		requests.decideForfeit(warId, aWon ? "A" : "B", scoreA);
-		wars.finish(w, scoreA, false);
+		results.finish(w, scoreA, false);
 		events.publishEvent(new WarEvents.Confirmed(warId, null, true));
 		return true;
 	}

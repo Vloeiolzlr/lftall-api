@@ -23,10 +23,10 @@ public class WarJob {
 
 	private final WarRepository wars;
 	private final WarRequestRepository requests;
-	private final WarService service;
+	private final WarResultService service;
 	private final WarRequestService requestService;
 
-	public WarJob(WarRepository wars, WarRequestRepository requests, WarService service,
+	public WarJob(WarRepository wars, WarRequestRepository requests, WarResultService service,
 			WarRequestService requestService) {
 		this.wars = wars;
 		this.requests = requests;
