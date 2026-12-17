@@ -152,4 +152,9 @@ public class DeliveryRepository {
 				OffsetDateTime.ofInstant(at, java.time.ZoneOffset.UTC));
 	}
 
+	/** 90일 지난 DM · 이메일 발송 기록 삭제 (PartitionJob, #217) */
+	public int deleteOld() {
+		return jdbc.update("DELETE FROM notification_deliveries WHERE created_at < now() - interval '90 days'");
+	}
+
 }

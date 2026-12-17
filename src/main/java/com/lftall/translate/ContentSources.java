@@ -1,12 +1,10 @@
 package com.lftall.translate;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import com.lftall.translate.TranslationRepository.Target;
@@ -69,11 +67,11 @@ public final class ContentSources {
 	@Component
 	static class Postings implements Source {
 
-		private final JdbcTemplate jdbc;
+		private final TranslationRepository repo;
 		private final JsonMapper json;
 
-		Postings(JdbcTemplate jdbc, JsonMapper json) {
-			this.jdbc = jdbc;
+		Postings(TranslationRepository repo, JsonMapper json) {
+			this.repo = repo;
 			this.json = json;
 		}
 
@@ -84,17 +82,13 @@ public final class ContentSources {
 
 		@Override
 		public Optional<Map<String, String>> fields(UUID id) {
-			List<Map<String, String>> rows = jdbc.query("""
-					SELECT p.title, p.employment_detail, p.sections::text FROM postings p JOIN orgs o ON o.id = p.org_id
-					 WHERE p.id = ? AND p.translate_en AND p.hidden_at IS NULL AND o.hidden_at IS NULL""",
-					(rs, i) -> {
-						Map<String, String> out = new LinkedHashMap<>();
-						put(out, "title", rs.getString(1));
-						put(out, "employmentDetail", rs.getString(2));
-						sections(out, json, rs.getString(3), true);
-						return out;
-					}, id);
-			return rows.stream().findFirst();
+			return repo.postingText(id).map(t -> {
+				Map<String, String> out = new LinkedHashMap<>();
+				put(out, "title", t.title());
+				put(out, "employmentDetail", t.employmentDetail());
+				sections(out, json, t.sectionsJson(), true);
+				return out;
+			});
 		}
 
 	}
@@ -102,11 +96,11 @@ public final class ContentSources {
 	@Component
 	static class Players implements Source {
 
-		private final JdbcTemplate jdbc;
+		private final TranslationRepository repo;
 		private final JsonMapper json;
 
-		Players(JdbcTemplate jdbc, JsonMapper json) {
-			this.jdbc = jdbc;
+		Players(TranslationRepository repo, JsonMapper json) {
+			this.repo = repo;
 			this.json = json;
 		}
 
@@ -117,18 +111,14 @@ public final class ContentSources {
 
 		@Override
 		public Optional<Map<String, String>> fields(UUID id) {
-			List<Map<String, String>> rows = jdbc.query("""
-					SELECT bio, staff_note, awards::text, team_history::text FROM player_profiles
-					 WHERE id = ? AND listed AND hidden_at IS NULL""",
-					(rs, i) -> {
-						Map<String, String> out = new LinkedHashMap<>();
-						put(out, "bio", rs.getString(1));
-						put(out, "staffNote", rs.getString(2));
-						list(out, "awards", rs.getString(3), "event", "result");
-						list(out, "teamHistory", rs.getString(4), "note");
-						return out;
-					}, id);
-			return rows.stream().findFirst();
+			return repo.playerText(id).map(t -> {
+				Map<String, String> out = new LinkedHashMap<>();
+				put(out, "bio", t.bio());
+				put(out, "staffNote", t.staffNote());
+				list(out, "awards", t.awardsJson(), "event", "result");
+				list(out, "teamHistory", t.teamHistoryJson(), "note");
+				return out;
+			});
 		}
 
 		/** jsonb 배열 → {name}.{i}.{칸} (적힌 칸만) */
@@ -149,11 +139,11 @@ public final class ContentSources {
 	@Component
 	static class Orgs implements Source {
 
-		private final JdbcTemplate jdbc;
+		private final TranslationRepository repo;
 		private final JsonMapper json;
 
-		Orgs(JdbcTemplate jdbc, JsonMapper json) {
-			this.jdbc = jdbc;
+		Orgs(TranslationRepository repo, JsonMapper json) {
+			this.repo = repo;
 			this.json = json;
 		}
 
@@ -164,17 +154,12 @@ public final class ContentSources {
 
 		@Override
 		public Optional<Map<String, String>> fields(UUID id) {
-			List<Map<String, String>> rows = jdbc.query("""
-					SELECT o.intro, o.sections::text FROM orgs o
-					 WHERE o.id = ? AND o.hidden_at IS NULL
-					   AND exists (SELECT 1 FROM postings p WHERE p.org_id = o.id AND p.translate_en AND p.hidden_at IS NULL)""",
-					(rs, i) -> {
-						Map<String, String> out = new LinkedHashMap<>();
-						put(out, "intro", rs.getString(1));
-						sections(out, json, rs.getString(2), false);
-						return out;
-					}, id);
-			return rows.stream().findFirst();
+			return repo.orgText(id).map(t -> {
+				Map<String, String> out = new LinkedHashMap<>();
+				put(out, "intro", t.intro());
+				sections(out, json, t.sectionsJson(), false);
+				return out;
+			});
 		}
 
 	}

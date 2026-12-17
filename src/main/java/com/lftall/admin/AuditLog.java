@@ -1,6 +1,5 @@
 package com.lftall.admin;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,22 +28,16 @@ public class AuditLog {
 			String targetLabel, String note, String link) {
 	}
 
-	private final JdbcTemplate jdbc;
+	private final AuditRepository audits;
 
-	public AuditLog(JdbcTemplate jdbc) {
-		this.jdbc = jdbc;
+	public AuditLog(AuditRepository audits) {
+		this.audits = audits;
 	}
 
 	/** admin = null 이면 자동 처리 (actor "자동 처리") */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void write(Admin admin, Entry e, String ip) {
-		jdbc.update("""
-				INSERT INTO audit_log (admin_id, actor_name, action, category, tone, target_type, target_id,
-				                       target_label, note, ip, link)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::inet, ?)
-				""", admin == null ? null : admin.id(), admin == null ? "자동 처리" : admin.actorName(), e.action(),
-				e.category().name(), e.tone().name(), e.targetType(), e.targetId(),
-				e.targetLabel() == null ? "" : e.targetLabel(), e.note() == null ? "" : e.note(), ip, e.link());
+		audits.insert(admin == null ? null : admin.id(), admin == null ? "자동 처리" : admin.actorName(), e, ip);
 	}
 
 }

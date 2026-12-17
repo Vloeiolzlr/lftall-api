@@ -114,4 +114,14 @@ public class AdminRepository {
 				AdminLevel.valueOf(rs.getString(5)), AdminStatus.valueOf(rs.getString(6)), rs.getString(7), rs.wasNull() ? null : step);
 	}
 
+	/** 첫 관리자 만들기 (AdminBootstrap) — 서버 여러 대가 동시에 켜져도 하나만 (트랜잭션 안에서) */
+	public void lockAccounts() {
+		jdbc.execute("LOCK TABLE admin_accounts IN EXCLUSIVE MODE");
+	}
+
+	public boolean userEmailExists(String email) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM users WHERE email = ?)",
+				Boolean.class, email));
+	}
+
 }

@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -104,6 +105,25 @@ public class CharacterRepository {
 	private static Row row(ResultSet rs, int n) throws SQLException {
 		return new Row(rs.getString("game"), rs.getString("slug"), rs.getString("name_ko"), rs.getString("name_en"),
 				rs.getString("source"), rs.getBoolean("deleted"));
+	}
+
+	// ─────────── 예전 글 → 캐릭터 옮기기 (LegacyPicks, #217) ───────────
+
+	/** 아직 캐릭터를 안 고른 프로필의 예전 글 */
+	record LegacyRow(UUID profileId, String game, String picks) {
+	}
+
+	public List<LegacyRow> legacyPicks() {
+		return jdbc.query("""
+				SELECT id, game, picks FROM player_profiles
+				WHERE characters IS NULL AND game IS NOT NULL""",
+				(rs, i) -> new LegacyRow(rs.getObject("id", UUID.class), rs.getString("game"), rs.getString("picks")));
+	}
+
+	/** 아직 비어 있을 때만 채움 → 바꾼 줄 수 */
+	public int setCharactersIfEmpty(UUID profileId, List<String> slugs) {
+		return jdbc.update("UPDATE player_profiles SET characters = ?::text[] WHERE id = ? AND characters IS NULL",
+				slugs.toArray(String[]::new), profileId);
 	}
 
 }

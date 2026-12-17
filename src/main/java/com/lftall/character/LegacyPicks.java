@@ -5,9 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,11 +20,9 @@ public class LegacyPicks {
 	private static final int MAX = 3;
 	private static final int MAX_JOIN = 3; // 이름 하나가 조각 몇 개로 나뉠 수 있나 ("솔저: 76" → 솔저 + 76)
 
-	private final JdbcTemplate jdbc;
 	private final CharacterRepository characters;
 
-	public LegacyPicks(JdbcTemplate jdbc, CharacterRepository characters) {
-		this.jdbc = jdbc;
+	public LegacyPicks(CharacterRepository characters) {
 		this.characters = characters;
 	}
 
@@ -34,17 +30,14 @@ public class LegacyPicks {
 	public int migrate() {
 		Map<String, Map<String, String>> keysByGame = new HashMap<>();
 		int n = 0;
-		for (var row : jdbc.queryForList("""
-				SELECT id, game, picks FROM player_profiles
-				WHERE characters IS NULL AND game IS NOT NULL""")) {
-			String game = (String) row.get("game");
+		for (var row : characters.legacyPicks()) {
+			String game = row.game();
 			Map<String, String> keys = keysByGame.computeIfAbsent(game, this::keys);
 			if (keys.isEmpty()) {
 				continue;
 			}
-			List<String> picked = match((String) row.get("picks"), keys);
-			n += jdbc.update("UPDATE player_profiles SET characters = ?::text[] WHERE id = ? AND characters IS NULL",
-					picked.toArray(String[]::new), (UUID) row.get("id"));
+			List<String> picked = match(row.picks(), keys);
+			n += characters.setCharactersIfEmpty(row.profileId(), picked);
 		}
 		return n;
 	}

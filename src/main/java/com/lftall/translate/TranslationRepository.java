@@ -229,4 +229,41 @@ public class TranslationRepository {
 		return Date.valueOf(m.atDay(1));
 	}
 
+	// ─────────── 번역할 원문 (ContentSources, #217) ───────────
+
+	/** 공고 원문 — 번역 켜짐 · 안 숨김 (공고 · 구단) 일 때만 */
+	record PostingText(String title, String employmentDetail, String sectionsJson) {
+	}
+
+	/** 선수 프로필 원문 — 목록에 나옴 · 안 숨김일 때만 */
+	record PlayerText(String bio, String staffNote, String awardsJson, String teamHistoryJson) {
+	}
+
+	/** 구단 원문 — 안 숨김 + 번역 켜진 공고가 있을 때만 */
+	record OrgText(String intro, String sectionsJson) {
+	}
+
+	public Optional<PostingText> postingText(UUID id) {
+		return jdbc.query("""
+				SELECT p.title, p.employment_detail, p.sections::text FROM postings p JOIN orgs o ON o.id = p.org_id
+				 WHERE p.id = ? AND p.translate_en AND p.hidden_at IS NULL AND o.hidden_at IS NULL""",
+				(rs, i) -> new PostingText(rs.getString(1), rs.getString(2), rs.getString(3)), id).stream().findFirst();
+	}
+
+	public Optional<PlayerText> playerText(UUID id) {
+		return jdbc.query("""
+				SELECT bio, staff_note, awards::text, team_history::text FROM player_profiles
+				 WHERE id = ? AND listed AND hidden_at IS NULL""",
+				(rs, i) -> new PlayerText(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)), id)
+				.stream().findFirst();
+	}
+
+	public Optional<OrgText> orgText(UUID id) {
+		return jdbc.query("""
+				SELECT o.intro, o.sections::text FROM orgs o
+				 WHERE o.id = ? AND o.hidden_at IS NULL
+				   AND exists (SELECT 1 FROM postings p WHERE p.org_id = o.id AND p.translate_en AND p.hidden_at IS NULL)""",
+				(rs, i) -> new OrgText(rs.getString(1), rs.getString(2)), id).stream().findFirst();
+	}
+
 }
