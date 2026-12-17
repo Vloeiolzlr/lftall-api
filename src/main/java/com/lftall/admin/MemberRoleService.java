@@ -15,6 +15,7 @@ import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.MemberRepository.Target;
 import com.lftall.auth.SessionService;
+import com.lftall.auth.User;
 import com.lftall.common.error.ApiException;
 import com.lftall.player.PlayerService;
 
@@ -59,7 +60,7 @@ public class MemberRoleService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "role 은 PLAYER · ORG · HOST 중 하나입니다");
 		}
 		Target t = members.lock(id).orElseThrow(ApiException::notFound);
-		if ("WITHDRAWING".equals(t.status())) {
+		if (t.status() == User.Status.WITHDRAWING) {
 			throw new ApiException(HttpStatus.CONFLICT, "MEMBER_WITHDRAWING", "탈퇴 처리 중인 회원입니다");
 		}
 		String from = repo.role(t.id());

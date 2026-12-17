@@ -39,8 +39,8 @@ public class WithdrawService {
 		if (role == User.Role.ADMIN) {
 			throw ApiException.forbidden();
 		}
-		String status = repo.lockStatus(userId).orElseThrow(ApiException::unauthorized);
-		if (!"ACTIVE".equals(status) && !"SUSPENDED".equals(status)) {
+		User.Status status = repo.lockStatus(userId).orElseThrow(ApiException::unauthorized);
+		if (status != User.Status.ACTIVE && status != User.Status.SUSPENDED) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_WITHDRAWING", "이미 탈퇴 처리 중인 계정입니다");
 		}
 		if (repo.leadsClan(userId)) {

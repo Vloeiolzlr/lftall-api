@@ -13,12 +13,14 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.auth.User;
+
 /** 회원 관리 (6-5, #45) — users · member_sanctions. 관리자 계정(role ADMIN)은 회원이 아님. SQL 은 JdbcTemplate 로 직접 */
 @Repository
 public class MemberRepository {
 
 	/** 목록 한 줄 (이력 · 정지 정보 빼고) */
-	public record Row(UUID id, UUID profileId, String name, String role, String email, String status, Instant joinedAt,
+	public record Row(UUID id, UUID profileId, String name, String role, String email, User.Status status, Instant joinedAt,
 			Instant lastSeenAt, String loginMethod, String discord, Boolean verified, long postings, long applies,
 			long reportsReceived, int warns, boolean suspendPerm, Instant suspendedUntil,
 			Instant withdrawRequestedAt) {
@@ -30,7 +32,7 @@ public class MemberRepository {
 	}
 
 	/** 처리할 회원 (FOR UPDATE) */
-	public record Target(UUID id, String name, String status, boolean suspendPerm) {
+	public record Target(UUID id, String name, User.Status status, boolean suspendPerm) {
 	}
 
 	/** 이름: 구단 이름 → 선수 닉네임 → 가입 때 이름 */
@@ -126,7 +128,7 @@ public class MemberRepository {
 				  LEFT JOIN orgs o ON o.owner_user_id = u.id
 				 WHERE u.id = ? AND u.role IN ('PLAYER', 'ORG', 'HOST') AND u.status <> 'DELETED'
 				   FOR UPDATE OF u""".formatted(NAME),
-				(rs, i) -> new Target(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getBoolean(4)),
+				(rs, i) -> new Target(rs.getObject(1, UUID.class), rs.getString(2), User.Status.valueOf(rs.getString(3)), rs.getBoolean(4)),
 				id).stream().findFirst();
 	}
 
@@ -155,7 +157,7 @@ public class MemberRepository {
 	private Row row(ResultSet rs, int i) throws SQLException {
 		boolean org = "ORG".equals(rs.getString("role"));
 		return new Row(rs.getObject("id", UUID.class), rs.getObject("profile_id", UUID.class), rs.getString("name"),
-				rs.getString("role"), rs.getString("email"), rs.getString("status"), instant(rs, "created_at"), instant(rs, "last_seen_at"),
+				rs.getString("role"), rs.getString("email"), User.Status.valueOf(rs.getString("status")), instant(rs, "created_at"), instant(rs, "last_seen_at"),
 				rs.getString("login_method"), rs.getString("discord"), org ? rs.getBoolean("verified") : null,
 				rs.getLong("postings"), rs.getLong("applies"), rs.getLong("reports_received"), rs.getInt("warn_count"),
 				rs.getBoolean("suspend_perm"), instant(rs, "suspended_until"), instant(rs, "withdraw_requested_at"));

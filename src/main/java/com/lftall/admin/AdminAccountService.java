@@ -129,7 +129,7 @@ public class AdminAccountService {
 		if (t.level().equals(level)) {
 			return; // 그대로면 기록도 안 남김
 		}
-		if ("SUPER".equals(t.level()) && "ACTIVE".equals(t.status())) {
+		if ("SUPER".equals(t.level()) && t.status() == AdminStatus.ACTIVE) {
 			keepOneSuper();
 		}
 		repo.setLevel(t.id(), level);
@@ -140,7 +140,7 @@ public class AdminAccountService {
 	@Transactional
 	public void disable(Admin me, UUID id, String ip) {
 		Target t = other(me, id);
-		if (!"ACTIVE".equals(t.status())) {
+		if (t.status() != AdminStatus.ACTIVE) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_ACTIVE", "활성 상태인 관리자만 비활성화할 수 있습니다");
 		}
 		if ("SUPER".equals(t.level())) {
@@ -155,7 +155,7 @@ public class AdminAccountService {
 	@Transactional
 	public void enable(Admin me, UUID id, String ip) {
 		Target t = other(me, id);
-		if (!"DISABLED".equals(t.status())) {
+		if (t.status() != AdminStatus.DISABLED) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_DISABLED", "비활성 상태인 관리자만 다시 켤 수 있습니다");
 		}
 		repo.enable(t.id());
@@ -166,7 +166,7 @@ public class AdminAccountService {
 	@Transactional
 	public void resetTwoFactor(Admin me, UUID id, String ip) {
 		Target t = other(me, id);
-		if (!"ACTIVE".equals(t.status())) {
+		if (t.status() != AdminStatus.ACTIVE) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_ACTIVE", "활성 상태인 관리자만 2단계 인증을 초기화할 수 있습니다");
 		}
 		repo.resetTwoFactor(t.id());
@@ -214,7 +214,7 @@ public class AdminAccountService {
 
 	private Target invited(UUID id) {
 		Target t = repo.lock(id).orElseThrow(ApiException::notFound);
-		if (!"INVITED".equals(t.status())) {
+		if (t.status() != AdminStatus.INVITED) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_INVITED", "초대 중인 관리자가 아닙니다");
 		}
 		return t;
@@ -269,16 +269,16 @@ public class AdminAccountService {
 	}
 
 	private static AdminAccount map(Row r) {
-		Invite invite = "INVITED".equals(r.status())
+		Invite invite = r.status() == AdminStatus.INVITED
 				? new Invite(r.invitedAt(), r.inviterName() == null ? "" : Admin.actorName(r.inviterLevel(), r.inviterName()),
 						r.inviteExpiresAt())
 				: null;
-		Disabled disabled = "DISABLED".equals(r.status())
+		Disabled disabled = r.status() == AdminStatus.DISABLED
 				? new Disabled(r.disabledAt(), r.disablerName() == null ? "" : Admin.actorName(r.disablerLevel(), r.disablerName()),
 						r.disabledReason() == null ? "" : r.disabledReason())
 				: null;
 		String location = r.lastLocation() == null ? null : AdminAccountDtos.maskIp(r.lastLocation());
-		return new AdminAccount(r.id().toString(), r.name(), r.email(), r.level(), r.status(), r.joinedAt(),
+		return new AdminAccount(r.id().toString(), r.name(), r.email(), r.level(), r.status().name(), r.joinedAt(),
 				r.lastLoginAt(), location, r.twoFactor(), invite, disabled);
 	}
 

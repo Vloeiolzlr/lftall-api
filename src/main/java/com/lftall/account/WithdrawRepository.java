@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.auth.User;
+
 /**
  * 탈퇴 대기로 바꿀 때 정리 (6-9, #53). 본인 탈퇴(DELETE /api/me)와 관리자 탈퇴 처리(6-5)가 같이 씀.
  * 알림은 보내지 않음 — 받는 쪽 신청함에는 "마감 · 취소"로 보임 (2026-10-13 결정)
@@ -23,9 +25,9 @@ public class WithdrawRepository {
 	}
 
 	/** 회원 상태를 잠그고 읽음. 없으면 빈 값 */
-	public Optional<String> lockStatus(UUID userId) {
+	public Optional<User.Status> lockStatus(UUID userId) {
 		return jdbc.queryForList("SELECT status FROM users WHERE id = ? FOR UPDATE", String.class, userId).stream()
-				.findFirst();
+				.findFirst().map(User.Status::valueOf);
 	}
 
 	/** 심사 중 · 인증된 클랜의 클랜장인지 (반려 · 해체된 클랜은 상관없음) */
