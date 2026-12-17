@@ -26,8 +26,10 @@ import com.lftall.admin.AdminDtos.VerifyRequest;
 import com.lftall.admin.AdminRepository.Admin;
 import com.lftall.admin.DashboardRepository.Series;
 import com.lftall.admin.DashboardRepository.VerifyStat;
+import com.lftall.common.ReviewStatus;
 import com.lftall.report.ReportDtos.ReportCase;
 import com.lftall.report.ReportDtos.ReportEntry;
+import com.lftall.report.ReportStatus;
 
 /**
  * 관리자 대시보드 (SUPER · OPERATOR, 2026-10-13 결정 #51). 타입 모양 그대로, 시간만 ISO.
@@ -120,7 +122,7 @@ public class DashboardService {
 	// ─────────── 대기열 ───────────
 
 	private List<VerifyItem> verifyQueue(Admin me, LocalDate today) {
-		return verifications.list(me, "PENDING").stream()
+		return verifications.list(me, ReviewStatus.PENDING.name()).stream()
 				.sorted(Comparator.comparing(VerifyRequest::submittedAt))
 				.limit(QUEUE)
 				.map(v -> new VerifyItem(v.orgId(), v.initials(), v.orgName(), meta(v),
@@ -140,7 +142,7 @@ public class DashboardService {
 	}
 
 	private List<ReportItem> reportQueue() {
-		return reports.list("OPEN").stream()
+		return reports.list(ReportStatus.OPEN.name()).stream()
 				.sorted(Comparator.comparing(ReportCase::urgent).reversed().thenComparing(ReportCase::firstAt))
 				.limit(QUEUE)
 				.map(c -> new ReportItem(c.reportId(), c.kind(), topReason(c.reports()), c.urgent(),

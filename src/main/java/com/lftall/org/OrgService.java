@@ -20,6 +20,7 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
+import com.lftall.common.ReviewStatus;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.org.OrgDtos.FormLink;
@@ -143,7 +144,7 @@ public class OrgService {
 		if (o.verified) {
 			return "VERIFIED";
 		}
-		return orgs.lastVerification(o.id).map(v -> "APPROVED".equals(v.status()) ? "VERIFIED" : v.status())
+		return orgs.lastVerification(o.id).map(v -> v.status() == ReviewStatus.APPROVED ? "VERIFIED" : v.status().name())
 				.orElse("NONE");
 	}
 
@@ -281,10 +282,10 @@ public class OrgService {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_VERIFIED", "이미 인증된 구단입니다. 바꿀 내용이 있으면 운영팀에 문의해 주세요");
 		}
 		LastVerification last = orgs.lastVerification(o.id).orElse(null);
-		if (last != null && "PENDING".equals(last.status())) {
+		if (last != null && last.status() == ReviewStatus.PENDING) {
 			throw pending();
 		}
-		boolean rejected = last != null && "REJECTED".equals(last.status());
+		boolean rejected = last != null && last.status() == ReviewStatus.REJECTED;
 		if (rejected && !Boolean.TRUE.equals(last.allowResubmit())) {
 			throw new ApiException(HttpStatus.CONFLICT, "RESUBMIT_NOT_ALLOWED", "다시 제출할 수 없는 신청입니다. 운영팀에 문의해 주세요");
 		}

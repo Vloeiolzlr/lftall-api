@@ -11,6 +11,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.common.ReviewStatus;
+
 /** 클랜 심사 (V4 clan_reviews · clans · clan_teams). SQL 은 JdbcTemplate 로 직접 */
 @Repository
 public class ClanReviewRepository {
@@ -89,12 +91,12 @@ public class ClanReviewRepository {
 				clanId).stream().findFirst();
 	}
 
-	public void decide(UUID reviewId, String status, UUID adminId, String decision, List<String> reasons,
+	public void decide(UUID reviewId, ReviewStatus status, UUID adminId, String decision, List<String> reasons,
 			Boolean allowResubmit) {
 		jdbc.update("""
 				UPDATE clan_reviews SET status = ?, decided_by = ?, decided_at = now(), decision = ?,
 				       reject_reasons = ?::text[], allow_resubmit = ?
-				 WHERE id = ?""", status, adminId, decision,
+				 WHERE id = ?""", status.name(), adminId, decision,
 				reasons == null ? null : "{" + String.join(",", reasons.stream().map(ClanReviewRepository::pgQuote).toList()) + "}",
 				allowResubmit, reviewId);
 	}
