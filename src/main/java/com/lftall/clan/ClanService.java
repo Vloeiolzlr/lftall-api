@@ -77,7 +77,6 @@ import tools.jackson.databind.json.JsonMapper;
 public class ClanService {
 
 	private static final Set<String> SERVERS = Set.of("KR", "ASIA", "NA");
-	private static final String PLACING = "배치 중";
 	private static final int PLACEMENT_GAMES = 5;
 	private static final int MATCHES_PER_TEAM = 20;
 
@@ -103,7 +102,7 @@ public class ClanService {
 	 * 서버는 30분 안에 이 회원이 봇을 초대한 곳 (봇 초대 콜백이 기록). ?serverId= 를 주면 그 서버 (가짜 디스코드 · 테스트용)
 	 */
 	public DiscordServerCheck verifyDiscord(AuthSession viewer, String serverId) {
-		requirePlayer(viewer);
+		AuthSession.requirePlayer(viewer);
 		String id = strip(serverId);
 		if (id == null) {
 			id = invites.recentInvite(viewer.userId()).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST,
@@ -115,7 +114,7 @@ public class ClanService {
 	/** POST /api/clans — 심사 대기(PENDING)로 생성 */
 	@Transactional
 	public String create(AuthSession viewer, ClanForm f) {
-		requirePlayer(viewer);
+		AuthSession.requirePlayer(viewer);
 		if (f == null) {
 			throw invalid("클랜 정보를 보내 주세요");
 		}
@@ -155,7 +154,7 @@ public class ClanService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "DISCORD_CHECK_FAILED", "디스코드 서버 조건을 만족하지 않습니다");
 		}
 
-		Player leader = clans.player(me).orElseThrow(ClanService::notPlayer);
+		Player leader = clans.player(me).orElseThrow(ApiException::notPlayer);
 		try {
 			UUID clanId = clans.insertClan(tag, name, intro == null ? "" : intro, serverId, me, logoUrl);
 			clans.insertMember(clanId, me, ClanRole.LEADER);
@@ -206,7 +205,7 @@ public class ClanService {
 		}
 		Map<UUID, Integer> memberCounts = clans.memberCountsOfApproved();
 		Predicate<TeamRow> teamMatches = t -> (g == null || g.equals(t.game()))
-				&& (s == null || s.equals(t.server())) && (l == null || l.equals(league(t)))
+				&& (s == null || s.equals(t.server())) && (l == null || l.equals(t.shownLeague()))
 				&& (!onlyRecruiting || t.recruitOpen());
 		boolean teamFilter = g != null || s != null || l != null || onlyRecruiting;
 
@@ -272,7 +271,7 @@ public class ClanService {
 			.toList();
 		var divisions = teams.stream()
 			.map(t -> new ClanDivision(Game.valueOf(t.game()).label(), t.server(),
-					t.leadPlayerId() == null ? null : t.leadPlayerId().toString(), rating(t), league(t), new DivisionRecruit(t.recruitOpen(), t.recruitWant(), orEmpty(t.recruitMinTier())),
+					t.leadPlayerId() == null ? null : t.leadPlayerId().toString(), rating(t), t.shownLeague(), new DivisionRecruit(t.recruitOpen(), t.recruitWant(), orEmpty(t.recruitMinTier())),
 					new Record(t.wins(), t.losses()), null))
 			.toList();
 		var matches = clans.matches(clanId, MATCHES_PER_TEAM).stream().map(ClanService::match).toList();
@@ -326,7 +325,7 @@ public class ClanService {
 	private ListTeam listTeam(TeamRow t) {
 		boolean managed = t.status() == TeamStatus.MANAGED;
 		return new ListTeam(Game.valueOf(t.game()).label(), t.server(), rating(t), t.wins(), t.losses(),
-				t.recruitOpen() ? t.recruitWant() : null, !managed && t.placementPlayed() < PLACEMENT_GAMES, league(t));
+				t.recruitOpen() ? t.recruitWant() : null, !managed && t.placementPlayed() < PLACEMENT_GAMES, t.shownLeague());
 	}
 
 	/** 대신 만든 클랜 폼 검사 · 정리 (게임 · 서버는 코드로) */
@@ -398,14 +397,6 @@ public class ClanService {
 				m.delta() == null ? 0 : m.delta());
 	}
 
-	/** 리그 — 아직 없으면 "배치 중", 대신 만든 클랜 팀은 null */
-	private static String league(TeamRow t) {
-		if (t.status() == TeamStatus.MANAGED) {
-			return null;
-		}
-		return t.league() == null ? PLACING : t.league();
-	}
-
 	/** 게임 팀 1~3개, 게임은 겹치면 안 됨. 게임 · 서버는 코드로 바꿔 둠 */
 	private static List<DivisionForm> divisions(List<DivisionForm> divisions) {
 		if (divisions == null || divisions.isEmpty()) {
@@ -430,21 +421,8 @@ public class ClanService {
 		return out;
 	}
 
-	private static void requirePlayer(AuthSession viewer) {
-		if (viewer == null) {
-			throw ApiException.unauthorized();
-		}
-		if (viewer.role() != User.Role.PLAYER) {
-			throw notPlayer();
-		}
-	}
-
 	private static String orEmpty(String v) {
 		return v == null ? "" : v;
-	}
-
-	private static ApiException notPlayer() {
-		return new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAYER", "선수 계정만 쓸 수 있습니다");
 	}
 
 	private static ApiException serverNotFound() {

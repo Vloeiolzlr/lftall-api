@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
-import com.lftall.auth.User;
 import com.lftall.clan.ClanDtos.JoinForm;
 import com.lftall.clan.ClanDtos.JoinRequest;
 import com.lftall.clan.ClanRepository.ClanRow;
@@ -59,9 +58,7 @@ public class ClanJoinService {
 	/** POST /api/clans/{id}/join-requests */
 	@Transactional
 	public void send(String id, AuthSession viewer, JoinForm f) {
-		if (viewer.role() != User.Role.PLAYER) {
-			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAYER", "선수 계정만 쓸 수 있습니다");
-		}
+		AuthSession.requirePlayer(viewer);
 		if (f == null) {
 			throw invalid("가입 신청 내용을 보내 주세요");
 		}

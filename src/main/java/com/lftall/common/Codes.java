@@ -13,16 +13,23 @@ public final class Codes {
 	}
 
 	public enum Game {
-		OW2("오버워치 2"), VAL("발로란트"), LOL("리그 오브 레전드");
+		OW2("오버워치 2", "/games/ow2.png"), VAL("발로란트", "/games/valorant.svg"), LOL("리그 오브 레전드", "/games/lol.png");
 
 		private final String label;
+		private final String logo;
 
-		Game(String label) {
+		Game(String label, String logo) {
 			this.label = label;
+			this.logo = logo;
 		}
 
 		public String label() {
 			return label;
+		}
+
+		/** 게임 로고 — 프론트 public/games 의 파일 (#223) */
+		public String logo() {
+			return logo;
 		}
 
 		public static Optional<Game> parse(String value) {

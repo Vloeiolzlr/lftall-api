@@ -12,8 +12,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.lftall.auth.SessionService.AuthSession;
-import com.lftall.auth.User;
 import com.lftall.board.BoardRepository.ProfileRow;
 import com.lftall.board.BoardRepository.TeamRow;
 import com.lftall.common.error.ApiException;
@@ -86,13 +84,6 @@ class BoardSupportTest {
 	void 게시판_서버는_KR_ASIA_NA_만() {
 		assertThat(BoardSupport.boardServer("KR")).isEqualTo("KR");
 		assertThat(code(() -> BoardSupport.boardServer("EU"))).isEqualTo("VALIDATION_FAILED");
-	}
-
-	@Test
-	void 선수_계정만_쓸_수_있고_비로그인은_401() {
-		assertThat(code(() -> BoardSupport.requirePlayer(null))).isEqualTo("UNAUTHORIZED");
-		AuthSession org = new AuthSession(UUID.randomUUID(), UUID.randomUUID(), User.Role.ORG);
-		assertThat(code(() -> BoardSupport.requirePlayer(org))).isEqualTo("NOT_PLAYER");
 	}
 
 	@Test

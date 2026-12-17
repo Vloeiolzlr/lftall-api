@@ -68,7 +68,7 @@ public class BoardService {
 	/** GET /api/board/me — 클랜장 · 운영진 · 팀장이면 처음 만든 팀의 클랜, 아니면 프로필 티어 */
 	@Transactional(readOnly = true)
 	public BoardViewer me(AuthSession viewer) {
-		BoardSupport.requirePlayer(viewer);
+		AuthSession.requirePlayer(viewer);
 		List<TeamRow> teams = board.managedTeams(viewer.userId());
 		String game = teams.isEmpty() ? board.profile(viewer.userId()).map(ProfileRow::game).orElse(null)
 				: teams.get(0).game();
@@ -78,7 +78,7 @@ public class BoardService {
 	/** GET /api/board/games — 클랜 팀이 있는 게임마다 (아니면 프로필 주 게임 하나) 설정 · 글 · 보는 사람 */
 	@Transactional(readOnly = true)
 	public List<BoardGameData> games(AuthSession viewer) {
-		BoardSupport.requirePlayer(viewer);
+		AuthSession.requirePlayer(viewer);
 		UUID me = viewer.userId();
 		var cfgs = new ArrayList<BoardCfg>();
 		for (TeamRow t : board.managedTeams(me)) {

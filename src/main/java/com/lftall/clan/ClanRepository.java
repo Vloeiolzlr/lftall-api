@@ -35,7 +35,17 @@ public class ClanRepository {
 	record TeamRow(UUID id, UUID clanId, String game, String server, UUID leadPlayerId, int rating, String league,
 			int placementPlayed, int wins, int losses, boolean recruitOpen, List<String> recruitWant,
 			String recruitMinTier, TeamStatus status) {
+
+		/** 화면에 보일 리그 — 아직 없으면 "배치 중", 대신 만든 클랜 팀은 null (#223) */
+		String shownLeague() {
+			if (status == TeamStatus.MANAGED) {
+				return null;
+			}
+			return league == null ? PLACING : league;
+		}
 	}
+
+	static final String PLACING = "배치 중";
 
 	record MemberRow(UUID userId, UUID playerId, String nickname, ClanRole role, Instant joinedAt) {
 	}

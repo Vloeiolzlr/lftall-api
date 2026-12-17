@@ -25,8 +25,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 class RecruitViews {
 
-	private static final String PLACING = "배치 중";
-
 	private final RecruitRepository recruits;
 	private final ClanRepository clans;
 	private final JsonMapper json;
@@ -42,7 +40,7 @@ class RecruitViews {
 		List<TeamRow> teams = activeTeams(c.id());
 		var detailTeams = teams.stream()
 			.map(t -> new DetailTeam(Game.valueOf(t.game()).label(), t.server(), new Record(t.wins(), t.losses()),
-					league(t), logo(t.game())))
+					t.shownLeague(), Game.valueOf(t.game()).logo()))
 			.toList();
 		List<RecruitImage> images = images(r.imagesJson());
 		RecruitImage first = images.isEmpty() ? null : images.getFirst();
@@ -83,23 +81,6 @@ class RecruitViews {
 			out.add(Game.valueOf(g).label());
 		}
 		return out;
-	}
-
-	/** 리그 — 아직 없으면 "배치 중", 대신 만든 클랜 팀은 null */
-	static String league(TeamRow t) {
-		if (t.status() == TeamStatus.MANAGED) {
-			return null;
-		}
-		return t.league() == null ? PLACING : t.league();
-	}
-
-	/** 게임 로고 — 프론트 public/games 의 파일 (목업과 같은 경로) */
-	static String logo(String game) {
-		return switch (Game.valueOf(game)) {
-			case OW2 -> "/games/ow2.png";
-			case VAL -> "/games/valorant.svg";
-			case LOL -> "/games/lol.png";
-		};
 	}
 
 }

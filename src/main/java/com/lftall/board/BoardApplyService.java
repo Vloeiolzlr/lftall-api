@@ -56,7 +56,7 @@ public class BoardApplyService {
 	/** POST /api/board/{id}/apply */
 	@Transactional
 	public void apply(String id, AuthSession viewer, ApplyForm f) {
-		BoardSupport.requirePlayer(viewer);
+		AuthSession.requirePlayer(viewer);
 		UUID me = viewer.userId();
 		PostRow p = openPost(id);
 		if (me.equals(p.authorUserId())) {
@@ -150,7 +150,7 @@ public class BoardApplyService {
 	/** DELETE /api/board/{id}/apply — 내가(또는 내 팀이) 보낸 대기 신청 취소 */
 	@Transactional
 	public void cancelApply(String id, AuthSession viewer) {
-		BoardSupport.requirePlayer(viewer);
+		AuthSession.requirePlayer(viewer);
 		UUID me = viewer.userId();
 		PostRow p = board.find(uuid(id)).orElseThrow(ApiException::notFound);
 		UUID teamId = board.managedTeam(me, p.game()).map(TeamRow::id).orElse(null);

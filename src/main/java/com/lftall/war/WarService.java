@@ -108,7 +108,7 @@ public class WarService {
 			return new WarHistory(t.id().equals(h.winner()) ? "W" : "L", h.oppTag(), h.oppName(), kind(h.kind()),
 					h.startsAt(), score, delta == null ? 0 : delta, h.judged());
 		}).toList();
-		return new WarTeam(Game.valueOf(t.game()).label(), logo(t.game()), t.server(), r.leagues(), r.tiers(),
+		return new WarTeam(Game.valueOf(t.game()).label(), Game.valueOf(t.game()).logo(), t.server(), r.leagues(), r.tiers(),
 				r.need(), r.formats(), r.unit(), r.needNote(), t.rating(), rank[0], rank[1],
 				new Record(t.wins(), t.losses()), t.league(), t.placementPlayed(), roster, matches, List.of(), history);
 	}
@@ -427,15 +427,6 @@ public class WarService {
 
 	private static String kind(WarKind kind) {
 		return kind == WarKind.SEASON ? "시즌 리그" : "매치";
-	}
-
-	/** 게임 로고 — 프론트 public/games 의 파일 (클랜 화면과 같은 경로) */
-	private static String logo(String game) {
-		return switch (Game.valueOf(game)) {
-			case OW2 -> "/games/ow2.png";
-			case VAL -> "/games/valorant.svg";
-			case LOL -> "/games/lol.png";
-		};
 	}
 
 	private static ApiException lineupInvalid(String message) {

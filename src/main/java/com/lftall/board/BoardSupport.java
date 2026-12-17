@@ -9,8 +9,6 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
-import com.lftall.auth.SessionService.AuthSession;
-import com.lftall.auth.User;
 import com.lftall.board.BoardRepository.ProfileRow;
 import com.lftall.board.BoardRepository.TeamRow;
 import com.lftall.common.Codes.Region;
@@ -89,15 +87,6 @@ class BoardSupport {
 			.filter(r -> r != Region.EU)
 			.map(Region::name)
 			.orElseThrow(() -> invalid("서버(server)는 KR · ASIA · NA 중 하나입니다"));
-	}
-
-	static void requirePlayer(AuthSession viewer) {
-		if (viewer == null) {
-			throw ApiException.unauthorized();
-		}
-		if (viewer.role() != User.Role.PLAYER) {
-			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_PLAYER", "선수 계정만 쓸 수 있습니다");
-		}
 	}
 
 	static String limit(String v, String label) {

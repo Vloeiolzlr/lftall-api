@@ -88,7 +88,7 @@ public class RecruitService {
 		var m = manage.managed(viewer.userId()).orElseThrow(ApiException::notFound);
 		ClanRow c = clans.findById(m.clanId()).orElseThrow(ApiException::notFound);
 		var teams = views.activeTeams(c.id()).stream()
-			.map(t -> new BriefTeam(Game.valueOf(t.game()).label(), t.server(), RecruitViews.league(t), RecruitViews.logo(t.game())))
+			.map(t -> new BriefTeam(Game.valueOf(t.game()).label(), t.server(), t.shownLeague(), Game.valueOf(t.game()).logo()))
 			.toList();
 		return new RecruitClanBrief(c.id().toString(), c.tag(), c.name(), teams);
 	}
