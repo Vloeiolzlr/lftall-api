@@ -2,13 +2,14 @@ package com.lftall.admin;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
+import com.lftall.player.PlayerDtos.PlayerPatch;
 import com.lftall.player.PlayerDtos.PlayerProfile;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -86,7 +87,7 @@ public final class MemberDtos {
 	 */
 	public record ProfileEditBody(
 			@NotBlank(message = "수정 사유를 입력해 주세요") @Size(max = 200, message = "사유는 200자까지입니다") String reason,
-			Map<String, Object> player,
+			@Valid PlayerPatch player,
 			OrgForm org) {
 	}
 

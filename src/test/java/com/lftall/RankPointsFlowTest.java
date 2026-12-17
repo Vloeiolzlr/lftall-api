@@ -87,8 +87,11 @@ class RankPointsFlowTest {
 		Cookie player = signupPlayer("rankpt-c@lftall.gg", "RankPtC");
 		bad(player, """
 				{"gameTitle":"발로란트","currentTier":"레디언트","rankPoints":10000}""");
-		bad(player, """
-				{"gameTitle":"발로란트","currentTier":"레디언트","rankPoints":"812"}""");
+		// 숫자 칸에 글자 → JSON 형식 오류 (#205 부터 BAD_REQUEST)
+		mvc.perform(patch("/api/players/me").cookie(player).contentType(MediaType.APPLICATION_JSON).content("""
+				{"gameTitle":"발로란트","currentTier":"레디언트","rankPoints":"812"}"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("BAD_REQUEST"));
 		// 롤에는 AP 서버가 없음
 		bad(player, """
 				{"gameTitle":"리그 오브 레전드","currentTier":"마스터","rankServer":"AP"}""");

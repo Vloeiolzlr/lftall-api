@@ -1,7 +1,6 @@
 package com.lftall.admin;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -37,6 +36,7 @@ import com.lftall.org.OrgDtos;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
+import com.lftall.player.PlayerDtos.PlayerPatch;
 import com.lftall.posting.PostingDtos.ManagedPosting;
 import com.lftall.posting.PostingDtos.Saved;
 
@@ -180,7 +180,7 @@ public class ManagedController {
 	/** 201 ManagedPlayer. body = PlayerProfile 과 같은 키 + contact · permissionNote · ageConfirmed */
 	@PostMapping("/managed-players")
 	@ResponseStatus(HttpStatus.CREATED)
-	public ManagedPlayer createPlayer(@AuthenticationPrincipal AuthSession me, @RequestBody Map<String, Object> body,
+	public ManagedPlayer createPlayer(@AuthenticationPrincipal AuthSession me, @Valid @RequestBody PlayerPatch body,
 			HttpServletRequest req) {
 		return managed.createPlayer(admins.current(me), body, req.getRemoteAddr());
 	}
@@ -194,7 +194,7 @@ public class ManagedController {
 	/** 보낸 키만 바꿈 (null 을 보내면 지움, 허락 메모는 못 지움) */
 	@PatchMapping("/managed-players/{id}")
 	public ManagedPlayer updatePlayer(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
-			@RequestBody Map<String, Object> body, HttpServletRequest req) {
+			@Valid @RequestBody PlayerPatch body, HttpServletRequest req) {
 		return managed.updatePlayer(admins.current(me), uuid(id), body, req.getRemoteAddr());
 	}
 

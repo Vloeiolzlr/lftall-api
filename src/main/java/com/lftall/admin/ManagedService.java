@@ -38,11 +38,13 @@ import com.lftall.clan.ClanService;
 import com.lftall.clan.RecruitDtos.ManagedRecruit;
 import com.lftall.clan.RecruitService;
 import com.lftall.common.error.ApiException;
+import com.lftall.common.Patch;
 import com.lftall.org.OrgDtos;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
 import com.lftall.org.OrgService;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
+import com.lftall.player.PlayerDtos.PlayerPatch;
 import com.lftall.player.PlayerService;
 import com.lftall.player.PlayerService.Handed;
 import com.lftall.posting.PostingDtos.ManagedExtra;
@@ -255,7 +257,7 @@ public class ManagedService {
 	}
 
 	@Transactional
-	public ManagedPlayer createPlayer(Admin admin, Map<String, Object> body, String ip) {
+	public ManagedPlayer createPlayer(Admin admin, PlayerPatch body, String ip) {
 		ManagedPlayer m = players.managedCreate(body, admin.userId());
 		audit.write(admin, playerEntry("대신 등록", m.player().playerId(), m.player().nickname(),
 				m.permissionNote()), ip);
@@ -263,10 +265,10 @@ public class ManagedService {
 	}
 
 	@Transactional
-	public ManagedPlayer updatePlayer(Admin admin, UUID id, Map<String, Object> body, String ip) {
+	public ManagedPlayer updatePlayer(Admin admin, UUID id, PlayerPatch body, String ip) {
 		ManagedPlayer m = players.managedUpdate(id, body, admin.userId());
 		audit.write(admin, playerEntry("대신 등록한 선수 수정", m.player().playerId(), m.player().nickname(),
-				body.containsKey("permissionNote") ? m.permissionNote() : null), ip);
+				Patch.sent(body.permissionNote()) ? m.permissionNote() : null), ip);
 		return m;
 	}
 
