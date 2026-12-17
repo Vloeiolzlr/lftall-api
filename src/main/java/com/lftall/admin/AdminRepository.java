@@ -13,16 +13,16 @@ import org.springframework.stereotype.Repository;
 public class AdminRepository {
 
 	/** 지금 일하는 관리자 — 처리 기록 · decided_by 에 씀 */
-	public record Admin(UUID id, UUID userId, String name, String email, String level, AdminStatus status,
+	public record Admin(UUID id, UUID userId, String name, String email, AdminLevel level, AdminStatus status,
 			String totpSecret, Long totpLastStep) {
 
 		public boolean isSuper() {
-			return "SUPER".equals(level);
+			return level == AdminLevel.SUPER;
 		}
 
 		/** 처리 기록 · decidedBy 표시 이름 ("운영자 민지") */
 		public String actorName() {
-			return actorName(level, name);
+			return actorName(level.name(), name);
 		}
 
 		public static String actorName(String level, String name) {
@@ -111,7 +111,7 @@ public class AdminRepository {
 	private Admin map(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
 		long step = rs.getLong(8);
 		return new Admin(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4),
-				rs.getString(5), AdminStatus.valueOf(rs.getString(6)), rs.getString(7), rs.wasNull() ? null : step);
+				AdminLevel.valueOf(rs.getString(5)), AdminStatus.valueOf(rs.getString(6)), rs.getString(7), rs.wasNull() ? null : step);
 	}
 
 }

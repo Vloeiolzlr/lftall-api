@@ -41,7 +41,7 @@ public class AdminService {
 
 	public AdminMe me(AuthSession session) {
 		Admin a = current(session);
-		return new AdminMe(a.id().toString(), a.name(), a.level());
+		return new AdminMe(a.id().toString(), a.name(), a.level().name());
 	}
 
 }

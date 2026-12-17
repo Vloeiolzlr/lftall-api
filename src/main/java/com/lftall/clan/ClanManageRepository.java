@@ -20,11 +20,11 @@ public class ClanManageRepository {
 	static final String NAME_CHANGE_EVERY = "30 days";
 
 	/** 내가 클랜장 · 운영진인 인증 클랜 (관리 클랜은 1곳) */
-	record Managed(UUID clanId, String role, UUID playerId) {
+	record Managed(UUID clanId, ClanRole role, UUID playerId) {
 	}
 
 	/** 클랜원 1명 (playerId 로 찾음) */
-	record Target(UUID userId, String role) {
+	record Target(UUID userId, ClanRole role) {
 	}
 
 	/** 관리 화면용 대기 신청 — warMatches = 클랜대전 경기 수 합계, discord = 연결된 디스코드 아이디 */
@@ -48,7 +48,7 @@ public class ClanManageRepository {
 				JOIN player_profiles p ON p.user_id = m.user_id
 				WHERE m.user_id = ? AND m.role IN ('LEADER', 'STAFF') AND c.status = 'APPROVED'
 				ORDER BY m.joined_at LIMIT 1""",
-				(rs, i) -> new Managed(rs.getObject("clan_id", UUID.class), rs.getString("role"),
+				(rs, i) -> new Managed(rs.getObject("clan_id", UUID.class), ClanRole.valueOf(rs.getString("role")),
 						rs.getObject("player_id", UUID.class)),
 				userId).stream().findFirst();
 	}
@@ -58,7 +58,7 @@ public class ClanManageRepository {
 				SELECT m.user_id, m.role FROM clan_members m
 				JOIN player_profiles p ON p.user_id = m.user_id
 				WHERE m.clan_id = ? AND p.id = ?""",
-				(rs, i) -> new Target(rs.getObject("user_id", UUID.class), rs.getString("role")), clanId, playerId)
+				(rs, i) -> new Target(rs.getObject("user_id", UUID.class), ClanRole.valueOf(rs.getString("role"))), clanId, playerId)
 			.stream().findFirst();
 	}
 
@@ -143,8 +143,8 @@ public class ClanManageRepository {
 
 	// ─────────── 역할 · 내보내기 · 넘기기 ───────────
 
-	public void setRole(UUID clanId, UUID userId, String role) {
-		jdbc.update("UPDATE clan_members SET role = ? WHERE clan_id = ? AND user_id = ?", role, clanId, userId);
+	public void setRole(UUID clanId, UUID userId, ClanRole role) {
+		jdbc.update("UPDATE clan_members SET role = ? WHERE clan_id = ? AND user_id = ?", role.name(), clanId, userId);
 	}
 
 	/** 내보내기 — 팀장이던 팀은 클랜장에게, clan_members 를 지우면 팀 명단(clan_team_members)도 같이 빠짐 */
@@ -162,8 +162,8 @@ public class ClanManageRepository {
 
 	/** 클랜장 넘기기 — 나는 운영진, 상대는 클랜장 (클랜장 1명 인덱스 때문에 내 역할부터 바꿈) */
 	public void transfer(UUID clanId, UUID fromUserId, UUID toUserId) {
-		setRole(clanId, fromUserId, "STAFF");
-		setRole(clanId, toUserId, "LEADER");
+		setRole(clanId, fromUserId, ClanRole.STAFF);
+		setRole(clanId, toUserId, ClanRole.LEADER);
 		jdbc.update("UPDATE clans SET leader_user_id = ? WHERE id = ?", toUserId, clanId);
 	}
 

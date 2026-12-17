@@ -26,7 +26,9 @@ import com.lftall.admin.DisputeRepository.Team;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
+import com.lftall.war.DisputeKind;
 import com.lftall.war.DisputeStatus;
+import com.lftall.war.EvidenceKind;
 import com.lftall.war.WarEvents;
 import com.lftall.war.WarRules;
 import com.lftall.war.WarService;
@@ -82,7 +84,7 @@ public class DisputeReviewService {
 		if (d.status() != DisputeStatus.OPEN || d.warState() != WarState.DISPUTE) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_DECIDED", "이미 판정된 분쟁입니다");
 		}
-		boolean noShow = "NOSHOW".equals(d.kind());
+		boolean noShow = d.kind() == DisputeKind.NOSHOW;
 		Sides sides = sides(d);
 		String label = "클랜대전 · [" + d.a().tag() + "] vs [" + d.b().tag() + "]";
 
@@ -117,10 +119,10 @@ public class DisputeReviewService {
 	}
 
 	private static Sides sides(DisputeRow d, List<Evidence> evidence) {
-		if (!"NOSHOW".equals(d.kind())) {
+		if (d.kind() != DisputeKind.NOSHOW) {
 			return new Sides(d.a(), d.b());
 		}
-		UUID reporter = evidence.stream().filter(e -> "NOSHOW".equals(e.kind())).map(Evidence::teamId).findFirst()
+		UUID reporter = evidence.stream().filter(e -> e.kind() == EvidenceKind.NOSHOW).map(Evidence::teamId).findFirst()
 			.orElse(d.a().id());
 		return reporter.equals(d.a().id()) ? new Sides(d.a(), d.b()) : new Sides(d.b(), d.a());
 	}
@@ -146,11 +148,11 @@ public class DisputeReviewService {
 	private ClanWarDispute map(DisputeRow d) {
 		List<Evidence> evidence = repo.evidence(d.warId());
 		Sides sides = sides(d, evidence);
-		boolean noShow = "NOSHOW".equals(d.kind());
-		boolean explained = evidence.stream().anyMatch(e -> "EXPLAIN".equals(e.kind()));
+		boolean noShow = d.kind() == DisputeKind.NOSHOW;
+		boolean explained = evidence.stream().anyMatch(e -> e.kind() == EvidenceKind.EXPLAIN);
 		DisputeSide a = side(d, sides.a(), evidence, noShow, true, explained);
 		DisputeSide b = side(d, sides.b(), evidence, noShow, false, explained);
-		return new ClanWarDispute(d.id().toString(), d.kind(), d.status().name(), Game.valueOf(d.game()).label(), d.format(),
+		return new ClanWarDispute(d.id().toString(), d.kind().name(), d.status().name(), Game.valueOf(d.game()).label(), d.format(),
 				d.startsAt(), d.openedAt(), d.promo() ? true : null, a, b, notes(d, sides, a, b, explained),
 				d.decidedAt(), d.status() == DisputeStatus.DECIDED ? decision(d) : null);
 	}
@@ -164,7 +166,7 @@ public class DisputeReviewService {
 		Instant at;
 		String memo = null;
 		if (noShow) {
-			Evidence e = mine.stream().filter(x -> (first ? "NOSHOW" : "EXPLAIN").equals(x.kind())).findFirst()
+			Evidence e = mine.stream().filter(x -> x.kind() == (first ? EvidenceKind.NOSHOW : EvidenceKind.EXPLAIN)).findFirst()
 				.orElse(null);
 			score = first ? "노쇼 신고" : explained ? "소명" : "응답 없음";
 			at = e == null ? null : e.at();
@@ -183,7 +185,7 @@ public class DisputeReviewService {
 	/** 서버가 만드는 메모 — [표시, 톤, 문구] */
 	private List<List<String>> notes(DisputeRow d, Sides s, DisputeSide a, DisputeSide b, boolean explained) {
 		var out = new ArrayList<List<String>>();
-		if ("MISMATCH".equals(d.kind()) && d.aReport() != null && d.bReport() != null) {
+		if (d.kind() == DisputeKind.MISMATCH && d.aReport() != null && d.bReport() != null) {
 			boolean aWins = WarRules.wins(d.aReport());
 			boolean bWins = WarRules.wins(d.bReport());
 			out.add(List.of("!", "danger", aWins && bWins ? "두 팀 모두 자기 팀 승리로 입력했어요"
@@ -192,13 +194,13 @@ public class DisputeReviewService {
 		boolean missing = a.shots().isEmpty() || b.shots().isEmpty();
 		out.add(List.of(missing ? "!" : "✓", missing ? "danger" : "accent",
 				"스크린샷 " + a.tag() + " " + a.shots().size() + "장 · " + b.tag() + " " + b.shots().size() + "장"));
-		if ("NOSHOW".equals(d.kind()) && d.status() == DisputeStatus.OPEN) {
+		if (d.kind() == DisputeKind.NOSHOW && d.status() == DisputeStatus.OPEN) {
 			out.add(explained ? List.of("✓", "accent", "소명이 들어왔어요")
 					: List.of("!", "danger", "24시간 안에 소명이 없으면 자동으로 몰수승 처리돼요"));
 		}
 		out.add(List.of("·", "dim", "두 팀 이전 대전 " + repo.pastWars(d.warId(), d.a().id(), d.b().id()) + "회 · 분쟁 이력 "
 				+ repo.pastDisputes(d.warId(), d.a().id(), d.b().id()) + "회"));
-		if ("NOSHOW".equals(d.kind())) {
+		if (d.kind() == DisputeKind.NOSHOW) {
 			out.add(List.of("·", "dim", s.b().tag() + " 최근 30일 노쇼 신고 " + repo.noShowsAgainst(d.warId(), s.b().id()) + "건"));
 		}
 		return out;
@@ -206,7 +208,7 @@ public class DisputeReviewService {
 
 	/** "운영자 민지 · BSB 3 : 1 승 · 사유" / "운영자 민지 · 무효 · 사유" / "자동 처리 · RDX 노쇼 몰수승" */
 	private static String decision(DisputeRow d) {
-		boolean noShow = "NOSHOW".equals(d.kind());
+		boolean noShow = d.kind() == DisputeKind.NOSHOW;
 		String who = d.deciderName() == null ? "자동 처리" : Admin.actorName(d.deciderLevel(), d.deciderName());
 		if ("VOID".equals(d.outcome())) {
 			return who + " · " + (noShow ? "노쇼 기각" : "무효") + " · " + d.reason();

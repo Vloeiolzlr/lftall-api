@@ -299,11 +299,11 @@ public class ReportRepository {
 	}
 
 	/** 제재 이력 한 줄. adminId = null 이면 자동 처리 */
-	public void sanction(UUID userId, String type, String days, Instant until, String reason, String message,
+	public void sanction(UUID userId, SanctionType type, String days, Instant until, String reason, String message,
 			String memo, UUID adminId, UUID caseId) {
 		jdbc.update("""
 				INSERT INTO member_sanctions (user_id, type, days, until, reason, message, memo, admin_id, report_case_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", userId, type, days, until == null ? null : Timestamp.from(until),
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", userId, type.name(), days, until == null ? null : Timestamp.from(until),
 				reason, message, memo, adminId, caseId);
 	}
 

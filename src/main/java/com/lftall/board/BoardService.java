@@ -37,8 +37,10 @@ import com.lftall.board.BoardRepository.ProfileRow;
 import com.lftall.board.BoardRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
+import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
 import com.lftall.inbox.RequestEvents;
+import com.lftall.inbox.RequestKind;
 import com.lftall.war.WarEvents;
 import com.lftall.war.WarRules;
 import com.lftall.war.WarRules.Rules;
@@ -157,7 +159,7 @@ public class BoardService {
 				TeamRow author = teams.computeIfAbsent(p.teamId(), id -> board.team(id).orElse(null));
 				if (author != null) {
 					rank = ranks.computeIfAbsent(author.id(), id -> board.rank(author))[0];
-					if (me != null && "MATCH".equals(p.kind())) {
+					if (me != null && p.kind() == BoardKind.MATCH) {
 						TeamRow ours = mine.computeIfAbsent(p.game(), g -> board.managedTeam(me, g)).orElse(null);
 						if (ours != null && promo(ours, author, ranks)) {
 							promo = true;
@@ -173,7 +175,7 @@ public class BoardService {
 	private BoardPost post(PostRow p, Instant now, Integer rank, Boolean mine, Boolean promo) {
 		boolean clanPost = p.teamId() != null;
 		long hours = Math.max(0, Duration.between(now, p.startsAt()).toHours());
-		return new BoardPost(p.id().toString(), p.kind(), p.game(), p.server(), p.league(), p.title(), p.startsAt(),
+		return new BoardPost(p.id().toString(), p.kind().name(), p.game(), p.server(), p.league(), p.title(), p.startsAt(),
 				hours, p.format(), p.positions(), p.body(), clanPost ? p.clanName() : p.nickname(),
 				clanPost ? p.clanTag() : "", clanPost ? Objects.requireNonNullElse(rank, 0) : null,
 				clanPost ? null : p.warMatches(), roster(p.roster()), p.minTier(), mercTier(p.mercTier()), mine, promo,
@@ -191,11 +193,11 @@ public class BoardService {
 		}
 		UUID me = viewer.userId();
 		String game = Game.parse(f.game()).orElseThrow(() -> invalid("게임(game)을 확인해 주세요")).name();
-		String kind = f.kind() == null ? "" : f.kind().strip();
-		if (!BoardRules.KINDS.contains(kind)) {
+		BoardKind kind = Enums.of(BoardKind.class, f.kind() == null ? "" : f.kind().strip());
+		if (kind == null) {
 			throw invalid("글 종류(kind)는 MATCH · MERC_WANTED · MERC_OFFER 중 하나입니다");
 		}
-		if ("MERC_OFFER".equals(kind)) {
+		if (kind == BoardKind.MERC_OFFER) {
 			ProfileRow p = offerProfile(me, game);
 			String server = p.region() == null ? null : boardServer(p.region());
 			Draft d = draft(me, kind, game, null, p, f);
@@ -222,14 +224,14 @@ public class BoardService {
 		if (f == null) {
 			throw invalid("글 내용을 보내 주세요");
 		}
-		if (f.kind() != null && !f.kind().strip().equals(p.kind())) {
+		if (f.kind() != null && !f.kind().strip().equals(p.kind().name())) {
 			throw invalid("글 종류는 바꿀 수 없습니다");
 		}
 		if (f.game() != null && !Game.parse(f.game()).map(Game::name).orElse("").equals(p.game())) {
 			throw invalid("게임은 바꿀 수 없습니다");
 		}
 		UUID me = viewer.userId();
-		if ("MERC_OFFER".equals(p.kind())) {
+		if (p.kind() == BoardKind.MERC_OFFER) {
 			Draft d = draft(me, p.kind(), p.game(), null, offerProfile(me, p.game()), f);
 			board.update(p.id(), d.league(), d.title(), d.needs(), d.startsAt(), d.format(), d.body(), null, null,
 					d.mercTier());
@@ -254,7 +256,7 @@ public class BoardService {
 			String roster, String minTier, String mercTier, String league) {
 	}
 
-	private Draft draft(UUID me, String kind, String game, TeamRow team, ProfileRow profile, PostForm f) {
+	private Draft draft(UUID me, BoardKind kind, String game, TeamRow team, ProfileRow profile, PostForm f) {
 		String title = f.title() == null ? "" : f.title().strip();
 		if (title.isEmpty() || title.length() > BoardRules.TITLE_MAX) {
 			throw invalid("제목(title)은 1~" + BoardRules.TITLE_MAX + "자입니다");
@@ -268,7 +270,7 @@ public class BoardService {
 		}
 		Rules r = WarRules.of(game);
 		String format = f.format() == null || f.format().isBlank() ? null : f.format().strip();
-		if (format == null && !"MERC_OFFER".equals(kind)) {
+		if (format == null && kind != BoardKind.MERC_OFFER) {
 			throw invalid("방식(format)을 골라 주세요");
 		}
 		if (format != null && !r.allowsFormat(format)) {
@@ -282,9 +284,9 @@ public class BoardService {
 			}
 		}
 		return switch (kind) {
-			case "MATCH" -> new Draft(title, List.of(), f.startsAt(), format, body,
+			case MATCH -> new Draft(title, List.of(), f.startsAt(), format, body,
 					rosterJson(f.roster(), BoardRules.MATCH_ROSTER_MIN, positions), null, null, boardLeague(team));
-			case "MERC_WANTED" -> {
+			case MERC_WANTED -> {
 				if (needs.isEmpty() || needs.size() > BoardRules.NEEDS_MAX) {
 					throw invalid("구하는 포지션(needs)은 1~" + BoardRules.NEEDS_MAX + "개입니다");
 				}
@@ -363,8 +365,8 @@ public class BoardService {
 		}
 		try {
 			switch (p.kind()) {
-				case "MATCH" -> applyMatch(p, me, message);
-				case "MERC_WANTED" -> applyMerc(p, me, f == null ? null : f.position(), message);
+				case MATCH -> applyMatch(p, me, message);
+				case MERC_WANTED -> applyMerc(p, me, f == null ? null : f.position(), message);
 				default -> applyOffer(p, me, message);
 			}
 		}
@@ -386,7 +388,7 @@ public class BoardService {
 		payload.put("promo", promo);
 		payload.put("roster", board.roster(ours.id()));
 		events.publishEvent(new RequestEvents.Received(
-				board.insertRequest("MATCH", p.id(), me, ours.id(), null, p.clanId(), null, message,
+				board.insertRequest(RequestKind.MATCH, p.id(), me, ours.id(), null, p.clanId(), null, message,
 				json.writeValueAsString(payload), p.startsAt()), me));
 	}
 
@@ -408,7 +410,7 @@ public class BoardService {
 		payload.put("position", pos);
 		payload.put("tier", tier == null ? "" : tier);
 		events.publishEvent(new RequestEvents.Received(
-				board.insertRequest("MERC", p.id(), me, null, null, p.clanId(), pos, message,
+				board.insertRequest(RequestKind.MERC, p.id(), me, null, null, p.clanId(), pos, message,
 				json.writeValueAsString(payload), p.startsAt()), me));
 	}
 
@@ -418,7 +420,7 @@ public class BoardService {
 		payload.put("league", boardLeague(ours));
 		payload.put("roster", board.roster(ours.id()));
 		events.publishEvent(new RequestEvents.Received(
-				board.insertRequest("OFFER", p.id(), me, ours.id(), p.authorUserId(), null, null,
+				board.insertRequest(RequestKind.OFFER, p.id(), me, ours.id(), p.authorUserId(), null, null,
 				message, json.writeValueAsString(payload), p.startsAt()), me));
 	}
 
@@ -461,7 +463,7 @@ public class BoardService {
 	public UUID acceptMatch(UUID postId, UUID fromTeamId, String message, UUID actor) {
 		board.lock(postId);
 		PostRow p = board.find(postId).orElseThrow(ApiException::notFound);
-		if (!"MATCH".equals(p.kind()) || !p.open(Instant.now())) {
+		if (p.kind() != BoardKind.MATCH || !p.open(Instant.now())) {
 			throw new ApiException(HttpStatus.CONFLICT, "BOARD_POST_CLOSED", "마감된 글입니다");
 		}
 		TeamRow ours = board.team(fromTeamId).orElseThrow(ApiException::notFound);

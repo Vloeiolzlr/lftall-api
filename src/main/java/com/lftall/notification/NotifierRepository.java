@@ -14,6 +14,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.inbox.RequestKind;
+
 /**
  * 알림 문구 · 받는 사람을 만들 재료 (읽기만). 신청 · 클랜대전 · 지원 한 건을 이름 · 제목과 함께 읽음
  */
@@ -24,7 +26,7 @@ public class NotifierRepository {
 	 * 신청 한 건 (requests). post* = 게시판 글, to* = 받는 클랜 (상대 구함 · 용병 구함이면 글쓴 클랜),
 	 * from* = 보낸 팀의 클랜 (상대 구함 · 용병 지원 신청), joinGame · recruitTitle = 가입 신청
 	 */
-	public record RequestCtx(UUID id, String kind, UUID fromUserId, UUID toUserId, UUID toClanId, String position,
+	public record RequestCtx(UUID id, RequestKind kind, UUID fromUserId, UUID toUserId, UUID toClanId, String position,
 			String tier, String league, boolean promo, String postTitle, Instant startsAt, String format,
 			UUID postLeadUserId, String fromNickname, String authorNickname, String fromClanTag, String fromClanName,
 			String toClanTag, String toClanName, String joinGame, String recruitTitle, String fromDiscord,
@@ -175,7 +177,7 @@ public class NotifierRepository {
 	// ─────────── 안쪽 ───────────
 
 	private RequestCtx requestRow(ResultSet rs, int i) throws SQLException {
-		return new RequestCtx(rs.getObject("id", UUID.class), rs.getString("kind"),
+		return new RequestCtx(rs.getObject("id", UUID.class), RequestKind.valueOf(rs.getString("kind")),
 				rs.getObject("from_user_id", UUID.class), rs.getObject("to_user_id", UUID.class),
 				rs.getObject("to_clan_id", UUID.class), rs.getString("position"), rs.getString("tier"),
 				rs.getString("league"), rs.getBoolean("promo"), rs.getString("post_title"), instant(rs, "starts_at"),

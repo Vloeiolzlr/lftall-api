@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.clan.ClanReviewKind;
 import com.lftall.common.ReviewStatus;
 
 /** 클랜 심사 (V4 clan_reviews · clans · clan_teams). SQL 은 JdbcTemplate 로 직접 */
@@ -18,13 +19,13 @@ import com.lftall.common.ReviewStatus;
 public class ClanReviewRepository {
 
 	/** 목록 한 줄 재료. teamsJson · checkJson = 신청할 때 저장한 사본 */
-	public record Row(UUID reviewId, UUID clanId, String tag, String name, String intro, String kind, String teamsJson,
+	public record Row(UUID reviewId, UUID clanId, String tag, String name, String intro, ClanReviewKind kind, String teamsJson,
 			String checkJson, String applicantNickname, String applicantEmail, Instant submittedAt, String status,
 			Instant decidedAt, String decision, String deciderLevel, String deciderName) {
 	}
 
 	/** 처리할 때 재료 — 대기 중 심사 1건 + 클랜 */
-	public record Target(UUID reviewId, String kind, UUID clanId, String tag, String name, UUID leaderUserId) {
+	public record Target(UUID reviewId, ClanReviewKind kind, UUID clanId, String tag, String name, UUID leaderUserId) {
 	}
 
 	/** 비슷한 이름 기준 (pg_trgm similarity) */
@@ -86,7 +87,7 @@ public class ClanReviewRepository {
 				  FROM clan_reviews r JOIN clans c ON c.id = r.clan_id
 				 WHERE r.clan_id = ? AND r.status = 'PENDING' AND c.status <> 'DISBANDED'
 				   FOR UPDATE OF r, c""",
-				(rs, i) -> new Target(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class),
+				(rs, i) -> new Target(rs.getObject(1, UUID.class), ClanReviewKind.valueOf(rs.getString(2)), rs.getObject(3, UUID.class),
 						rs.getString(4), rs.getString(5), rs.getObject(6, UUID.class)),
 				clanId).stream().findFirst();
 	}
@@ -139,7 +140,7 @@ public class ClanReviewRepository {
 
 	private Row row(ResultSet rs, int i) throws SQLException {
 		return new Row(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4),
-				rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9), rs.getString(10),
+				rs.getString(5), ClanReviewKind.valueOf(rs.getString(6)), rs.getString(7), rs.getString(8), rs.getString(9), rs.getString(10),
 				instant(rs.getTimestamp(11)), rs.getString(12), instant(rs.getTimestamp(13)), rs.getString(14),
 				rs.getString(15), rs.getString(16));
 	}

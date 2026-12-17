@@ -20,6 +20,7 @@ import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.ClanReviewRepository.Row;
 import com.lftall.admin.ClanReviewRepository.Target;
 import com.lftall.clan.ClanDtos.DiscordServerCheck;
+import com.lftall.clan.ClanReviewKind;
 import com.lftall.common.Enums;
 import com.lftall.common.ReviewStatus;
 import com.lftall.common.error.ApiException;
@@ -67,7 +68,7 @@ public class ClanReviewService {
 	public void approve(Admin admin, UUID clanId, String memo, String ip) {
 		Target t = pending(clanId);
 		String note = memo == null || memo.isBlank() ? null : memo.trim();
-		boolean addTeam = "ADD_TEAM".equals(t.kind());
+		boolean addTeam = t.kind() == ClanReviewKind.ADD_TEAM;
 		if (!addTeam) {
 			repo.approveClan(t.clanId());
 		}
@@ -85,7 +86,7 @@ public class ClanReviewService {
 		Target t = pending(clanId);
 		List<String> reasons = body.reasons().stream().map(String::trim).distinct().toList();
 		String note = String.join(" · ", reasons) + (body.allowResubmit() ? " · 재신청 가능" : " · 재신청 불가");
-		boolean addTeam = "ADD_TEAM".equals(t.kind());
+		boolean addTeam = t.kind() == ClanReviewKind.ADD_TEAM;
 		if (addTeam) {
 			repo.dropPendingTeams(t.clanId());
 		}
@@ -108,7 +109,7 @@ public class ClanReviewService {
 
 	/** 처리 기록 대상 — "클랜 · [BSB] Busan Barrier" / "클랜 팀 추가 · [BSB] Busan Barrier" */
 	private static String label(Target t) {
-		return ("ADD_TEAM".equals(t.kind()) ? "클랜 팀 추가 · [" : "클랜 · [") + t.tag() + "] " + t.name();
+		return (t.kind() == ClanReviewKind.ADD_TEAM ? "클랜 팀 추가 · [" : "클랜 · [") + t.tag() + "] " + t.name();
 	}
 
 	// ─────────── 응답 모양 ───────────
@@ -124,7 +125,7 @@ public class ClanReviewService {
 			decision = actor == null ? r.decision()
 					: r.decision() == null || r.decision().isBlank() ? actor : actor + " · " + r.decision();
 		}
-		return new ClanApplication(r.clanId().toString(), r.tag(), r.name(), r.kind(), json.readValue(r.teamsJson(), TEAMS),
+		return new ClanApplication(r.clanId().toString(), r.tag(), r.name(), r.kind().name(), json.readValue(r.teamsJson(), TEAMS),
 				r.intro(), nickname + " · " + r.applicantEmail(), r.submittedAt(), r.status(), discord,
 				repo.similar(r.clanId(), r.name()), r.decidedAt(), decision);
 	}

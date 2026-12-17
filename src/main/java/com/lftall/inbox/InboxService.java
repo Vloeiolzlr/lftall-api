@@ -76,8 +76,8 @@ public class InboxService {
 	public void accept(String id, AuthSession viewer) {
 		ActionRow r = received(id, viewer);
 		switch (r.kind()) {
-			case "JOIN" -> joins.decide(r.toClanId().toString(), r.id().toString(), viewer, true);
-			case "MATCH" -> {
+			case JOIN -> joins.decide(r.toClanId().toString(), r.id().toString(), viewer, true);
+			case MATCH -> {
 				inbox.decide(r.id(), RequestStatus.ACCEPTED);
 				board.acceptMatch(r.boardPostId(), r.fromTeamId(), r.message(), viewer.userId());
 				events.publishEvent(new RequestEvents.Accepted(r.id(), viewer.userId()));
@@ -94,7 +94,7 @@ public class InboxService {
 	@Transactional
 	public void decline(String id, AuthSession viewer) {
 		ActionRow r = received(id, viewer);
-		if ("JOIN".equals(r.kind())) {
+		if (r.kind() == RequestKind.JOIN) {
 			joins.decide(r.toClanId().toString(), r.id().toString(), viewer, false);
 		}
 		else {
@@ -154,15 +154,15 @@ public class InboxService {
 			discord = status == RequestStatus.ACCEPTED ? r.deciderDiscord() : null;
 		}
 		Party who = who(r);
-		boolean boardKind = !"JOIN".equals(r.kind());
+		boolean boardKind = r.kind() != RequestKind.JOIN;
 		String target = boardKind ? r.postTitle() : r.recruitId() != null ? r.recruitTitle() : r.toClanName();
 		Detail detail = boardKind
 				? new Detail(r.postGame(), r.postServer(), r.postStartsAt(), r.postFormat(), r.position(), blank(r.tier()),
-						"MERC".equals(r.kind()) ? r.postMinTier() : null, r.league(), r.promo(), r.rosterSize(), null)
+						r.kind() == RequestKind.MERC ? r.postMinTier() : null, r.league(), r.promo(), r.rosterSize(), null)
 				: new Detail(r.joinGame(), r.joinServer(), null, null, blank(r.position()), blank(r.tier()), null, null,
 						null, null, r.recruitId() != null ? r.interestGames() : null);
 		String msg = r.message() == null || r.message().isBlank() ? null : r.message();
-		return new InboxItem(r.id().toString(), r.received() ? "received" : "sent", r.kind(), status.name(), r.unread(),
+		return new InboxItem(r.id().toString(), r.received() ? "received" : "sent", r.kind().name(), status.name(), r.unread(),
 				r.createdAt(), who.name(), who.tag(), who.href(), discord, target, msg,
 				r.recruitId() == null ? null : r.recruitId().toString(), detail);
 	}
@@ -171,13 +171,13 @@ public class InboxService {
 	private static Party who(ItemRow r) {
 		if (r.received()) {
 			return switch (r.kind()) {
-				case "MATCH", "OFFER" -> clan(r.fromClanId(), r.fromClanName(), r.fromClanTag());
+				case MATCH, OFFER -> clan(r.fromClanId(), r.fromClanName(), r.fromClanTag());
 				default -> player(r.fromProfileId(), r.fromNickname());
 			};
 		}
 		return switch (r.kind()) {
-			case "MATCH", "MERC" -> clan(r.postClanId(), r.postClanName(), r.postClanTag());
-			case "OFFER" -> player(r.authorProfileId(), r.authorNickname());
+			case MATCH, MERC -> clan(r.postClanId(), r.postClanName(), r.postClanTag());
+			case OFFER -> player(r.authorProfileId(), r.authorNickname());
 			default -> clan(r.toClanId(), r.toClanName(), r.toClanTag());
 		};
 	}

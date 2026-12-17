@@ -14,7 +14,9 @@ import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.war.DisputeKind;
 import com.lftall.war.DisputeStatus;
+import com.lftall.war.EvidenceKind;
 import com.lftall.war.WarState;
 
 /**
@@ -26,7 +28,7 @@ import com.lftall.war.WarState;
 public class DisputeRepository {
 
 	/** 분쟁 한 건 + 경기 + 두 팀 (a · b 는 경기 기준) */
-	record DisputeRow(UUID id, UUID warId, String kind, DisputeStatus status, Instant openedAt, Instant explainUntil,
+	record DisputeRow(UUID id, UUID warId, DisputeKind kind, DisputeStatus status, Instant openedAt, Instant explainUntil,
 			String outcome, String score, String reason, Instant decidedAt, String deciderLevel, String deciderName,
 			String game, String format, Instant startsAt, boolean promo, WarState warState, Team a, Team b,
 			String aReport, String bReport, Instant aReportedAt, Instant bReportedAt) {
@@ -36,7 +38,7 @@ public class DisputeRepository {
 	}
 
 	/** 증빙 한 건 — kind REPORT(결과) · NOSHOW(노쇼 신고) · EXPLAIN(소명) */
-	record Evidence(UUID teamId, String kind, String text, List<String> shots, Instant at) {
+	record Evidence(UUID teamId, EvidenceKind kind, String text, List<String> shots, Instant at) {
 	}
 
 	private static final String SELECT = """
@@ -90,7 +92,7 @@ public class DisputeRepository {
 		return jdbc.query("""
 				SELECT team_id, kind, text, screenshots, created_at FROM clan_war_evidence
 				WHERE war_id = ? ORDER BY created_at""",
-				(rs, i) -> new Evidence(rs.getObject("team_id", UUID.class), rs.getString("kind"), rs.getString("text"),
+				(rs, i) -> new Evidence(rs.getObject("team_id", UUID.class), EvidenceKind.valueOf(rs.getString("kind")), rs.getString("text"),
 						Arrays.asList((String[]) rs.getArray("screenshots").getArray()), instant(rs, "created_at")),
 				warId);
 	}
@@ -136,7 +138,7 @@ public class DisputeRepository {
 	// ─────────── 안쪽 ───────────
 
 	private DisputeRow row(ResultSet rs, int i) throws SQLException {
-		return new DisputeRow(rs.getObject("id", UUID.class), rs.getObject("war_id", UUID.class), rs.getString("kind"),
+		return new DisputeRow(rs.getObject("id", UUID.class), rs.getObject("war_id", UUID.class), DisputeKind.valueOf(rs.getString("kind")),
 				DisputeStatus.valueOf(rs.getString("status")), instant(rs, "opened_at"), instant(rs, "explain_until"), rs.getString("outcome"),
 				rs.getString("score"), rs.getString("reason"), instant(rs, "decided_at"), rs.getString("decider_level"),
 				rs.getString("decider_name"), rs.getString("game"), rs.getString("format"), instant(rs, "starts_at"),

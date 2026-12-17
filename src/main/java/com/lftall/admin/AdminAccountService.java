@@ -92,14 +92,14 @@ public class AdminAccountService {
 		Instant expires = Instant.now().plus(INVITE_TTL);
 		UUID id;
 		try {
-			id = repo.insertInvite(name, email, body.level(), me.id(), hash(token), expires);
+			id = repo.insertInvite(name, email, AdminLevel.valueOf(body.level()), me.id(), hash(token), expires);
 		}
 		catch (DuplicateKeyException e) { // 같은 이메일을 동시에 초대
 			throw adminEmailTaken();
 		}
 		audit.write(me, new Entry("관리자 초대", Category.ADMIN, Tone.banner, "ADMIN", id.toString(), label(name), email,
 				"admins"), ip);
-		sendInvite(email, name, body.level(), me, token);
+		sendInvite(email, name, AdminLevel.valueOf(body.level()), me, token);
 		return id;
 	}
 
@@ -124,17 +124,17 @@ public class AdminAccountService {
 	// ─────────── 등급 · 활성/비활성 · 2단계 ───────────
 
 	@Transactional
-	public void changeLevel(Admin me, UUID id, String level, String ip) {
+	public void changeLevel(Admin me, UUID id, AdminLevel level, String ip) {
 		Target t = other(me, id);
-		if (t.level().equals(level)) {
+		if (t.level() == level) {
 			return; // 그대로면 기록도 안 남김
 		}
-		if ("SUPER".equals(t.level()) && t.status() == AdminStatus.ACTIVE) {
+		if (t.level() == AdminLevel.SUPER && t.status() == AdminStatus.ACTIVE) {
 			keepOneSuper();
 		}
 		repo.setLevel(t.id(), level);
 		audit.write(me, new Entry("관리자 등급 변경", Category.ADMIN, Tone.banner, "ADMIN", t.id().toString(),
-				label(t.name()), levelLabel(t.level()) + " → " + levelLabel(level), "admins"), ip);
+				label(t.name()), t.level().label() + " → " + level.label(), "admins"), ip);
 	}
 
 	@Transactional
@@ -143,7 +143,7 @@ public class AdminAccountService {
 		if (t.status() != AdminStatus.ACTIVE) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_ACTIVE", "활성 상태인 관리자만 비활성화할 수 있습니다");
 		}
-		if ("SUPER".equals(t.level())) {
+		if (t.level() == AdminLevel.SUPER) {
 			keepOneSuper();
 		}
 		repo.disable(t.id(), me.id());
@@ -193,7 +193,7 @@ public class AdminAccountService {
 	@Transactional(readOnly = true)
 	public InviteInfo inviteInfo(String token) {
 		Target t = byToken(token, false);
-		return new InviteInfo(t.name(), t.email(), t.level(), t.inviteExpiresAt());
+		return new InviteInfo(t.name(), t.email(), t.level().name(), t.inviteExpiresAt());
 	}
 
 	@Transactional
@@ -247,11 +247,11 @@ public class AdminAccountService {
 		return t;
 	}
 
-	private void sendInvite(String email, String name, String level, Admin by, String token) {
+	private void sendInvite(String email, String name, AdminLevel level, Admin by, String token) {
 		String link = UriComponentsBuilder.fromUriString(webUrl).path("/admin/invite").queryParam("token", token)
 				.encode().build().toUriString();
-		String title = "LFTALL " + levelLabel(level) + "로 초대되었어요";
-		String body = by.actorName() + " 님이 " + name + " 님을 LFTALL 관리자(" + levelLabel(level)
+		String title = "LFTALL " + level.label() + "로 초대되었어요";
+		String body = by.actorName() + " 님이 " + name + " 님을 LFTALL 관리자(" + level.label()
 				+ ")로 초대했습니다. 72시간 안에 아래 링크에서 비밀번호를 정해 주세요. 첫 로그인 때 인증 앱(2단계 인증)을 등록합니다.";
 		String text = title + "\n\n" + body + "\n\n초대 수락: " + link;
 		String html = "<div style=\"font-family:sans-serif;font-size:15px;line-height:1.6\">"
@@ -278,7 +278,7 @@ public class AdminAccountService {
 						r.disabledReason() == null ? "" : r.disabledReason())
 				: null;
 		String location = r.lastLocation() == null ? null : AdminAccountDtos.maskIp(r.lastLocation());
-		return new AdminAccount(r.id().toString(), r.name(), r.email(), r.level(), r.status().name(), r.joinedAt(),
+		return new AdminAccount(r.id().toString(), r.name(), r.email(), r.level().name(), r.status().name(), r.joinedAt(),
 				r.lastLoginAt(), location, r.twoFactor(), invite, disabled);
 	}
 
@@ -288,10 +288,6 @@ public class AdminAccountService {
 
 	private static String label(String name) {
 		return "관리자 · " + name;
-	}
-
-	private static String levelLabel(String level) {
-		return "SUPER".equals(level) ? "최고관리자" : "운영자";
 	}
 
 	private static String newToken() {

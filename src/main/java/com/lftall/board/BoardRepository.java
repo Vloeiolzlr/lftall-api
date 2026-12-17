@@ -14,6 +14,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.inbox.RequestKind;
+
 /**
  * 대전 게시판 = board_posts 표 + 신청은 requests 표 (kind MATCH · MERC · OFFER, board_post_id).
  * - 상대 구함(MATCH) 신청: 신청 팀(from_team_id) → 글쓴 클랜(to_clan_id), kind MATCH
@@ -26,7 +28,7 @@ import org.springframework.stereotype.Repository;
 public class BoardRepository {
 
 	/** 글 한 개 + 글쓴 팀 · 클랜 · 선수 정보 (선수 글이면 팀 칸은 null) */
-	record PostRow(UUID id, String kind, String game, String server, String league, UUID authorUserId, UUID teamId,
+	record PostRow(UUID id, BoardKind kind, String game, String server, String league, UUID authorUserId, UUID teamId,
 			String title, List<String> positions, Instant startsAt, String format, String body, String roster,
 			String minTier, String mercTier, BoardStatus status, UUID clanId, String clanName, String clanTag,
 			String nickname, int warMatches, UUID profileId) {
@@ -92,14 +94,14 @@ public class BoardRepository {
 		jdbc.queryForList("SELECT id FROM board_posts WHERE id = ? FOR UPDATE", UUID.class, id);
 	}
 
-	public UUID insert(String kind, String game, String server, String league, UUID authorUserId, UUID teamId,
+	public UUID insert(BoardKind kind, String game, String server, String league, UUID authorUserId, UUID teamId,
 			String title, List<String> positions, Instant startsAt, String format, String body, String rosterJson,
 			String minTier, String mercTierJson) {
 		return jdbc.queryForObject("""
 				INSERT INTO board_posts (kind, game, server, league, author_user_id, clan_team_id, title, positions,
 				                         starts_at, format, body, roster, min_tier, merc_tier)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?, ?, ?::jsonb, ?, ?::jsonb)
-				RETURNING id""", UUID.class, kind, game, server, league, authorUserId, teamId, title,
+				RETURNING id""", UUID.class, kind.name(), game, server, league, authorUserId, teamId, title,
 				positions.toArray(String[]::new), ts(startsAt), format, body, rosterJson, minTier, mercTierJson);
 	}
 
@@ -159,7 +161,7 @@ public class BoardRepository {
 	 * 신청 1건 (PENDING). 기한 = 48시간 뒤, 경기 시각이 더 빠르면 그때. 기한이 지났는데 아직 정리 안 된
 	 * 같은 글의 내 신청은 먼저 CLOSED 로 바꿔 둠. payload 는 신청 시점 사본 (JSON)
 	 */
-	public UUID insertRequest(String kind, UUID postId, UUID fromUserId, UUID fromTeamId, UUID toUserId,
+	public UUID insertRequest(RequestKind kind, UUID postId, UUID fromUserId, UUID fromTeamId, UUID toUserId,
 			UUID toClanId, String position, String message, String payloadJson, Instant startsAt) {
 		jdbc.update("""
 				UPDATE requests SET status = 'CLOSED', decided_at = now(), from_unread = true
@@ -169,7 +171,7 @@ public class BoardRepository {
 				INSERT INTO requests (kind, from_user_id, from_team_id, to_user_id, to_clan_id, board_post_id, position,
 				                      message, payload, expires_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, least(now() + interval '48 hours', ?))
-				RETURNING id""", UUID.class, kind, fromUserId, fromTeamId, toUserId, toClanId, postId, position,
+				RETURNING id""", UUID.class, kind.name(), fromUserId, fromTeamId, toUserId, toClanId, postId, position,
 				message, payloadJson, ts(startsAt));
 	}
 
@@ -291,7 +293,7 @@ public class BoardRepository {
 
 	private PostRow post(ResultSet rs, int i) throws SQLException {
 		var positions = rs.getArray("positions");
-		return new PostRow(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("game"),
+		return new PostRow(rs.getObject("id", UUID.class), BoardKind.valueOf(rs.getString("kind")), rs.getString("game"),
 				rs.getString("server"), rs.getString("league"), rs.getObject("author_user_id", UUID.class),
 				rs.getObject("clan_team_id", UUID.class), rs.getString("title"),
 				positions == null ? List.of() : Arrays.asList((String[]) positions.getArray()),

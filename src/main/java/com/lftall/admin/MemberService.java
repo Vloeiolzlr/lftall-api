@@ -36,6 +36,7 @@ import com.lftall.common.error.ApiException;
 import com.lftall.notification.NotificationDtos.AlertPref;
 import com.lftall.notification.NotificationService;
 import com.lftall.report.ReportRepository;
+import com.lftall.report.SanctionType;
 
 /**
  * 회원 관리 (2026-10-13 결정, #45). SUPER · OPERATOR 둘 다, 영구 정지 · 영구 정지 바꾸기 / 해제 · 탈퇴는 SUPER 만 (403 SUPER_ONLY)
@@ -115,14 +116,14 @@ public class MemberService {
 		String reason = body.reason().strip();
 		String memo = memo(body.memo());
 		int warns = sanctions.warn(t.id());
-		sanctions.sanction(t.id(), "WARN", null, null, reason, body.message().strip(), memo, admin.id(), null);
+		sanctions.sanction(t.id(), SanctionType.WARN, null, null, reason, body.message().strip(), memo, admin.id(), null);
 		audit.write(admin, new Entry("경고", Category.SANCTION, Tone.suspend, "USER", t.id().toString(),
 				label(t), note(reason, memo), "members"), ip);
 		events.publishEvent(new AdminEvents.MemberSanctioned(t.id(), null, body.message().strip(), admin.userId()));
 		if (warns % AUTO_SUSPEND_EVERY == 0) {
 			Instant until = sanctions.suspend(t.id(), AUTO_SUSPEND_DAYS);
 			String note = "경고 " + warns + "회 누적";
-			sanctions.sanction(t.id(), "SUSPEND", AUTO_SUSPEND_DAYS, until, note, null, null, null, null);
+			sanctions.sanction(t.id(), SanctionType.SUSPEND, AUTO_SUSPEND_DAYS, until, note, null, null, null, null);
 			audit.write(null, new Entry("정지 " + AUTO_SUSPEND_DAYS + "일", Category.SANCTION, Tone.suspend, "USER",
 					t.id().toString(), label(t), note, "members"), ip);
 			events.publishEvent(new AdminEvents.MemberAutoSuspended(t.id(), warns, AUTO_SUSPEND_DAYS));
@@ -147,8 +148,8 @@ public class MemberService {
 		String memo = memo(body.memo());
 		Instant until = perm ? null : Instant.now().plusSeconds(Long.parseLong(days) * 86_400);
 		repo.suspend(t.id(), until);
-		sanctions.sanction(t.id(), "SUSPEND", days, until, reason, body.message().strip(), memo, admin.id(), null);
-		audit.write(admin, new Entry(action("SUSPEND", days), perm ? Category.IRREVERSIBLE : Category.SANCTION,
+		sanctions.sanction(t.id(), SanctionType.SUSPEND, days, until, reason, body.message().strip(), memo, admin.id(), null);
+		audit.write(admin, new Entry(action(SanctionType.SUSPEND, days), perm ? Category.IRREVERSIBLE : Category.SANCTION,
 				Tone.suspend, "USER", t.id().toString(), label(t), note(reason, memo), "members"), ip);
 		events.publishEvent(new AdminEvents.MemberSanctioned(t.id(), days, body.message().strip(), admin.userId()));
 	}
@@ -164,7 +165,7 @@ public class MemberService {
 		}
 		String note = memo(memo);
 		repo.unsuspend(t.id());
-		sanctions.sanction(t.id(), "UNSUSPEND", null, null, null, null, note, admin.id(), null);
+		sanctions.sanction(t.id(), SanctionType.UNSUSPEND, null, null, null, null, note, admin.id(), null);
 		audit.write(admin, new Entry("정지 해제", Category.SANCTION, Tone.approve, "USER", t.id().toString(), label(t),
 				note, "members"), ip);
 		events.publishEvent(new AdminEvents.MemberReleased(t.id(), admin.userId()));
@@ -179,7 +180,7 @@ public class MemberService {
 		}
 		String note = memo(memo);
 		withdrawals.begin(t.id());
-		sanctions.sanction(t.id(), "WITHDRAW", null, null, null, null, note, admin.id(), null);
+		sanctions.sanction(t.id(), SanctionType.WITHDRAW, null, null, null, null, note, admin.id(), null);
 		audit.write(admin, new Entry("탈퇴 처리", Category.IRREVERSIBLE, Tone.reject, "USER", t.id().toString(),
 				label(t), note, "members"), ip);
 		events.publishEvent(new AdminEvents.MemberWithdrawn(t.id(), admin.userId()));
@@ -190,7 +191,7 @@ public class MemberService {
 	public int releaseExpired() {
 		List<UUID> released = repo.releaseExpired();
 		for (UUID id : released) {
-			sanctions.sanction(id, "UNSUSPEND", null, null, EXPIRED, null, null, null, null);
+			sanctions.sanction(id, SanctionType.UNSUSPEND, null, null, EXPIRED, null, null, null, null);
 			events.publishEvent(new AdminEvents.MemberReleased(id, null));
 		}
 		return released.size();
@@ -203,7 +204,7 @@ public class MemberService {
 		if (m.status() != User.Status.SUSPENDED) {
 			return null;
 		}
-		Sanction last = history.stream().filter(s -> "SUSPEND".equals(s.type())).findFirst().orElse(null);
+		Sanction last = history.stream().filter(s -> s.type() == SanctionType.SUSPEND).findFirst().orElse(null);
 		String days = m.suspendPerm() ? "PERM" : last == null ? null : last.days();
 		Instant until = m.suspendPerm() ? null : m.suspendedUntil();
 		Boolean today = until != null && until.isBefore(dayEnd) ? Boolean.TRUE : null;
@@ -213,20 +214,20 @@ public class MemberService {
 
 	private static MemberHistory history(Sanction s) {
 		String tone = switch (s.type()) {
-			case "WARN" -> "warn";
-			case "SUSPEND" -> "suspend";
-			case "UNSUSPEND" -> "release";
+			case WARN -> "warn";
+			case SUSPEND -> "suspend";
+			case UNSUSPEND -> "release";
 			default -> "neutral";
 		};
 		return new MemberHistory(s.at(), action(s.type(), s.days()), tone, note(s.reason(), s.memo()), by(s));
 	}
 
 	/** "경고" · "정지 7일" · "영구 정지" · "정지 해제" · "탈퇴 처리" */
-	private static String action(String type, String days) {
+	private static String action(SanctionType type, String days) {
 		return switch (type) {
-			case "WARN" -> "경고";
-			case "SUSPEND" -> "PERM".equals(days) ? "영구 정지" : "정지 " + days + "일";
-			case "UNSUSPEND" -> "정지 해제";
+			case WARN -> "경고";
+			case SUSPEND -> "PERM".equals(days) ? "영구 정지" : "정지 " + days + "일";
+			case UNSUSPEND -> "정지 해제";
 			default -> "탈퇴 처리";
 		};
 	}
@@ -234,7 +235,7 @@ public class MemberService {
 	/** 처리자 — 관리자 없이 남은 탈퇴는 본인 탈퇴 (6-9) */
 	private static String by(Sanction s) {
 		if (s.adminName() == null) {
-			return "WITHDRAW".equals(s.type()) ? "본인" : "자동";
+			return s.type() == SanctionType.WITHDRAW ? "본인" : "자동";
 		}
 		return Admin.actorName(s.adminLevel(), s.adminName());
 	}

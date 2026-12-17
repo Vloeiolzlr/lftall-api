@@ -112,7 +112,7 @@ public class ClanJoinService {
 	@Transactional
 	public void decide(String id, String requestId, AuthSession viewer, boolean approve) {
 		ClanRow clan = approvedClan(id);
-		boolean staff = clans.roleOf(clan.id(), viewer.userId()).filter(r -> !"MEMBER".equals(r)).isPresent();
+		boolean staff = clans.roleOf(clan.id(), viewer.userId()).filter(r -> r != ClanRole.MEMBER).isPresent();
 		if (!staff) {
 			throw new ApiException(HttpStatus.FORBIDDEN, "NOT_CLAN_STAFF", "클랜장 · 운영진만 처리할 수 있습니다");
 		}

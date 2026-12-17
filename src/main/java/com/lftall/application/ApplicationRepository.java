@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.posting.PostingKind;
 import com.lftall.posting.PostingStatus;
 
 /**
@@ -24,7 +25,7 @@ import com.lftall.posting.PostingStatus;
 public class ApplicationRepository {
 
 	/** 지원할 · 지원자를 볼 공고. status 는 지금 상태 (마감일 지남 → CLOSED) */
-	record PostingRef(UUID id, String kind, UUID ownerUserId, PostingStatus status, boolean hidden, String questionsJson,
+	record PostingRef(UUID id, PostingKind kind, UUID ownerUserId, PostingStatus status, boolean hidden, String questionsJson,
 			List<String> positions) {
 	}
 
@@ -60,7 +61,7 @@ public class ApplicationRepository {
 				       (p.hidden_at IS NOT NULL OR o.hidden_at IS NOT NULL) AS hidden
 				FROM postings p JOIN orgs o ON o.id = p.org_id
 				WHERE p.id = ?""",
-				(rs, i) -> new PostingRef(rs.getObject("id", UUID.class), rs.getString("kind"),
+				(rs, i) -> new PostingRef(rs.getObject("id", UUID.class), PostingKind.valueOf(rs.getString("kind")),
 						rs.getObject("owner_user_id", UUID.class), PostingStatus.valueOf(rs.getString("live_status")),
 						rs.getBoolean("hidden"), rs.getString("questions"),
 						Arrays.asList((String[]) rs.getArray("positions").getArray())),
