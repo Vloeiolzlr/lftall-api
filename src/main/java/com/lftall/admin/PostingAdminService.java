@@ -29,6 +29,7 @@ import com.lftall.admin.PostingAdminRepository.History;
 import com.lftall.admin.PostingAdminRepository.Row;
 import com.lftall.admin.PostingAdminRepository.Target;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
@@ -80,7 +81,7 @@ public class PostingAdminService {
 			throw invalid("검색어는 100자까지입니다");
 		}
 		String l = upper(level);
-		if (l != null && !List.of("PRO", "AMATEUR").contains(l)) {
+		if (l != null && !Level.valid(l)) {
 			throw invalid("level 은 PRO · AMATEUR 중 하나입니다");
 		}
 		String s = upper(status);

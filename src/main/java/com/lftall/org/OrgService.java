@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.ReviewStatus;
 import com.lftall.common.error.ApiException;
@@ -90,7 +91,7 @@ public class OrgService {
 		}
 		String g = strip(game);
 		String l = strip(level);
-		if (l != null && !"all".equals(l) && !List.of("PRO", "AMATEUR").contains(l)) {
+		if (l != null && !"all".equals(l) && !Level.valid(l)) {
 			throw invalid("level 은 PRO · AMATEUR 입니다");
 		}
 		String query = strip(q);
@@ -244,7 +245,7 @@ public class OrgService {
 		if (!LEAGUES.contains(o.league)) {
 			throw invalid("소속 리그(league)는 TIER1 · TIER2 · AMATEUR 중 하나입니다");
 		}
-		o.level = "AMATEUR".equals(o.league) ? "AMATEUR" : "PRO"; // 보낸 level 은 무시
+		o.level = ("AMATEUR".equals(o.league) ? Level.AMATEUR : Level.PRO).name(); // 보낸 level 은 무시
 		o.region = Region.parse(choice(f.region(), "활동 지역(region)"))
 				.orElseThrow(() -> invalid("활동 지역(region)을 확인해 주세요")).name();
 		o.founded = max(f.founded(), 20, "founded");

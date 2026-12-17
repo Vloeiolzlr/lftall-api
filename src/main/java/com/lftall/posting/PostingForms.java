@@ -23,6 +23,7 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.application.ApplyQuestions;
 import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.Enums;
 import com.lftall.common.Forms;
@@ -252,7 +253,7 @@ class PostingForms {
 	}
 
 	static String level(String v) {
-		if (!"PRO".equals(v) && !"AMATEUR".equals(v)) {
+		if (!Level.valid(v)) {
 			throw invalid("레벨(level)은 PRO · AMATEUR 중 하나입니다");
 		}
 		return v;

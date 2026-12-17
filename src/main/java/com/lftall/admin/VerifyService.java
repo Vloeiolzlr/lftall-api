@@ -26,6 +26,7 @@ import com.lftall.admin.VerifyRepository.Doc;
 import com.lftall.admin.VerifyRepository.Row;
 import com.lftall.admin.VerifyRepository.Target;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.Enums;
 import com.lftall.common.ReviewStatus;
@@ -117,7 +118,7 @@ public class VerifyService {
 		}
 		return new VerifyRequest(r.id().toString(), r.orgId().toString(), initials(r.orgName()), r.orgName(),
 				r.games().isEmpty() ? "" : Game.valueOf(r.games().getFirst()).label(),
-				"PRO".equals(r.level()) ? "프로" : "아마추어",
+				Level.labelOf(r.level()),
 				r.region() == null ? "" : Region.valueOf(r.region()).label(),
 				r.submittedAt(), r.applicantEmail(), r.status(), r.resubmit() ? Boolean.TRUE : null, history,
 				json.readValue(r.factsJson(), FACTS), docs.stream().map(this::doc).toList(),

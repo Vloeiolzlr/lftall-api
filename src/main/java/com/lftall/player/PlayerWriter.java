@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.Patch;
 import com.lftall.common.error.ApiException;
@@ -98,7 +99,7 @@ class PlayerWriter {
 		Patch.ifSent(b.peakTier(), v -> p.peakTier = text(v));
 		Patch.ifSent(b.level(), v -> {
 			String level = text(v);
-			if (level != null && !level.equals("PRO") && !level.equals("AMATEUR")) {
+			if (level != null && !Level.valid(level)) {
 				throw invalid("레벨(level)은 PRO · AMATEUR 중 하나입니다");
 			}
 			p.level = level;

@@ -48,6 +48,31 @@ public final class Codes {
 		}
 	}
 
+	/** 선수 · 공고 레벨 (#223). 요청은 코드만 받음 (PRO · AMATEUR) */
+	public enum Level {
+		PRO("프로"), AMATEUR("아마추어");
+
+		private final String label;
+
+		Level(String label) {
+			this.label = label;
+		}
+
+		public String label() {
+			return label;
+		}
+
+		/** PRO · AMATEUR 중 하나인지 */
+		public static boolean valid(String code) {
+			return Enums.of(Level.class, code) != null;
+		}
+
+		/** "PRO" → 프로, 그 밖 → 아마추어 */
+		public static String labelOf(String code) {
+			return (PRO.name().equals(code) ? PRO : AMATEUR).label;
+		}
+	}
+
 	/** 코드("OW2") 또는 표시값("오버워치 2")으로 찾기 */
 	private static <E extends Enum<E>> Optional<E> find(E[] values, String value,
 			java.util.function.Function<E, String> label) {

@@ -12,6 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Codes.Level;
 import com.lftall.common.Codes.Region;
 import com.lftall.discord.DiscordClient;
 import com.lftall.discord.DiscordClient.Button;
@@ -99,7 +100,7 @@ public class PostingAnnounceJob {
 		}
 		body.append(Game.valueOf(r.game()).label()).append(" · ").append(r.kind() == PostingKind.STAFF ? "스태프" : "선수")
 				.append(" · ").append(r.position()).append('\n');
-		body.append(r.employmentType()).append(" · ").append("PRO".equals(r.level()) ? "프로" : "아마추어").append(" · ")
+		body.append(r.employmentType()).append(" · ").append(Level.labelOf(r.level())).append(" · ")
 				.append(Region.valueOf(r.region()).label());
 		if (r.requiredTier() != null && !r.requiredTier().isBlank()) {
 			body.append('\n').append(r.kind() == PostingKind.STAFF ? "요구 경력: " : "요구 티어: ").append(r.requiredTier());
