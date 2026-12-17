@@ -24,7 +24,7 @@ import org.springframework.stereotype.Repository;
 public class InboxRepository {
 
 	/** 목록 한 줄 — 상대 · 글 · 클랜 정보를 함께. received = 받은 신청이면 true */
-	record ItemRow(UUID id, String kind, RequestStatus status, boolean expired, boolean received, boolean unread,
+	record ItemRow(UUID id, RequestKind kind, RequestStatus status, boolean expired, boolean received, boolean unread,
 			Instant createdAt, String message, String position, String tier, String league, Boolean promo,
 			Integer rosterSize, List<String> interestGames, UUID recruitId, String recruitTitle,
 			UUID fromProfileId, String fromNickname, String fromDiscord, String deciderDiscord,
@@ -36,7 +36,7 @@ public class InboxRepository {
 	}
 
 	/** 처리할 신청 하나 (잠금). canReceive · canSend = 보는 사람이 받은 쪽 · 보낸 쪽으로 다룰 수 있는지 */
-	record ActionRow(UUID id, String kind, boolean pending, UUID toClanId, UUID fromTeamId, UUID boardPostId,
+	record ActionRow(UUID id, RequestKind kind, boolean pending, UUID toClanId, UUID fromTeamId, UUID boardPostId,
 			String message, boolean canReceive, boolean canSend) {
 	}
 
@@ -130,7 +130,7 @@ public class InboxRepository {
 				%2$s
 				WHERE r.id = ? AND r.kind <> 'WAR'
 				FOR UPDATE OF r""".formatted(RECEIVED, FROM, SENT),
-				(rs, i) -> new ActionRow(rs.getObject("id", UUID.class), rs.getString("kind"),
+				(rs, i) -> new ActionRow(rs.getObject("id", UUID.class), RequestKind.valueOf(rs.getString("kind")),
 						rs.getBoolean("pending"), rs.getObject("to_clan_id", UUID.class),
 						rs.getObject("from_team_id", UUID.class), rs.getObject("board_post_id", UUID.class),
 						rs.getString("message"), rs.getBoolean("can_receive"), rs.getBoolean("can_send")),
@@ -161,7 +161,7 @@ public class InboxRepository {
 	private ItemRow item(ResultSet rs, int i) throws SQLException {
 		Integer roster = rs.getObject("roster_size", Integer.class);
 		Boolean promo = rs.getObject("promo", Boolean.class);
-		return new ItemRow(rs.getObject("id", UUID.class), rs.getString("kind"), RequestStatus.valueOf(rs.getString("status")),
+		return new ItemRow(rs.getObject("id", UUID.class), RequestKind.valueOf(rs.getString("kind")), RequestStatus.valueOf(rs.getString("status")),
 				rs.getBoolean("expired"), rs.getBoolean("received"), rs.getBoolean("unread"),
 				instant(rs, "created_at"), rs.getString("message"), rs.getString("position"), rs.getString("tier"),
 				rs.getString("league"), promo, roster,

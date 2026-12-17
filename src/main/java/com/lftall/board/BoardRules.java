@@ -18,8 +18,6 @@ public final class BoardRules {
 	private BoardRules() {
 	}
 
-	public static final List<String> KINDS = List.of("MATCH", "MERC_WANTED", "MERC_OFFER");
-
 	/** 오늘부터 14일 뒤 경기까지 */
 	public static final int MAX_DAYS = 14;
 

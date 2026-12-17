@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
 import com.lftall.common.Labels;
 import com.lftall.common.Lang;
 import com.lftall.inbox.RequestEvents;
+import com.lftall.inbox.RequestKind;
 import com.lftall.notification.DeliveryService.Extras;
 import com.lftall.notification.NotificationService.Msg;
 import com.lftall.notification.NotifierRepository.RequestCtx;
@@ -53,7 +54,7 @@ class RequestNotifications {
 		}
 		var to = new ArrayList<UUID>(repo.clanStaff(r.toClanId()));
 		to.add(r.toUserId());
-		if ("MATCH".equals(r.kind()) || "MERC".equals(r.kind())) {
+		if (r.kind() == RequestKind.MATCH || r.kind() == RequestKind.MERC) {
 			to.add(r.postLeadUserId());
 		}
 		// DM · 이메일에는 신청자 디스코드를 넣음 (BACKEND.md 5장)
@@ -62,17 +63,17 @@ class RequestNotifications {
 		notifications.sendIn(to, actor, APPLY, inbox(r), INBOX_CTA, rd -> {
 			Lang l = rd.lang();
 			return switch (r.kind()) {
-				case "MATCH" -> l == Lang.EN
+				case MATCH -> l == Lang.EN
 						? new Msg(from + " sent a match request to " + q(r.postTitle()),
 								join(r.league() == null ? null : Labels.en(r.league()) + " League",
 										r.promo() ? "Promotion match" : null, when(r.startsAt(), rd)))
 						: new Msg(subject(from) + " 「" + r.postTitle() + "」에 대전 신청을 보냈어요",
 								join(r.league() == null ? null : r.league() + " 리그", r.promo() ? "승강전" : null,
 										when(r.startsAt(), rd)));
-				case "MERC" -> new Msg(l.pick(r.fromNickname() + " 님이 「" + r.postTitle() + "」에 용병 신청을 보냈어요",
+				case MERC -> new Msg(l.pick(r.fromNickname() + " 님이 「" + r.postTitle() + "」에 용병 신청을 보냈어요",
 						r.fromNickname() + " applied as a merc for " + q(r.postTitle())),
 						join(Labels.of(r.position(), l), Labels.of(r.tier(), l)));
-				case "OFFER" -> new Msg(l.pick(subject(from) + " 용병 제안을 보냈어요", from + " offered you a merc spot"),
+				case OFFER -> new Msg(l.pick(subject(from) + " 용병 제안을 보냈어요", from + " offered you a merc spot"),
 						join(l.pick("「" + r.postTitle() + "」", q(r.postTitle())), when(r.startsAt(), rd)));
 				default -> new Msg(r.recruitTitle() != null
 						? l.pick(r.fromNickname() + " 님이 「" + r.recruitTitle() + "」 모집 글로 가입을 신청했어요",
@@ -96,21 +97,21 @@ class RequestNotifications {
 		}
 		String to = clan(r.toClanTag(), r.toClanName());
 		notifications.sendIn(List.of(r.fromUserId()), actor, RESULT, inbox(r),
-				"JOIN".equals(r.kind()) ? INBOX_CTA : "디스코드 보기", rd -> {
+				r.kind() == RequestKind.JOIN ? INBOX_CTA : "디스코드 보기", rd -> {
 					Lang l = rd.lang();
 					String open = l.pick("상대 디스코드가 공개됐어요", "Their Discord is now visible");
 					return switch (r.kind()) {
-						case "MATCH" -> new Msg(l.pick(subject(to) + " 대전 신청을 수락했어요",
+						case MATCH -> new Msg(l.pick(subject(to) + " 대전 신청을 수락했어요",
 								to + " accepted your match request"),
 								join(when(r.startsAt(), rd), Labels.of(r.format(), l), open));
-						case "MERC" -> new Msg(l.pick(subject(to) + " 용병 신청을 수락했어요",
+						case MERC -> new Msg(l.pick(subject(to) + " 용병 신청을 수락했어요",
 								to + " accepted your merc application"), join(when(r.startsAt(), rd), open));
-						case "OFFER" -> new Msg(l.pick(r.authorNickname() + " 님이 용병 제안을 수락했어요",
+						case OFFER -> new Msg(l.pick(r.authorNickname() + " 님이 용병 제안을 수락했어요",
 								r.authorNickname() + " accepted your merc offer"), join(when(r.startsAt(), rd), open));
 						default -> new Msg(l.pick(to + " 가입이 승인됐어요", "Your request to join " + to + " was approved"),
 								null);
 					};
-				}, "JOIN".equals(r.kind()) // 가입 승인 DM 에는 클랜 디스코드 초대 링크 (봇이 1회용으로, 안 되면 저장된 링크)
+				}, r.kind() == RequestKind.JOIN // 가입 승인 DM 에는 클랜 디스코드 초대 링크 (봇이 1회용으로, 안 되면 저장된 링크)
 						? new Extras(null, null, r.toClanServerId(), r.toClanInvite())
 						: Extras.NONE);
 	}
@@ -121,7 +122,7 @@ class RequestNotifications {
 		Collection<UUID> requestIds = e.requestIds();
 		UUID actor = e.actor();
 		for (RequestCtx r : repo.requests(requestIds)) {
-			boolean join = "JOIN".equals(r.kind());
+			boolean join = r.kind() == RequestKind.JOIN;
 			String clan = clan(r.toClanTag(), r.toClanName());
 			notifications.sendIn(List.of(r.fromUserId()), actor, RESULT, inbox(r), INBOX_CTA,
 					rd -> new Msg(join
