@@ -5,13 +5,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.war.WarDtos.AnswerForm;
 import com.lftall.war.WarDtos.CancelForm;
 import com.lftall.war.WarDtos.ExplainForm;
@@ -47,14 +47,14 @@ public class WarRequestService {
 	private final WarService wars;
 	private final WarRepository warRows;
 	private final WarRequestRepository requests;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
 	public WarRequestService(WarService wars, WarRepository warRows, WarRequestRepository requests,
-			Notifier notifier) {
+			ApplicationEventPublisher events) {
 		this.wars = wars;
 		this.warRows = warRows;
 		this.requests = requests;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	// ─────────── 일정 변경 · 역제안 ───────────
@@ -80,7 +80,8 @@ public class WarRequestService {
 		requireScheduled(w, now);
 		Instant expires = earlier(now.plus(REQUEST_ANSWER), w.startsAt());
 		requests.insert(w.id(), "RESCHEDULE", s.team().id(), at, message, expires);
-		notifier.warRequest(w.id(), s.team().id(), "RESCHEDULE", at, message, viewer.userId());
+		events.publishEvent(new WarEvents.ChangeRequested(
+				w.id(), s.team().id(), "RESCHEDULE", at, message, viewer.userId()));
 	}
 
 	// ─────────── 취소 요청 ───────────
@@ -101,7 +102,8 @@ public class WarRequestService {
 			throw invalid("취소 사유를 골라 주세요");
 		}
 		requests.insert(w.id(), "CANCEL", s.team().id(), null, reason, earlier(now.plus(REQUEST_ANSWER), cutoff));
-		notifier.warRequest(w.id(), s.team().id(), "CANCEL", null, reason, viewer.userId());
+		events.publishEvent(new WarEvents.ChangeRequested(
+				w.id(), s.team().id(), "CANCEL", null, reason, viewer.userId()));
 	}
 
 	// ─────────── 답 · 철회 ───────────
@@ -128,7 +130,8 @@ public class WarRequestService {
 				warRows.reschedule(s.war().id(), r.proposedAt());
 			}
 		}
-		notifier.warRequestAnswered(s.war().id(), r.byTeam(), r.type(), form.accept(), viewer.userId());
+		events.publishEvent(new WarEvents.ChangeAnswered(
+				s.war().id(), r.byTeam(), r.type(), form.accept(), viewer.userId()));
 	}
 
 	/** DELETE /api/clan-wars/{id}/request — 내가 보낸 요청 철회 */
@@ -161,7 +164,7 @@ public class WarRequestService {
 		String text = text(form.text(), TEXT_MAX, "설명");
 		warRows.insertEvidence(w.id(), s.team().id(), "NOSHOW", text, shots);
 		requests.openNoShow(w.id());
-		notifier.noShowReported(w.id(), s.team().id(), viewer.userId());
+		events.publishEvent(new WarEvents.NoShowReported(w.id(), s.team().id(), viewer.userId()));
 	}
 
 	/** POST /api/clan-wars/{id}/no-show/explain — 신고당한 팀이 24시간 안에 한 번 */
@@ -194,7 +197,7 @@ public class WarRequestService {
 		String scoreA = aWon ? win : WarRules.flip(win);
 		requests.decideForfeit(warId, aWon ? "A" : "B", scoreA);
 		wars.finish(w, scoreA, false);
-		notifier.warConfirmed(warId, null, true);
+		events.publishEvent(new WarEvents.Confirmed(warId, null, true));
 		return true;
 	}
 

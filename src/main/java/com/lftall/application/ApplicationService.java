@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,7 +30,6 @@ import com.lftall.auth.User;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.upload.UploadService;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -64,14 +64,14 @@ public class ApplicationService {
 
 	private final ApplicationRepository applications;
 	private final JsonMapper json;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final UploadService uploads;
 
-	public ApplicationService(ApplicationRepository applications, JsonMapper json, Notifier notifier,
+	public ApplicationService(ApplicationRepository applications, JsonMapper json, ApplicationEventPublisher events,
 			UploadService uploads) {
 		this.applications = applications;
 		this.json = json;
-		this.notifier = notifier;
+		this.events = events;
 		this.uploads = uploads;
 	}
 
@@ -101,7 +101,7 @@ public class ApplicationService {
 		try {
 			AppRow row = applications.insert(posting.id(), viewer.userId(), text, json.writeValueAsString(snapshot),
 					answers);
-			notifier.applicationReceived(row.id(), viewer.userId());
+			events.publishEvent(new ApplicationEvents.Received(row.id(), viewer.userId()));
 			return new Applied(row.id().toString(), row.appliedAt());
 		}
 		catch (DuplicateKeyException e) { // 동시에 두 번 누른 경우
@@ -147,7 +147,7 @@ public class ApplicationService {
 	public int remindWaiting() {
 		var waiting = applications.waitingReview(REMIND_DAYS);
 		for (var w : waiting) {
-			notifier.applicationsWaiting(w.postingId(), w.count());
+			events.publishEvent(new ApplicationEvents.Waiting(w.postingId(), w.count()));
 			applications.markReminded(w.postingId(), REMIND_DAYS);
 		}
 		return waiting.size();
@@ -187,7 +187,7 @@ public class ApplicationService {
 		}
 		// 처음이면 결과 알림, 뒤집혔으면(last != null) "결과 변경" 알림
 		NoticeRow sent = applications.addNotice(app.id(), status);
-		notifier.applicationResult(app.id(), status, last != null, viewer.userId());
+		events.publishEvent(new ApplicationEvents.Decided(app.id(), status, last != null, viewer.userId()));
 		return new Notified(new Notice(sent.kind(), sent.sentAt()));
 	}
 

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +23,7 @@ import com.lftall.admin.DisputeRepository.Evidence;
 import com.lftall.admin.DisputeRepository.Team;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
+import com.lftall.war.WarEvents;
 import com.lftall.war.WarRules;
 import com.lftall.war.WarService;
 
@@ -42,13 +43,14 @@ public class DisputeReviewService {
 	private final DisputeRepository repo;
 	private final WarService wars;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
-	public DisputeReviewService(DisputeRepository repo, WarService wars, AuditLog audit, Notifier notifier) {
+	public DisputeReviewService(DisputeRepository repo, WarService wars, AuditLog audit,
+			ApplicationEventPublisher events) {
 		this.repo = repo;
 		this.wars = wars;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	@Transactional(readOnly = true)
@@ -83,7 +85,7 @@ public class DisputeReviewService {
 			repo.decide(d.id(), "VOID", null, reason, admin.id());
 			audit.write(admin, new Entry(noShow ? "노쇼 기각" : "분쟁 무효", Category.REVIEW, Tone.reject, "CLAN_WAR",
 					d.warId().toString(), label, reason, null), ip);
-			notifier.warJudged(d.warId(), true, noShow, reason, admin.userId());
+			events.publishEvent(new WarEvents.Judged(d.warId(), true, noShow, reason, admin.userId()));
 			return;
 		}
 
@@ -95,7 +97,7 @@ public class DisputeReviewService {
 		wars.judge(d.warId(), scoreA, !noShow);
 		audit.write(admin, new Entry("분쟁 판정 · " + winner.tag() + " " + win + (noShow ? " 몰수승" : " 승"),
 				Category.REVIEW, Tone.approve, "CLAN_WAR", d.warId().toString(), label, reason, null), ip);
-		notifier.warJudged(d.warId(), false, noShow, reason, admin.userId());
+		events.publishEvent(new WarEvents.Judged(d.warId(), false, noShow, reason, admin.userId()));
 	}
 
 	// ─────────── 안쪽 ───────────

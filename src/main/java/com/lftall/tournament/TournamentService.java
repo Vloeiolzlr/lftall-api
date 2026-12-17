@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,7 +20,6 @@ import com.lftall.common.Codes.Game;
 import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
-import com.lftall.notification.Notifier;
 import com.lftall.posting.PostingDtos.Page;
 import com.lftall.tournament.TournamentDtos.Created;
 import com.lftall.tournament.TournamentDtos.MyTournament;
@@ -60,16 +60,16 @@ public class TournamentService {
 
 	private final TournamentRepository repo;
 	private final FileStorage storage;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final TournamentTipService tips;
 	private final AdminIps adminIps;
 
-	public TournamentService(TournamentRepository repo, FileStorage storage, Notifier notifier,
+	public TournamentService(TournamentRepository repo, FileStorage storage, ApplicationEventPublisher events,
 			TournamentTipService tips, AdminIps adminIps) {
 		this.adminIps = adminIps;
 		this.repo = repo;
 		this.storage = storage;
-		this.notifier = notifier;
+		this.events = events;
 		this.tips = tips;
 	}
 
@@ -153,7 +153,8 @@ public class TournamentService {
 			tips.used(tip, id, v.title(), me.userId());
 		}
 		if (!admin) {
-			notifier.tournamentNeedsReview(repo.adminUserIds(), v.title(), "새 대회 글", me.userId());
+			events.publishEvent(new TournamentEvents.NeedsReview(
+					repo.adminUserIds(), v.title(), "새 대회 글", me.userId()));
 		}
 		return new Created(id.toString());
 	}
@@ -178,7 +179,8 @@ public class TournamentService {
 				editedAt = Instant.now();
 			}
 			if (what != null) {
-				notifier.tournamentNeedsReview(repo.adminUserIds(), v.title(), what, me.userId());
+				events.publishEvent(new TournamentEvents.NeedsReview(
+						repo.adminUserIds(), v.title(), what, me.userId()));
 			}
 		}
 		repo.update(t.id(), v, status, editedAt);

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -18,7 +19,6 @@ import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.clan.ClanDtos.Record;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.upload.FileStorage;
 import com.lftall.war.WarDtos.ClanBrief;
 import com.lftall.war.WarDtos.ClanWarData;
@@ -58,13 +58,14 @@ public class WarService {
 	private final WarRepository wars;
 	private final WarRequestRepository requests;
 	private final FileStorage storage;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
-	public WarService(WarRepository wars, WarRequestRepository requests, FileStorage storage, Notifier notifier) {
+	public WarService(WarRepository wars, WarRequestRepository requests, FileStorage storage,
+			ApplicationEventPublisher events) {
 		this.wars = wars;
 		this.requests = requests;
 		this.storage = storage;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	// ─────────── 화면 ───────────
@@ -278,17 +279,17 @@ public class WarService {
 		String mine = s.sideA() ? w.aReport() : w.bReport();
 		if (theirs == null) {
 			if (mine == null) { // 처음 넣을 때만 상대에게 알림 (고칠 때는 안 보냄)
-				notifier.warReported(w.id(), s.team().id(), viewer.userId());
+				events.publishEvent(new WarEvents.Reported(w.id(), s.team().id(), viewer.userId()));
 			}
 			return; // 상대 입력 대기 (48시간 뒤 자동 확정)
 		}
 		if (WarRules.flip(theirs).equals(score)) {
 			finish(w, s.sideA() ? score : WarRules.flip(score));
-			notifier.warConfirmed(w.id(), viewer.userId(), false);
+			events.publishEvent(new WarEvents.Confirmed(w.id(), viewer.userId(), false));
 		}
 		else {
 			wars.dispute(w.id());
-			notifier.warDisputed(w.id(), viewer.userId());
+			events.publishEvent(new WarEvents.Disputed(w.id(), viewer.userId()));
 		}
 	}
 
@@ -301,7 +302,7 @@ public class WarService {
 			return false;
 		}
 		finish(w, w.aReport() != null ? w.aReport() : WarRules.flip(w.bReport()));
-		notifier.warConfirmed(w.id(), null, false);
+		events.publishEvent(new WarEvents.Confirmed(w.id(), null, false));
 		return true;
 	}
 

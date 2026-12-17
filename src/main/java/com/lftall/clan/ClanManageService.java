@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,7 +29,7 @@ import com.lftall.clan.ClanRepository.ClanRow;
 import com.lftall.clan.ClanRepository.TeamRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
+import com.lftall.inbox.RequestEvents;
 
 /**
  * 클랜 관리 (2026-10-12 결정, #21)
@@ -58,14 +59,14 @@ public class ClanManageService {
 	private final ClanRepository clans;
 	private final ClanManageRepository manage;
 	private final ClanService profiles;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final DiscordServerChecker discord;
 
 	public ClanManageService(ClanRepository clans, ClanManageRepository manage, ClanService profiles,
-			Notifier notifier, DiscordServerChecker discord) {
+			ApplicationEventPublisher events, DiscordServerChecker discord) {
 		this.clans = clans;
 		this.manage = manage;
-		this.notifier = notifier;
+		this.events = events;
 		this.profiles = profiles;
 		this.discord = discord;
 	}
@@ -228,7 +229,7 @@ public class ClanManageService {
 		}
 		String nickname = manage.nickname(viewer.userId());
 		manage.kick(clan.id(), viewer.userId(), clan.leaderUserId());
-		notifier.clanMemberLeft(clan.id(), clan.tag(), clan.name(), nickname, viewer.userId());
+		events.publishEvent(new ClanEvents.MemberLeft(clan.id(), clan.tag(), clan.name(), nickname, viewer.userId()));
 		log.info("clan {} member {} left — 디스코드 클랜원 역할 회수는 로그만", clan.id(), viewer.userId());
 	}
 
@@ -257,7 +258,7 @@ public class ClanManageService {
 			throw ApiException.notFound(); // 남의 심사 중 클랜은 있는지도 숨김 (프로필과 같음)
 		}
 		requireLeader(clan.id(), viewer);
-		notifier.requestsClosed(manage.disband(clan.id()), viewer.userId());
+		events.publishEvent(new RequestEvents.Closed(manage.disband(clan.id()), viewer.userId()));
 		log.info("clan {} disbanded — 디스코드 역할 회수는 5-2 단계", clan.id());
 	}
 

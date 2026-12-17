@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,7 +17,6 @@ import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.tournament.TournamentRepository.AdminRow;
 import com.lftall.tournament.TournamentRepository.Row;
 
@@ -62,14 +62,14 @@ public class TournamentAdminService {
 
 	private final TournamentRepository repo;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final TournamentService tournaments;
 
-	public TournamentAdminService(TournamentRepository repo, AuditLog audit, Notifier notifier,
+	public TournamentAdminService(TournamentRepository repo, AuditLog audit, ApplicationEventPublisher events,
 			TournamentService tournaments) {
 		this.repo = repo;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 		this.tournaments = tournaments;
 	}
 
@@ -98,7 +98,7 @@ public class TournamentAdminService {
 		tournaments.rejectDuplicate(t.sourceUrl(), t.id()); // 같은 원문의 공개 글이 있으면 409 DUPLICATE_SOURCE (#150)
 		repo.approve(t.id());
 		audit.write(admin, entry("승인", Category.REVIEW, Tone.approve, t, memo(memo)), ip);
-		notifier.tournamentApproved(t.userId(), t.id(), t.title(), admin.userId());
+		events.publishEvent(new TournamentEvents.Approved(t.userId(), t.id(), t.title(), admin.userId()));
 	}
 
 	@Transactional
@@ -110,7 +110,7 @@ public class TournamentAdminService {
 		String reason = body.reason().strip();
 		repo.reject(t.id(), reason);
 		audit.write(admin, entry("반려", Category.REVIEW, Tone.reject, t, reason), ip);
-		notifier.tournamentRejected(t.userId(), t.id(), t.title(), reason, admin.userId());
+		events.publishEvent(new TournamentEvents.Rejected(t.userId(), t.id(), t.title(), reason, admin.userId()));
 	}
 
 	@Transactional
@@ -122,7 +122,7 @@ public class TournamentAdminService {
 		String reason = body.reason().strip();
 		repo.hide(t.id(), reason);
 		audit.write(admin, entry("숨김", Category.CONTENT, Tone.hide, t, reason), ip);
-		notifier.tournamentHidden(t.userId(), t.id(), t.title(), true, reason, admin.userId());
+		events.publishEvent(new TournamentEvents.Hidden(t.userId(), t.id(), t.title(), true, reason, admin.userId()));
 	}
 
 	@Transactional
@@ -133,7 +133,7 @@ public class TournamentAdminService {
 		}
 		repo.unhide(t.id());
 		audit.write(admin, entry("숨김 해제", Category.CONTENT, Tone.approve, t, memo(memo)), ip);
-		notifier.tournamentHidden(t.userId(), t.id(), t.title(), false, null, admin.userId());
+		events.publishEvent(new TournamentEvents.Hidden(t.userId(), t.id(), t.title(), false, null, admin.userId()));
 	}
 
 	@Transactional
@@ -145,7 +145,7 @@ public class TournamentAdminService {
 		String reason = body.reason().strip();
 		repo.delete(t.id());
 		audit.write(admin, entry("삭제", Category.IRREVERSIBLE, Tone.reject, t, reason), ip);
-		notifier.tournamentDeleted(t.userId(), t.title(), reason, admin.userId());
+		events.publishEvent(new TournamentEvents.Deleted(t.userId(), t.title(), reason, admin.userId()));
 	}
 
 	private Row lock(UUID id) {

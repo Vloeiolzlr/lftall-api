@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,7 +20,6 @@ import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.tournament.TournamentAdminService.Poster;
 import com.lftall.tournament.TournamentAdminService.ReasonBody;
 import com.lftall.tournament.TournamentDtos.Created;
@@ -52,14 +52,14 @@ public class TournamentTipService {
 	private final TournamentTipRepository repo;
 	private final TournamentRepository tournaments;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
 	public TournamentTipService(TournamentTipRepository repo, TournamentRepository tournaments, AuditLog audit,
-			Notifier notifier) {
+			ApplicationEventPublisher events) {
 		this.repo = repo;
 		this.tournaments = tournaments;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	// ─────────── 회원 ───────────
@@ -84,7 +84,8 @@ public class TournamentTipService {
 					"대회 공유는 하루에 " + DAILY_MAX + "건까지 할 수 있습니다");
 		}
 		UUID id = repo.insert(me.userId(), url, game, memo);
-		notifier.tournamentNeedsReview(tournaments.adminUserIds(), host(url), "새 대회 공유", me.userId());
+		events.publishEvent(new TournamentEvents.NeedsReview(
+				tournaments.adminUserIds(), host(url), "새 대회 공유", me.userId()));
 		return new Created(id.toString());
 	}
 
@@ -117,7 +118,7 @@ public class TournamentTipService {
 		repo.close(t.id(), reason);
 		audit.write(admin, new Entry("공유된 대회 닫기", Category.REVIEW, Tone.reject, "TOURNAMENT_TIP", t.id().toString(),
 				"대회 공유 · " + host(t.sourceUrl()), reason, "tournaments"), ip);
-		notifier.tournamentTipClosed(t.userId(), reason, admin.userId());
+		events.publishEvent(new TournamentEvents.TipClosed(t.userId(), reason, admin.userId()));
 	}
 
 	/** 열린 제보 잠금 (없으면 404, 이미 처리했으면 409 TIP_NOT_OPEN) — 글 쓰기 · 닫기 공통 */
@@ -132,7 +133,7 @@ public class TournamentTipService {
 	/** 제보로 쓴 글 → USED + 제보자 알림 (TournamentService.create 가 부름) */
 	void used(Tip t, UUID tournamentId, String title, UUID actor) {
 		repo.markUsed(t.id(), tournamentId);
-		notifier.tournamentTipUsed(t.userId(), tournamentId, title, actor);
+		events.publishEvent(new TournamentEvents.TipUsed(t.userId(), tournamentId, title, actor));
 	}
 
 	private static AdminTip map(AdminTipRow a) {

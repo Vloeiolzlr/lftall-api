@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,7 +16,6 @@ import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.MemberRepository.Target;
 import com.lftall.auth.SessionService;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 import com.lftall.player.PlayerService;
 
 /**
@@ -40,16 +40,16 @@ public class MemberRoleService {
 	private final PlayerService players;
 	private final SessionService sessions;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
 	public MemberRoleService(MemberRepository members, MemberRoleRepository repo, PlayerService players,
-			SessionService sessions, AuditLog audit, Notifier notifier) {
+			SessionService sessions, AuditLog audit, ApplicationEventPublisher events) {
 		this.members = members;
 		this.repo = repo;
 		this.players = players;
 		this.sessions = sessions;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	@Transactional
@@ -97,7 +97,7 @@ public class MemberRoleService {
 		String note = reason.strip();
 		audit.write(admin, new Entry("역할 변경 (" + label(from) + " → " + label(to) + ")", Category.CONTENT, Tone.hide,
 				"USER", t.id().toString(), "회원 · " + t.name(), note, "members"), ip);
-		notifier.memberRoleChanged(t.id(), label(to), to, note, admin.userId());
+		events.publishEvent(new AdminEvents.MemberRoleChanged(t.id(), label(to), to, note, admin.userId()));
 	}
 
 	/** PLAYER → "선수", ORG → "구단", HOST → "주최자" */

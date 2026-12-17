@@ -5,12 +5,13 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import com.lftall.notification.Notifier;
 
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import com.lftall.inbox.RequestEvents;
 
 /**
  * 클랜 가입 신청 자동 마감: 48시간(expires_at) 동안 답이 없는 PENDING → CLOSED. 기본 5분마다 (lftall.jobs.join-expire-interval).
@@ -23,18 +24,18 @@ public class JoinRequestExpireJob {
 	private static final Logger log = LoggerFactory.getLogger(JoinRequestExpireJob.class);
 
 	private final JoinRequestRepository joins;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 
-	public JoinRequestExpireJob(JoinRequestRepository joins, Notifier notifier) {
+	public JoinRequestExpireJob(JoinRequestRepository joins, ApplicationEventPublisher events) {
 		this.joins = joins;
-		this.notifier = notifier;
+		this.events = events;
 	}
 
 	@Scheduled(initialDelayString = "PT1M", fixedDelayString = "${lftall.jobs.join-expire-interval:PT5M}")
 	@SchedulerLock(name = "clan-join-expire", lockAtMostFor = "PT4M")
 	public void run() {
 		List<UUID> closed = joins.closeExpired();
-		notifier.requestsClosed(closed, null);
+		events.publishEvent(new RequestEvents.Closed(closed, null));
 		if (!closed.isEmpty()) {
 			log.info("답이 없던 클랜 가입 신청 {}건을 마감했습니다", closed.size());
 		}

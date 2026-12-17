@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,7 +28,6 @@ import com.lftall.admin.VerifyRepository.Target;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
-import com.lftall.notification.Notifier;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -47,15 +47,15 @@ public class VerifyService {
 
 	private final VerifyRepository repo;
 	private final AuditLog audit;
-	private final Notifier notifier;
+	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
 	private final String docUrlPrefix;
 
-	public VerifyService(VerifyRepository repo, AuditLog audit, Notifier notifier, JsonMapper json,
+	public VerifyService(VerifyRepository repo, AuditLog audit, ApplicationEventPublisher events, JsonMapper json,
 			@Value("${lftall.api-url}") String apiUrl) {
 		this.repo = repo;
 		this.audit = audit;
-		this.notifier = notifier;
+		this.events = events;
 		this.json = json;
 		this.docUrlPrefix = apiUrl.replaceAll("/+$", "") + "/api/admin/uploads/";
 	}
@@ -81,7 +81,7 @@ public class VerifyService {
 		repo.markOrgVerified(t.orgId());
 		audit.write(admin, new Entry("승인", Category.REVIEW, Tone.approve, "ORG_VERIFICATION", t.id().toString(),
 				"구단 인증 · " + t.orgName(), note, "verify"), ip);
-		notifier.orgVerificationDecided(t.ownerUserId(), true, null, admin.userId());
+		events.publishEvent(new AdminEvents.OrgVerificationDecided(t.ownerUserId(), true, null, admin.userId()));
 	}
 
 	@Transactional
@@ -92,7 +92,8 @@ public class VerifyService {
 		repo.reject(t.id(), admin.id(), note, reasons, body.allowResubmit());
 		audit.write(admin, new Entry("반려", Category.REVIEW, Tone.reject, "ORG_VERIFICATION", t.id().toString(),
 				"구단 인증 · " + t.orgName(), note, "verify"), ip);
-		notifier.orgVerificationDecided(t.ownerUserId(), false, body.message().trim(), admin.userId());
+		events.publishEvent(new AdminEvents.OrgVerificationDecided(
+				t.ownerUserId(), false, body.message().trim(), admin.userId()));
 	}
 
 	private Target pending(UUID id) {
