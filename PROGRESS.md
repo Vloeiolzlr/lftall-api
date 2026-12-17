@@ -429,6 +429,7 @@
 - [x] 역할 · 종류 글자도 enum 으로 — DB 칸마다 enum 하나 (10개): `clan/ClanRole` · `ClanReviewKind`, `inbox/RequestKind`, `board/BoardKind`, `war/WarKind` · `WarRequestType` · `DisputeKind` · `EvidenceKind`, `posting/PostingKind`, `admin/AdminLevel`, `report/SanctionType`. Row 레코드가 enum 을 들고 비교는 `==` · switch, SQL 에는 `.name()`, 응답 DTO 는 글자 그대로. 요청 입력(신고 처리 HIDE · PERM 등) · 처리자 등급 표시 칸은 글자로 둠. 응답 · DB 그대로, 마이그레이션 없음 (#215)
 - [x] 저장소 밖 SQL 을 저장소로 — 서비스 · 작업 21곳이 들고 있던 `JdbcTemplate` SQL 을 저장소로 옮김 (SQL 글자 그대로). 새 저장소: `auth/SessionRepository` · `EmailCodeRepository` · `PasswordResetRepository` · `OAuthSignupRepository` · `AccountRepository`(소셜 연결 · 이메일 인증 · 헤더 사진 · 구단 첫 줄), `site/VisitRepository` · `VisitFlowRepository` · `AdminIpRepository`, `upload/UploadRepository` (업로드 기록 + 정리 작업 3개 조건, **`USED_IN` 은 이제 여기**). 디스코드 채널 공지 작업 3개 · 파티션 · 번역 원문 · 캐릭터 옮기기 · 처리 기록 · 첫 관리자는 있던 저장소에 메서드 추가. 이제 `JdbcTemplate` 은 `*Repository` · 설정 클래스에만. 응답 · DB 그대로 (#217)
 - [x] 큰 서비스 · AdminController 나누기 — `AdminController` (주소 37개, 서비스 13개) 는 `/me` 만 남기고 `AdminReviewController` (구단 인증 · 클랜 심사 · 신고 · 대전 분쟁) · `AdminMemberController` · `AdminPostingController` · `AdminSiteController` (배너 · 업로드 · 공지) 로 (주소 그대로, 404 는 `/api/admin/**` 주소 기준). `PlayerService` → + `ManagedPlayerService` (관리자 회원 수정 · 대신 등록) · `PlayerWriter` (저장 규칙) · `PlayerProfileMapper` (응답 모양) · `PlayerCharacters` (#163 캐릭터). `BoardService` (목록) → + `BoardPostService` (글쓰기 · 수정 · 마감) · `BoardApplyService` (신청 · 수락) · `BoardSupport` (리그 · 승강전 · 공통 검사). `PostingService` (쓰기) → + `PostingQueryService` (목록 · 상세 · 맞는 공고) · `PostingForms` (폼 검사). `RecruitService` → + `RecruitJoinService` (가입 신청) · `ManagedRecruitService` (대신 올린 글) · `RecruitForms` · `RecruitViews`. 트랜잭션은 메서드와 같이 옮김. API · 응답 · 에러 코드 · DB · SQL 그대로 (#219)
+- [x] 테스트 시간 줄이기 — 테스트 묶음(스프링 컨텍스트 약 29개)마다 Postgres · RustFS 컨테이너를 새로 띄우던 것을, 실행 전체에서 한 쌍만 띄우고 묶음마다 새 DB(`CREATE DATABASE … TEMPLATE lftall_template`, Flyway 는 틀 DB 에 한 번) · 새 버킷 두 개를 쓰게 바꿈 (`TestcontainersConfiguration`, 묶음끼리 데이터 안 섞이는 건 그대로). mock 단위 테스트 29개 (`player/PlayerWriterTest` · `posting/PostingFormsTest` · `clan/RecruitFormsTest` · `board/BoardSupportTest`), `./gradlew unitTest` = DB 없이 도는 단위 테스트만 (com.lftall 하위 패키지). 클라우드 측정: 전체 225초 → 108초, 동시 컨테이너 최대 59개 → 3개, 단위 테스트만 63개 약 6초. 운영 코드 그대로 (#221)
 ## 진행 중
 - (없음)
 
@@ -442,6 +443,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-17
-- 한 일: 큰 서비스 · AdminController 나누기 (#219)
-- 그 전: 저장소 밖 SQL 을 저장소로 (#217)
-- 남은 것: 설계 재점검 후보 — mock 단위 테스트 (알림 문구 MessageSource 는 하지 않기로 함)
+- 한 일: 테스트 시간 줄이기 — 컨테이너 공유 + mock 단위 테스트 (#221)
+- 그 전: 큰 서비스 · AdminController 나누기 (#219)
+- 남은 것: 설계 재점검 후보 모두 끝남 (알림 문구 MessageSource 는 하지 않기로 함)

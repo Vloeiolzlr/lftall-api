@@ -56,3 +56,13 @@ dependencies {
 tasks.withType<Test> {
 	useJUnitPlatform()
 }
+
+// DB · 컨테이너 없이 도는 단위 테스트만 (com.lftall 아래 하위 패키지, mock 사용). 규칙만 고쳤을 때 몇 초 안에 확인 (#221)
+// 통합 테스트(*FlowTest 등, com.lftall 바로 아래)까지 전부는 ./gradlew test
+tasks.register<Test>("unitTest") {
+	description = "DB 없이 도는 단위 테스트만"
+	group = "verification"
+	testClassesDirs = sourceSets["test"].output.classesDirs
+	classpath = sourceSets["test"].runtimeClasspath
+	exclude("com/lftall/*.class")
+}

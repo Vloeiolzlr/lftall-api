@@ -76,7 +76,7 @@ class SiteFlowTest {
 		String url = JsonPath.read(mvc.perform(multipart("/api/admin/uploads")
 				.file(new MockMultipartFile("file", "히어로.png", "image/png", png())).cookie(op))
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.url");
-		assertThat(url).contains("/lftall-public/banner/").endsWith(".png");
+		assertThat(url).contains("/lftall-public").contains("/banner/").endsWith(".png");
 
 		// 새 배너 2개 (노출 중 · 예약) — 아이디 "new-…" 는 새로 만듦
 		save(op, "hero", List.of(
