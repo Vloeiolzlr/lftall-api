@@ -33,6 +33,7 @@ import com.lftall.common.Codes.Region;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.posting.PostingDtos.PostingSection;
+import com.lftall.posting.PostingStatus;
 import com.lftall.report.ReportRepository;
 
 import tools.jackson.core.type.TypeReference;
@@ -135,7 +136,7 @@ public class PostingAdminService {
 	@Transactional
 	public void close(Admin admin, UUID id, CloseBody body, String ip) {
 		Target t = lock(id);
-		if ("CLOSED".equals(t.status())) {
+		if (t.status() == PostingStatus.CLOSED) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_CLOSED", "이미 마감된 공고입니다");
 		}
 		String message = body.message().strip();

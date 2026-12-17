@@ -13,6 +13,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.posting.PostingStatus;
+
 /**
  * applications · application_notices 표 읽기 · 쓰기 (SQL 직접). snapshot(jsonb)은 JSON 문자열로 주고받음.
  * 지원 취소 = canceled_at 을 찍음 (줄은 남김). 취소 안 한 지원만 "지원 중" — 같은 공고에 하나 (uq_applications_active)
@@ -21,7 +23,7 @@ import org.springframework.stereotype.Repository;
 public class ApplicationRepository {
 
 	/** 지원할 · 지원자를 볼 공고. status 는 지금 상태 (마감일 지남 → CLOSED) */
-	record PostingRef(UUID id, String kind, UUID ownerUserId, String status, boolean hidden, String questionsJson,
+	record PostingRef(UUID id, String kind, UUID ownerUserId, PostingStatus status, boolean hidden, String questionsJson,
 			List<String> positions) {
 	}
 
@@ -31,7 +33,7 @@ public class ApplicationRepository {
 	}
 
 	/** 지원 한 줄 */
-	record AppRow(UUID id, UUID postingId, UUID playerUserId, String message, String snapshotJson, String status,
+	record AppRow(UUID id, UUID postingId, UUID playerUserId, String message, String snapshotJson, ApplicationStatus status,
 			String memo, Instant appliedAt, Instant canceledAt, String answersJson, Instant answersPurgedAt) {
 	}
 
@@ -58,7 +60,7 @@ public class ApplicationRepository {
 				FROM postings p JOIN orgs o ON o.id = p.org_id
 				WHERE p.id = ?""",
 				(rs, i) -> new PostingRef(rs.getObject("id", UUID.class), rs.getString("kind"),
-						rs.getObject("owner_user_id", UUID.class), rs.getString("live_status"),
+						rs.getObject("owner_user_id", UUID.class), PostingStatus.valueOf(rs.getString("live_status")),
 						rs.getBoolean("hidden"), rs.getString("questions"),
 						Arrays.asList((String[]) rs.getArray("positions").getArray())),
 				postingId).stream().findFirst();
@@ -216,8 +218,8 @@ public class ApplicationRepository {
 				applicationId, kind);
 	}
 
-	public void updateStatus(UUID applicationId, String status) {
-		jdbc.update("UPDATE applications SET status = ? WHERE id = ?", status, applicationId);
+	public void updateStatus(UUID applicationId, ApplicationStatus status) {
+		jdbc.update("UPDATE applications SET status = ? WHERE id = ?", status.name(), applicationId);
 	}
 
 	/** memo = null 이면 지움 */
@@ -230,7 +232,7 @@ public class ApplicationRepository {
 	private AppRow map(ResultSet rs, int i) throws SQLException {
 		return new AppRow(rs.getObject("id", UUID.class), rs.getObject("posting_id", UUID.class),
 				rs.getObject("player_user_id", UUID.class), rs.getString("message"), rs.getString("snapshot"),
-				rs.getString("status"), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"),
+				ApplicationStatus.valueOf(rs.getString("status")), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"),
 				rs.getString("answers"), instant(rs, "answers_purged_at"));
 	}
 

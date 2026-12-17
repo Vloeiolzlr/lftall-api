@@ -85,7 +85,7 @@ public class NoticeService {
 	@Transactional
 	public NoticeId saveDraft(Admin admin, UUID id, NoticeInput in, String ip) {
 		Row n = lock(id);
-		if (!"DRAFT".equals(n.status())) {
+		if (n.status() != NoticeStatus.DRAFT) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOTICE_NOT_DRAFT", "임시저장 공지만 임시저장할 수 있습니다");
 		}
 		Fields f = fields(in);
@@ -115,9 +115,9 @@ public class NoticeService {
 			before = lock(id);
 		}
 		boolean scheduled = f.startAt() != null && f.startAt().isAfter(now);
-		String status = scheduled ? "SCHEDULED" : "PUBLISHED";
+		NoticeStatus status = scheduled ? NoticeStatus.SCHEDULED : NoticeStatus.PUBLISHED;
 		Instant publishedAt = scheduled ? null
-				: before != null && "PUBLISHED".equals(before.status()) ? before.publishedAt() : now;
+				: before != null && before.status() == NoticeStatus.PUBLISHED ? before.publishedAt() : now;
 
 		// 알림 잠금: 이미 보냈으면 그대로, 예약 대기 중이면 계속 대기 (시각만 따라감), 처음이면 sendNow 일 때만
 		Instant sentAt = before == null ? null : before.sentAt();
@@ -141,7 +141,7 @@ public class NoticeService {
 		String note = sendNow ? send(id, f, admin.userId()) : pending ? "시작 시각에 알림 발송" : null;
 
 		String action = scheduled ? "공지 예약"
-				: before != null && "PUBLISHED".equals(before.status()) ? "공지 수정" : "공지 게시";
+				: before != null && before.status() == NoticeStatus.PUBLISHED ? "공지 수정" : "공지 게시";
 		audit.write(admin, entry(action, id, f.title(), note), ip);
 		return new NoticeId(id.toString());
 	}
@@ -150,7 +150,7 @@ public class NoticeService {
 	@Transactional
 	public void end(Admin admin, UUID id, String ip) {
 		Row n = lock(id);
-		if (!"PUBLISHED".equals(n.status()) && !"SCHEDULED".equals(n.status())) {
+		if (n.status() != NoticeStatus.PUBLISHED && n.status() != NoticeStatus.SCHEDULED) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOTICE_NOT_LIVE", "게시 중이거나 예약된 공지만 내릴 수 있습니다");
 		}
 		repo.end(id);
@@ -161,7 +161,7 @@ public class NoticeService {
 	@Transactional
 	public void delete(Admin admin, UUID id, String ip) {
 		Row n = lock(id);
-		if (!"DRAFT".equals(n.status()) && !"ENDED".equals(n.status())) {
+		if (n.status() != NoticeStatus.DRAFT && n.status() != NoticeStatus.ENDED) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOTICE_LIVE", "임시저장이나 종료된 공지만 삭제할 수 있습니다");
 		}
 		repo.delete(id);
@@ -259,7 +259,7 @@ public class NoticeService {
 
 	private static AdminNotice admin(Row n) {
 		return new AdminNotice(n.id().toString(), n.kind(), n.title(), n.body(), n.pinned(), local(n.startAt()),
-				local(n.endAt()), n.status(), n.mail(), n.dm(), n.audience(), n.sentAt(), n.updatedAt());
+				local(n.endAt()), n.status().name(), n.mail(), n.dm(), n.audience(), n.sentAt(), n.updatedAt());
 	}
 
 	private Notice notice(Row n) {

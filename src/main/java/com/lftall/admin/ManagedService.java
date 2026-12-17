@@ -32,21 +32,23 @@ import com.lftall.admin.ManagedRepository.OrgAccount;
 import com.lftall.admin.ManagedRepository.PostingRow;
 import com.lftall.admin.ManagedRepository.RecruitRow;
 import com.lftall.admin.ManagedRepository.TargetClan;
+import com.lftall.auth.User;
 import com.lftall.clan.ClanDtos.ClanProfile;
 import com.lftall.clan.ClanDtos.ManagedClanForm;
 import com.lftall.clan.ClanService;
+import com.lftall.clan.ClanStatus;
 import com.lftall.clan.RecruitDtos.ManagedRecruit;
 import com.lftall.clan.RecruitService;
-import com.lftall.common.error.ApiException;
 import com.lftall.common.Patch;
-import com.lftall.org.OrgDtos;
+import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgDtos.OrgForm;
 import com.lftall.org.OrgDtos.OrgProfile;
+import com.lftall.org.OrgDtos;
 import com.lftall.org.OrgService;
 import com.lftall.player.PlayerDtos.ManagedPlayer;
 import com.lftall.player.PlayerDtos.PlayerPatch;
-import com.lftall.player.PlayerService;
 import com.lftall.player.PlayerService.Handed;
+import com.lftall.player.PlayerService;
 import com.lftall.posting.PostingDtos.ManagedExtra;
 import com.lftall.posting.PostingDtos.ManagedPosting;
 import com.lftall.posting.PostingDtos.Saved;
@@ -150,7 +152,7 @@ public class ManagedService {
 		if (!"ORG".equals(to.role()) || to.orgId() == null) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_ORG_ACCOUNT", "구단 계정에만 넘겨줄 수 있습니다");
 		}
-		if (!"ACTIVE".equals(to.status())) {
+		if (to.status() != User.Status.ACTIVE) {
 			throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_NOT_ACTIVE", "활동 중인 구단 계정에만 넘겨줄 수 있습니다");
 		}
 		if (!to.registered()) {
@@ -231,7 +233,7 @@ public class ManagedService {
 		ManagedClanRef from = repo.lockManagedClan(clanId).orElseThrow(ApiException::notFound);
 		TargetClan to = repo.lockTargetClan(body.clanTag().strip()).orElseThrow(() -> new ApiException(
 				HttpStatus.NOT_FOUND, "CLAN_NOT_FOUND", "그 태그로 가입한 클랜이 없습니다"));
-		if (!"APPROVED".equals(to.status())) {
+		if (to.status() != ClanStatus.APPROVED) {
 			throw new ApiException(HttpStatus.CONFLICT, "CLAN_NOT_APPROVED", "그 클랜이 심사를 통과한 뒤에 넘겨줄 수 있습니다");
 		}
 		int[] n = repo.moveRecruits(from.id(), to.id(), to.leaderUserId());
@@ -286,7 +288,7 @@ public class ManagedService {
 		if (!"PLAYER".equals(to.role())) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_PLAYER_ACCOUNT", "선수 계정에만 넘겨줄 수 있습니다");
 		}
-		if (!"ACTIVE".equals(to.status())) {
+		if (to.status() != User.Status.ACTIVE) {
 			throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_NOT_ACTIVE", "활동 중인 선수 계정에만 넘겨줄 수 있습니다");
 		}
 		Handed h = players.managedHandover(id, to.userId(), Boolean.TRUE.equals(body.overwrite()));
@@ -315,7 +317,7 @@ public class ManagedService {
 	}
 
 	private static ManagedRecruitRow row(RecruitRow r) {
-		return new ManagedRecruitRow(r.id().toString(), r.title(), r.hidden() ? "HIDDEN" : r.status(), r.closesOn(),
+		return new ManagedRecruitRow(r.id().toString(), r.title(), r.hidden() ? "HIDDEN" : r.status().name(), r.closesOn(),
 				r.sourceUrl(), r.permissionNote(), r.createdAt());
 	}
 
@@ -343,7 +345,7 @@ public class ManagedService {
 	}
 
 	private static ManagedPostingRow row(PostingRow r) {
-		return new ManagedPostingRow(r.id().toString(), r.title(), r.hidden() ? "HIDDEN" : r.status(),
+		return new ManagedPostingRow(r.id().toString(), r.title(), r.hidden() ? "HIDDEN" : r.status().name(),
 				r.externalApplyUrl(), r.sourceUrl(), r.permissionNote(), r.createdAt());
 	}
 

@@ -20,7 +20,7 @@ import org.springframework.stereotype.Repository;
 public class TournamentTipRepository {
 
 	/** 표 한 줄 */
-	record Tip(UUID id, UUID userId, String sourceUrl, String game, String memo, String status, UUID tournamentId,
+	record Tip(UUID id, UUID userId, String sourceUrl, String game, String memo, TipStatus status, UUID tournamentId,
 			String closeReason, Instant createdAt, Instant handledAt) {
 	}
 
@@ -68,9 +68,9 @@ public class TournamentTipRepository {
 	 * 관리자 목록 (최대 limit). status = OPEN(오래된 순) · USED · CLOSED · null(전체, 최근순).
 	 * duplicateOf = 원문 링크가 같은 대회 글 중 공개(승인 · 안 숨김) 글, 없으면 아무 대회 글 (가장 최근)
 	 */
-	public List<AdminTipRow> adminList(String status, int limit) {
-		String where = status == null ? "" : "WHERE p.status = '" + status + "'";
-		String order = "OPEN".equals(status) ? "p.created_at ASC" : "p.created_at DESC";
+	public List<AdminTipRow> adminList(TipStatus status, int limit) {
+		String where = status == null ? "" : "WHERE p.status = '" + status.name() + "'";
+		String order = status == TipStatus.OPEN ? "p.created_at ASC" : "p.created_at DESC";
 		return jdbc.query("""
 				SELECT p.*, u.display_name AS reporter_name, u.role AS reporter_role,
 				       (SELECT t.id FROM tournaments t WHERE %s = %s
@@ -99,7 +99,7 @@ public class TournamentTipRepository {
 
 	private static Tip tip(ResultSet rs, int i) throws SQLException {
 		return new Tip(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class),
-				rs.getString("source_url"), rs.getString("game"), rs.getString("memo"), rs.getString("status"),
+				rs.getString("source_url"), rs.getString("game"), rs.getString("memo"), TipStatus.valueOf(rs.getString("status")),
 				rs.getObject("tournament_id", UUID.class), rs.getString("close_reason"), instant(rs, "created_at"),
 				instant(rs, "handled_at"));
 	}

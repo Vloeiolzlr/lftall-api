@@ -58,7 +58,7 @@ public class AdminAuthService {
 		String hash = (user == null || user.getPasswordHash() == null) ? dummyHash : user.getPasswordHash();
 		boolean pwOk = encoder.matches(password, hash) && user != null && user.getPasswordHash() != null;
 		Admin admin = pwOk && user.getRole() == User.Role.ADMIN ? admins.byUser(user.getId()).orElse(null) : null;
-		if (admin == null || !"ACTIVE".equals(admin.status())) {
+		if (admin == null || admin.status() != AdminStatus.ACTIVE) {
 			// 일반 로그인과 같은 문구 — 관리자 계정이 있는지 드러내지 않음
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 맞지 않습니다");
 		}
@@ -80,7 +80,7 @@ public class AdminAuthService {
 			throw expired();
 		}
 		Admin admin = admins.byId(c.adminId()).orElse(null);
-		if (admin == null || !"ACTIVE".equals(admin.status())) {
+		if (admin == null || admin.status() != AdminStatus.ACTIVE) {
 			admins.deleteChallenge(c.id());
 			throw expired();
 		}

@@ -32,13 +32,13 @@ public class RecruitRepository {
 	 */
 	record RecruitRow(UUID id, UUID clanId, String title, List<String> extraGames, List<String> activities,
 			List<String> conditions, String body, String imagesJson,
-			String status, LocalDate closesOn, long views, boolean hidden, Instant postedAt, Instant createdAt,
+			RecruitStatus status, LocalDate closesOn, long views, boolean hidden, Instant postedAt, Instant createdAt,
 			String sourceUrl, String permissionNote) {
 	}
 
 	/** 저장할 값 (서비스가 검사 · 정리한 뒤). first = 첫 사진 (없으면 null) — 옛 이미지 3칸에 씀 */
 	record RecruitData(String title, List<String> extraGames, List<String> activities, List<String> conditions,
-			String body, String imagesJson, RecruitImage first, String status, LocalDate closesOn, String closesTz,
+			String body, String imagesJson, RecruitImage first, RecruitStatus status, LocalDate closesOn, String closesTz,
 			Instant closesAt) {
 	}
 
@@ -52,7 +52,7 @@ public class RecruitRepository {
 	}
 
 	/** 관리 탭 한 줄 */
-	record MineRow(UUID id, String title, String status, LocalDate closesOn, int joinCount, long views, Instant at) {
+	record MineRow(UUID id, String title, RecruitStatus status, LocalDate closesOn, int joinCount, long views, Instant at) {
 	}
 
 	/** 목록 필터 (null 이면 안 거름). game 은 코드 */
@@ -139,7 +139,7 @@ public class RecruitRepository {
 				WHERE r.clan_id = ? AND r.deleted_at IS NULL
 				ORDER BY r.created_at DESC, r.id DESC""".formatted(STATUS, STATUS),
 				(rs, i) -> new MineRow(rs.getObject("id", UUID.class), rs.getString("title"),
-						rs.getString("live_status"), rs.getObject("closes_on", LocalDate.class), rs.getInt("join_count"),
+						RecruitStatus.valueOf(rs.getString("live_status")), rs.getObject("closes_on", LocalDate.class), rs.getInt("join_count"),
 						rs.getLong("views"), instant(rs, "at")),
 				clanId);
 	}
@@ -199,7 +199,7 @@ public class RecruitRepository {
 				        CASE WHEN ? = 'OPEN' THEN now() END)
 				RETURNING id""", UUID.class, clanId, authorUserId, d.title(), array(d.extraGames()),
 				array(d.activities()), array(d.conditions()), d.body(), d.imagesJson(), url(d.first()),
-				width(d.first()), height(d.first()), d.status(), d.closesOn(), d.closesTz(), timestamp(d.closesAt()), d.status());
+				width(d.first()), height(d.first()), d.status().name(), d.closesOn(), d.closesTz(), timestamp(d.closesAt()), d.status().name());
 	}
 
 	/** 폼 값 바꾸기. 처음 게시하면 posted_at = 지금 (views · hidden 은 그대로) */
@@ -210,8 +210,8 @@ public class RecruitRepository {
 				       image_height = ?, status = ?, closes_on = ?, closes_tz = ?, closes_at = ?,
 				       posted_at = CASE WHEN ? = 'OPEN' THEN coalesce(posted_at, now()) ELSE posted_at END
 				WHERE id = ?""", d.title(), array(d.extraGames()), array(d.activities()), array(d.conditions()),
-				d.body(), d.imagesJson(), url(d.first()), width(d.first()), height(d.first()), d.status(), d.closesOn(), d.closesTz(),
-				timestamp(d.closesAt()), d.status(), id);
+				d.body(), d.imagesJson(), url(d.first()), width(d.first()), height(d.first()), d.status().name(), d.closesOn(), d.closesTz(),
+				timestamp(d.closesAt()), d.status().name(), id);
 	}
 
 	/** 먼저 마감 */
@@ -259,7 +259,7 @@ public class RecruitRepository {
 	private RecruitRow row(ResultSet rs, int i) throws SQLException {
 		return new RecruitRow(rs.getObject("id", UUID.class), rs.getObject("clan_id", UUID.class),
 				rs.getString("title"), strings(rs, "extra_games"), strings(rs, "activities"),
-				strings(rs, "conditions"), rs.getString("body"), rs.getString("images"), rs.getString("live_status"), rs.getObject("closes_on", LocalDate.class), rs.getLong("views"),
+				strings(rs, "conditions"), rs.getString("body"), rs.getString("images"), RecruitStatus.valueOf(rs.getString("live_status")), rs.getObject("closes_on", LocalDate.class), rs.getLong("views"),
 				rs.getObject("hidden_at") != null, instant(rs, "posted_at"), instant(rs, "created_at"),
 				rs.getString("source_url"), rs.getString("permission_note"));
 	}

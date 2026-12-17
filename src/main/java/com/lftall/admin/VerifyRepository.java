@@ -15,6 +15,8 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.common.ReviewStatus;
+
 /** 구단 인증 심사 (V3 org_verifications · org_verification_docs) */
 @Repository
 public class VerifyRepository {
@@ -31,7 +33,7 @@ public class VerifyRepository {
 	}
 
 	/** 처리할 때 알림 · 처리 기록 재료 */
-	public record Target(UUID id, UUID orgId, String orgName, UUID ownerUserId, String status) {
+	public record Target(UUID id, UUID orgId, String orgName, UUID ownerUserId, ReviewStatus status) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -85,7 +87,7 @@ public class VerifyRepository {
 				  FROM org_verifications v JOIN orgs o ON o.id = v.org_id
 				 WHERE v.id = ? FOR UPDATE OF v""",
 				(rs, i) -> new Target(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
-						rs.getObject(4, UUID.class), rs.getString(5)), id).stream().findFirst();
+						rs.getObject(4, UUID.class), ReviewStatus.valueOf(rs.getString(5))), id).stream().findFirst();
 	}
 
 	public void approve(UUID id, UUID adminId, String note) {

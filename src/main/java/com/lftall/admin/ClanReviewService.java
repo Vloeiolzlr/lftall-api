@@ -20,6 +20,8 @@ import com.lftall.admin.AuditLog.Tone;
 import com.lftall.admin.ClanReviewRepository.Row;
 import com.lftall.admin.ClanReviewRepository.Target;
 import com.lftall.clan.ClanDtos.DiscordServerCheck;
+import com.lftall.common.Enums;
+import com.lftall.common.ReviewStatus;
 import com.lftall.common.error.ApiException;
 
 import tools.jackson.core.type.TypeReference;
@@ -55,7 +57,7 @@ public class ClanReviewService {
 	@Transactional(readOnly = true)
 	public List<ClanApplication> list(String status) {
 		String s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
-		if (s != null && !List.of("PENDING", "APPROVED", "REJECTED").contains(s)) {
+		if (s != null && Enums.of(ReviewStatus.class, s) == null) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "status 는 PENDING · APPROVED · REJECTED 중 하나입니다");
 		}
 		return repo.list(s).stream().map(this::map).toList();
@@ -70,7 +72,7 @@ public class ClanReviewService {
 			repo.approveClan(t.clanId());
 		}
 		repo.activateTeams(t.clanId());
-		repo.decide(t.reviewId(), "APPROVED", admin.id(), note, null, null);
+		repo.decide(t.reviewId(), ReviewStatus.APPROVED, admin.id(), note, null, null);
 		audit.write(admin, new Entry("승인", Category.REVIEW, Tone.approve, "CLAN", t.clanId().toString(),
 				label(t), note, null), ip); // 바로가기 칸(AuditEntry.link)에 클랜 심사가 없어서 비움
 		events.publishEvent(new AdminEvents.ClanReviewDecided(
@@ -90,7 +92,7 @@ public class ClanReviewService {
 		else {
 			repo.rejectClan(t.clanId());
 		}
-		repo.decide(t.reviewId(), "REJECTED", admin.id(), note, reasons, body.allowResubmit());
+		repo.decide(t.reviewId(), ReviewStatus.REJECTED, admin.id(), note, reasons, body.allowResubmit());
 		audit.write(admin, new Entry("반려", Category.REVIEW, Tone.reject, "CLAN", t.clanId().toString(),
 				label(t), note, null), ip); // 바로가기 칸(AuditEntry.link)에 클랜 심사가 없어서 비움
 		events.publishEvent(new AdminEvents.ClanReviewDecided(

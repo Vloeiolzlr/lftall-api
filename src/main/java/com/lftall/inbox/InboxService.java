@@ -78,12 +78,12 @@ public class InboxService {
 		switch (r.kind()) {
 			case "JOIN" -> joins.decide(r.toClanId().toString(), r.id().toString(), viewer, true);
 			case "MATCH" -> {
-				inbox.decide(r.id(), "ACCEPTED");
+				inbox.decide(r.id(), RequestStatus.ACCEPTED);
 				board.acceptMatch(r.boardPostId(), r.fromTeamId(), r.message(), viewer.userId());
 				events.publishEvent(new RequestEvents.Accepted(r.id(), viewer.userId()));
 			}
 			default -> {
-				inbox.decide(r.id(), "ACCEPTED");
+				inbox.decide(r.id(), RequestStatus.ACCEPTED);
 				events.publishEvent(new RequestEvents.Accepted(r.id(), viewer.userId()));
 			}
 		}
@@ -98,7 +98,7 @@ public class InboxService {
 			joins.decide(r.toClanId().toString(), r.id().toString(), viewer, false);
 		}
 		else {
-			inbox.decide(r.id(), "DECLINED");
+			inbox.decide(r.id(), RequestStatus.DECLINED);
 			events.publishEvent(new RequestEvents.Closed(List.of(r.id()), viewer.userId()));
 		}
 		inbox.setDecider(r.id(), viewer.userId());
@@ -142,16 +142,16 @@ public class InboxService {
 	}
 
 	private static InboxItem item(ItemRow r) {
-		String status = r.expired() ? "CLOSED" : r.status();
-		if (!r.received() && "DECLINED".equals(status)) {
-			status = "CLOSED";
+		RequestStatus status = r.expired() ? RequestStatus.CLOSED : r.status();
+		if (!r.received() && status == RequestStatus.DECLINED) {
+			status = RequestStatus.CLOSED;
 		}
 		String discord;
 		if (r.received()) {
-			discord = "PENDING".equals(status) || "ACCEPTED".equals(status) ? r.fromDiscord() : null;
+			discord = status == RequestStatus.PENDING || status == RequestStatus.ACCEPTED ? r.fromDiscord() : null;
 		}
 		else {
-			discord = "ACCEPTED".equals(status) ? r.deciderDiscord() : null;
+			discord = status == RequestStatus.ACCEPTED ? r.deciderDiscord() : null;
 		}
 		Party who = who(r);
 		boolean boardKind = !"JOIN".equals(r.kind());
@@ -162,7 +162,7 @@ public class InboxService {
 				: new Detail(r.joinGame(), r.joinServer(), null, null, blank(r.position()), blank(r.tier()), null, null,
 						null, null, r.recruitId() != null ? r.interestGames() : null);
 		String msg = r.message() == null || r.message().isBlank() ? null : r.message();
-		return new InboxItem(r.id().toString(), r.received() ? "received" : "sent", r.kind(), status, r.unread(),
+		return new InboxItem(r.id().toString(), r.received() ? "received" : "sent", r.kind(), status.name(), r.unread(),
 				r.createdAt(), who.name(), who.tag(), who.href(), discord, target, msg,
 				r.recruitId() == null ? null : r.recruitId().toString(), detail);
 	}

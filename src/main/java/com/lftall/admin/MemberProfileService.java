@@ -22,6 +22,7 @@ import com.lftall.admin.MemberDtos.MemberProfile;
 import com.lftall.admin.MemberDtos.OrgHidden;
 import com.lftall.admin.MemberDtos.ProfileEditBody;
 import com.lftall.admin.MemberRepository.Target;
+import com.lftall.auth.User;
 import com.lftall.common.error.ApiException;
 import com.lftall.org.OrgService;
 import com.lftall.player.PlayerService;
@@ -66,7 +67,7 @@ public class MemberProfileService {
 	@Transactional
 	public MemberProfile edit(Admin admin, UUID memberId, ProfileEditBody body, String ip) {
 		Target t = repo.lock(memberId).orElseThrow(ApiException::notFound);
-		if ("WITHDRAWING".equals(t.status())) {
+		if (t.status() == User.Status.WITHDRAWING) {
 			throw new ApiException(HttpStatus.CONFLICT, "MEMBER_WITHDRAWING", "탈퇴 처리 중인 회원입니다");
 		}
 		MemberProfile before = current(memberId);

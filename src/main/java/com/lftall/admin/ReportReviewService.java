@@ -19,17 +19,19 @@ import com.lftall.admin.AdminRepository.Admin;
 import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
+import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
 import com.lftall.report.ReportDtos.OwnerStat;
 import com.lftall.report.ReportDtos.ReportCase;
 import com.lftall.report.ReportDtos.ReportEntry;
 import com.lftall.report.ReportDtos.ResolveBody;
 import com.lftall.report.ReportDtos.Snapshot;
-import com.lftall.report.ReportRepository;
 import com.lftall.report.ReportRepository.CaseRow;
 import com.lftall.report.ReportRepository.Sanctions;
 import com.lftall.report.ReportRepository.Target;
+import com.lftall.report.ReportRepository;
 import com.lftall.report.ReportRules.Kind;
+import com.lftall.report.ReportStatus;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -65,10 +67,11 @@ public class ReportReviewService {
 	@Transactional(readOnly = true)
 	public List<ReportCase> list(String status) {
 		String s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
-		if (s != null && !List.of("OPEN", "CLOSED").contains(s)) {
+		ReportStatus filter = Enums.of(ReportStatus.class, s);
+		if (s != null && filter == null) {
 			throw invalid("status 는 OPEN · CLOSED 중 하나입니다");
 		}
-		List<CaseRow> cases = repo.cases(s, CLOSED_LIMIT);
+		List<CaseRow> cases = repo.cases(filter, CLOSED_LIMIT);
 		Map<UUID, List<ReportEntry>> entries = repo.entries(cases.stream().map(CaseRow::id).toList()).stream()
 				.collect(Collectors.groupingBy(ReportRepository.Entry::caseId, Collectors.mapping(
 						e -> new ReportEntry(e.by(), e.reason(), e.at(), e.text()), Collectors.toList())));
@@ -155,7 +158,7 @@ public class ReportReviewService {
 
 	private CaseRow open(UUID caseId) {
 		CaseRow c = repo.lock(caseId).orElseThrow(ApiException::notFound);
-		if (!"OPEN".equals(c.status())) {
+		if (c.status() != ReportStatus.OPEN) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_DECIDED", "이미 처리된 신고입니다");
 		}
 		return c;
@@ -167,7 +170,7 @@ public class ReportReviewService {
 		Snapshot snapshot = json.readValue(c.snapshotJson(), Snapshot.class);
 		String decidedBy = c.deciderName() == null ? null : Admin.actorName(c.deciderLevel(), c.deciderName());
 		String id = c.targetId().toString();
-		return new ReportCase(c.id().toString(), c.kind().label(), id, c.kind().href(id), c.urgent(), c.status(),
+		return new ReportCase(c.id().toString(), c.kind().label(), id, c.kind().href(id), c.urgent(), c.status().name(),
 				t == null ? "(삭제된 대상)" : t.label(), t == null ? "" : t.owner(), t == null ? "" : t.ownerMeta(),
 				c.firstAt(), snapshot, c.flagged(), reports, t == null ? List.of() : stats(c, t), c.action(),
 				decidedBy, c.decidedAt(), c.decisionNote());

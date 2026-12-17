@@ -37,7 +37,7 @@ public class ReportRepository {
 	}
 
 	/** 묶음 한 줄 */
-	public record CaseRow(UUID id, Kind kind, UUID targetId, String status, boolean urgent, String snapshotJson,
+	public record CaseRow(UUID id, Kind kind, UUID targetId, ReportStatus status, boolean urgent, String snapshotJson,
 			List<String> flagged, Instant firstAt, String action, String suspendDays, Instant decidedAt,
 			String deciderLevel, String deciderName, String decisionNote) {
 	}
@@ -198,15 +198,15 @@ public class ReportRepository {
 			""";
 
 	/** 미처리 전부 + 처리 완료 최근 closedLimit 건. status 가 있으면 그것만 */
-	public List<CaseRow> cases(String status, int closedLimit) {
+	public List<CaseRow> cases(ReportStatus status, int closedLimit) {
 		var out = new ArrayList<CaseRow>();
-		if (status == null || "OPEN".equals(status)) {
+		if (status == null || status == ReportStatus.OPEN) {
 			out.addAll(jdbc.query(CASE_SELECT + """
 					 WHERE c.status = 'OPEN'
 					 ORDER BY c.urgent DESC, (SELECT count(*) FROM reports r WHERE r.case_id = c.id) DESC, c.first_at
 					""", this::caseRow));
 		}
-		if (status == null || "CLOSED".equals(status)) {
+		if (status == null || status == ReportStatus.CLOSED) {
 			out.addAll(jdbc.query(CASE_SELECT + """
 					 WHERE c.status = 'CLOSED'
 					 ORDER BY c.decided_at DESC
@@ -319,7 +319,7 @@ public class ReportRepository {
 
 	private CaseRow caseRow(ResultSet rs, int i) throws SQLException {
 		return new CaseRow(uuid(rs, 1), Kind.valueOf(rs.getString("kind")), rs.getObject("target_id", UUID.class),
-				rs.getString("status"), rs.getBoolean("urgent"), rs.getString("snapshot"),
+				ReportStatus.valueOf(rs.getString("status")), rs.getBoolean("urgent"), rs.getString("snapshot"),
 				Arrays.asList((String[]) rs.getArray("flagged").getArray()), instant(rs, "first_at"),
 				rs.getString("action"), rs.getString("suspend_days"), instant(rs, "decided_at"),
 				rs.getString("decider_level"), rs.getString("decider_name"), rs.getString("decision_note"));

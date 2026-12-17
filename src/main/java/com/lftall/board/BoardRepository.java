@@ -27,11 +27,11 @@ public class BoardRepository {
 	/** 글 한 개 + 글쓴 팀 · 클랜 · 선수 정보 (선수 글이면 팀 칸은 null) */
 	record PostRow(UUID id, String kind, String game, String server, String league, UUID authorUserId, UUID teamId,
 			String title, List<String> positions, Instant startsAt, String format, String body, String roster,
-			String minTier, String mercTier, String status, UUID clanId, String clanName, String clanTag,
+			String minTier, String mercTier, BoardStatus status, UUID clanId, String clanName, String clanTag,
 			String nickname, int warMatches, UUID profileId) {
 
 		boolean open(Instant now) {
-			return "OPEN".equals(status) && startsAt.isAfter(now);
+			return status == BoardStatus.OPEN && startsAt.isAfter(now);
 		}
 	}
 
@@ -295,7 +295,7 @@ public class BoardRepository {
 				rs.getObject("clan_team_id", UUID.class), rs.getString("title"),
 				positions == null ? List.of() : Arrays.asList((String[]) positions.getArray()),
 				instant(rs, "starts_at"), rs.getString("format"), rs.getString("body"), rs.getString("roster"),
-				rs.getString("min_tier"), rs.getString("merc_tier"), rs.getString("status"),
+				rs.getString("min_tier"), rs.getString("merc_tier"), BoardStatus.valueOf(rs.getString("status")),
 				rs.getObject("clan_id", UUID.class), rs.getString("clan_name"), rs.getString("clan_tag"),
 				rs.getString("nickname"), rs.getInt("war_matches"), rs.getObject("profile_id", UUID.class));
 	}

@@ -76,7 +76,6 @@ public class ClanService {
 	private static final String PLACING = "배치 중";
 	private static final int PLACEMENT_GAMES = 5;
 	private static final int MATCHES_PER_TEAM = 20;
-	private static final String MANAGED = "MANAGED";
 
 	private final ClanRepository clans;
 	private final DiscordServerChecker discord;
@@ -248,8 +247,8 @@ public class ClanService {
 		}
 		ClanRow c = clans.findById(clanId).orElseThrow(ApiException::notFound);
 		boolean leader = viewer != null && viewer.userId().equals(c.leaderUserId());
-		boolean visible = "APPROVED".equals(c.status())
-				|| (leader && ("PENDING".equals(c.status()) || "REJECTED".equals(c.status())));
+		boolean visible = c.status() == ClanStatus.APPROVED
+				|| (leader && (c.status() == ClanStatus.PENDING || c.status() == ClanStatus.REJECTED));
 		if (!visible) {
 			throw ApiException.notFound();
 		}
@@ -282,7 +281,7 @@ public class ClanService {
 		int foundedYear = c.foundedYear() != null ? c.foundedYear() : c.createdAt().atZone(ZoneOffset.UTC).getYear();
 
 		return new ClanProfile(c.id().toString(), c.tag(), c.name(), Game.valueOf(main.game()).label(),
-				main.server(), "APPROVED".equals(c.status()) && !c.managed(), foundedYear, c.intro(),
+				main.server(), c.status() == ClanStatus.APPROVED && !c.managed(), foundedYear, c.intro(),
 				orEmpty(c.about()), rating(main), 2, new Rank(0, 0), new Record(main.wins(), main.losses()), orEmpty(c.schedule()),
 				orEmpty(c.voice()), leaderName, myRole.isPresent() ? c.discordInvite() : null, recruiting, memberList,
 				divisions, matches, staff ? joins.pending(clanId) : null, myRequestPending, c.managed() ? true : null,
@@ -321,7 +320,7 @@ public class ClanService {
 	// ─────────── 안쪽 ───────────
 
 	private ListTeam listTeam(TeamRow t) {
-		boolean managed = MANAGED.equals(t.status());
+		boolean managed = t.status() == TeamStatus.MANAGED;
 		return new ListTeam(Game.valueOf(t.game()).label(), t.server(), rating(t), t.wins(), t.losses(),
 				t.recruitOpen() ? t.recruitWant() : null, !managed && t.placementPlayed() < PLACEMENT_GAMES, league(t));
 	}
@@ -369,7 +368,7 @@ public class ClanService {
 
 	/** 대신 만든 클랜 팀은 레이팅이 없음 (0) */
 	private static int rating(TeamRow t) {
-		return MANAGED.equals(t.status()) ? 0 : t.rating();
+		return t.status() == TeamStatus.MANAGED ? 0 : t.rating();
 	}
 
 	/** 클랜원 한 줄: position · tier · matches 는 대표 팀 기준, games 는 팀별 [포지션, 티어] */
@@ -397,7 +396,7 @@ public class ClanService {
 
 	/** 리그 — 아직 없으면 "배치 중", 대신 만든 클랜 팀은 null */
 	private static String league(TeamRow t) {
-		if (MANAGED.equals(t.status())) {
+		if (t.status() == TeamStatus.MANAGED) {
 			return null;
 		}
 		return t.league() == null ? PLACING : t.league();

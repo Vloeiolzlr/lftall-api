@@ -24,10 +24,13 @@ import com.lftall.admin.DisputeRepository.DisputeRow;
 import com.lftall.admin.DisputeRepository.Evidence;
 import com.lftall.admin.DisputeRepository.Team;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
+import com.lftall.war.DisputeStatus;
 import com.lftall.war.WarEvents;
 import com.lftall.war.WarRules;
 import com.lftall.war.WarService;
+import com.lftall.war.WarState;
 
 /**
  * 대전 분쟁 판정 (2026-10-13 결정, #43). SUPER · OPERATOR 둘 다
@@ -58,10 +61,11 @@ public class DisputeReviewService {
 	@Transactional(readOnly = true)
 	public List<ClanWarDispute> list(String status) {
 		String s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
-		if (s != null && !List.of("OPEN", "DECIDED").contains(s)) {
+		DisputeStatus filter = Enums.of(DisputeStatus.class, s);
+		if (s != null && filter == null) {
 			throw invalid("status 는 OPEN · DECIDED 중 하나입니다");
 		}
-		return repo.list(s, DECIDED_LIMIT).stream().map(this::map).toList();
+		return repo.list(filter, DECIDED_LIMIT).stream().map(this::map).toList();
 	}
 
 	@Transactional
@@ -75,7 +79,7 @@ public class DisputeReviewService {
 			throw invalid("사유는 2~500자입니다");
 		}
 		DisputeRow d = repo.lock(id).orElseThrow(ApiException::notFound);
-		if (!"OPEN".equals(d.status()) || !"DISPUTE".equals(d.warState())) {
+		if (d.status() != DisputeStatus.OPEN || d.warState() != WarState.DISPUTE) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_DECIDED", "이미 판정된 분쟁입니다");
 		}
 		boolean noShow = "NOSHOW".equals(d.kind());
@@ -146,9 +150,9 @@ public class DisputeReviewService {
 		boolean explained = evidence.stream().anyMatch(e -> "EXPLAIN".equals(e.kind()));
 		DisputeSide a = side(d, sides.a(), evidence, noShow, true, explained);
 		DisputeSide b = side(d, sides.b(), evidence, noShow, false, explained);
-		return new ClanWarDispute(d.id().toString(), d.kind(), d.status(), Game.valueOf(d.game()).label(), d.format(),
+		return new ClanWarDispute(d.id().toString(), d.kind(), d.status().name(), Game.valueOf(d.game()).label(), d.format(),
 				d.startsAt(), d.openedAt(), d.promo() ? true : null, a, b, notes(d, sides, a, b, explained),
-				d.decidedAt(), "DECIDED".equals(d.status()) ? decision(d) : null);
+				d.decidedAt(), d.status() == DisputeStatus.DECIDED ? decision(d) : null);
 	}
 
 	private static DisputeSide side(DisputeRow d, Team t, List<Evidence> evidence, boolean noShow, boolean first,
@@ -188,7 +192,7 @@ public class DisputeReviewService {
 		boolean missing = a.shots().isEmpty() || b.shots().isEmpty();
 		out.add(List.of(missing ? "!" : "✓", missing ? "danger" : "accent",
 				"스크린샷 " + a.tag() + " " + a.shots().size() + "장 · " + b.tag() + " " + b.shots().size() + "장"));
-		if ("NOSHOW".equals(d.kind()) && "OPEN".equals(d.status())) {
+		if ("NOSHOW".equals(d.kind()) && d.status() == DisputeStatus.OPEN) {
 			out.add(explained ? List.of("✓", "accent", "소명이 들어왔어요")
 					: List.of("!", "danger", "24시간 안에 소명이 없으면 자동으로 몰수승 처리돼요"));
 		}

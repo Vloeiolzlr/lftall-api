@@ -12,7 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.admin.AdminNotificationLogDtos.AdminNotificationLog;
 import com.lftall.admin.AdminNotificationLogRepository.Filter;
+import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
+import com.lftall.notification.DeliveryStatus;
 
 /**
  * 관리자 알림 발송 기록 (2026-12-09 결정, #179) — 모든 관리자 (SUPER · OPERATOR)
@@ -25,7 +27,7 @@ public class AdminNotificationLogService {
 
 	private static final Set<String> KINDS = Set.of("APPLY", "RESULT", "WAR", "POSTING", "NOTICE", "REPORT");
 	private static final Set<String> CHANNELS = Set.of("DM", "EMAIL");
-	private static final Set<String> RESULTS = Set.of("PENDING", "SENT", "FAILED", "SKIPPED");
+	private static final Set<String> RESULTS = Enums.names(DeliveryStatus.class);
 
 	private final AdminNotificationLogRepository repo;
 

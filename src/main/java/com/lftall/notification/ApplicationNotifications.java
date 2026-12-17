@@ -11,6 +11,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import com.lftall.application.ApplicationEvents;
+import com.lftall.application.ApplicationStatus;
 import com.lftall.common.Labels;
 import com.lftall.common.Lang;
 import com.lftall.notification.DeliveryService.Extras;
@@ -76,14 +77,14 @@ class ApplicationNotifications {
 	@EventListener
 	void applicationResult(ApplicationEvents.Decided e) {
 		UUID applicationId = e.applicationId();
-		String status = e.status();
+		ApplicationStatus status = e.status();
 		boolean changed = e.changed();
 		UUID actor = e.actor();
 		ApplicationCtx a = repo.application(applicationId).orElse(null);
 		if (a == null) {
 			return;
 		}
-		boolean pass = "PASS".equals(status);
+		boolean pass = status == ApplicationStatus.PASS;
 		String t = a.postingTitle();
 		notifications.sendIn(List.of(a.playerUserId()), actor, POSTING, "/postings/" + a.postingId(), "공고 보기",
 				rd -> rd.lang() == Lang.EN

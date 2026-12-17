@@ -27,6 +27,8 @@ import com.lftall.admin.VerifyRepository.Row;
 import com.lftall.admin.VerifyRepository.Target;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.Codes.Region;
+import com.lftall.common.Enums;
+import com.lftall.common.ReviewStatus;
 import com.lftall.common.error.ApiException;
 
 import tools.jackson.core.type.TypeReference;
@@ -63,7 +65,7 @@ public class VerifyService {
 	@Transactional(readOnly = true)
 	public List<VerifyRequest> list(Admin admin, String status) {
 		String s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
-		if (s != null && !List.of("PENDING", "APPROVED", "REJECTED").contains(s)) {
+		if (s != null && Enums.of(ReviewStatus.class, s) == null) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "status 는 PENDING · APPROVED · REJECTED 중 하나입니다");
 		}
 		List<Row> rows = repo.list(s);
@@ -98,7 +100,7 @@ public class VerifyService {
 
 	private Target pending(UUID id) {
 		Target t = repo.lock(id).orElseThrow(ApiException::notFound);
-		if (!"PENDING".equals(t.status())) {
+		if (t.status() != ReviewStatus.PENDING) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_DECIDED", "이미 처리된 인증 신청입니다");
 		}
 		return t;

@@ -26,7 +26,7 @@ public class AdminService {
 		if (session == null) {
 			throw ApiException.notFound();
 		}
-		return admins.byUser(session.userId()).filter(a -> "ACTIVE".equals(a.status()))
+		return admins.byUser(session.userId()).filter(a -> a.status() == AdminStatus.ACTIVE)
 				.orElseThrow(ApiException::notFound);
 	}
 

@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.clan.ClanDtos.Record;
+import com.lftall.clan.TeamStatus;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.upload.FileStorage;
@@ -35,8 +36,8 @@ import com.lftall.war.WarRepository.ActiveRow;
 import com.lftall.war.WarRepository.LineupRow;
 import com.lftall.war.WarRepository.RosterRow;
 import com.lftall.war.WarRepository.TeamRow;
-import com.lftall.war.WarRequestRepository.NoShowRow;
 import com.lftall.war.WarRepository.WarRow;
+import com.lftall.war.WarRequestRepository.NoShowRow;
 import com.lftall.war.WarRules.Rules;
 
 /**
@@ -118,16 +119,16 @@ public class WarService {
 		String ours = sideA ? w.aReport() : w.bReport();
 		String theirs = sideA ? w.bReport() : w.aReport();
 		String state = switch (w.state()) {
-			case "PROPOSED" -> sideA ? "OUTGOING" : "INCOMING";
-			case "SCHEDULED" -> Instant.now().isBefore(w.startsAt()) ? "SCHEDULED" : "REPORT";
-			case "REPORTING" -> ours != null ? "WAITING" : "CONFIRM";
-			default -> w.state(); // DISPUTE
+			case PROPOSED -> sideA ? "OUTGOING" : "INCOMING";
+			case SCHEDULED -> Instant.now().isBefore(w.startsAt()) ? "SCHEDULED" : "REPORT";
+			case REPORTING -> ours != null ? "WAITING" : "CONFIRM";
+			default -> w.state().name(); // DISPUTE
 		};
 		List<LineupRow> lineup = wars.lineup(w.id(), t.id());
 		WarReq req = requests.pending(w.id())
 			.map(r -> new WarReq(r.type(), r.byTeam().equals(t.id()) ? "MINE" : "THEIRS", r.proposedAt(), r.note()))
 			.orElse(null);
-		NoShowRow ns = "DISPUTE".equals(w.state()) ? requests.noShow(w.id()).orElse(null) : null;
+		NoShowRow ns = w.state() == WarState.DISPUTE ? requests.noShow(w.id()).orElse(null) : null;
 		return new ClanWarMatch(w.id().toString(), state, kind(w.kind()), w.promo() ? true : null, a.oppTag(),
 				a.oppName(), a.oppRating(), w.startsAt(), w.format(), w.message(), ours, theirs,
 				lineup.isEmpty() ? null : ordered(WarRules.of(t.game()), lineup), req, ns == null ? null : true,
@@ -147,7 +148,7 @@ public class WarService {
 		TeamRow a = wars.team(teamA).orElseThrow(ApiException::notFound);
 		TeamRow b = wars.team(teamB).orElseThrow(ApiException::notFound);
 		if (a.id().equals(b.id()) || a.clanId().equals(b.clanId()) || !a.game().equals(b.game())
-				|| !a.server().equals(b.server()) || !"ACTIVE".equals(a.status()) || !"ACTIVE".equals(b.status())) {
+				|| !a.server().equals(b.server()) || a.status() != TeamStatus.ACTIVE || b.status() != TeamStatus.ACTIVE) {
 			throw invalid("같은 게임 · 서버의 다른 클랜 팀끼리만 대전할 수 있습니다");
 		}
 		if (!WarRules.of(a.game()).allowsFormat(format)) {
@@ -161,7 +162,7 @@ public class WarService {
 			throw invalid("메시지는 " + MESSAGE_MAX + "자까지입니다");
 		}
 		return wars.insert(a.game(), a.server(), a.id(), b.id(), promo, format, startsAt, msg,
-				scheduled ? "SCHEDULED" : "PROPOSED", boardPostId);
+				scheduled ? WarState.SCHEDULED : WarState.PROPOSED, boardPostId);
 	}
 
 	// ─────────── 받은 · 보낸 신청 ───────────
@@ -171,7 +172,7 @@ public class WarService {
 	public void accept(String warId, AuthSession viewer) {
 		Side s = side(warId, viewer);
 		requireIncoming(s);
-		wars.setState(s.war().id(), "SCHEDULED");
+		wars.setState(s.war().id(), WarState.SCHEDULED);
 	}
 
 	/** POST /api/clan-wars/{id}/decline — 받은 팀만 */
@@ -179,7 +180,7 @@ public class WarService {
 	public void decline(String warId, AuthSession viewer) {
 		Side s = side(warId, viewer);
 		requireIncoming(s);
-		wars.setState(s.war().id(), "CANCELED");
+		wars.setState(s.war().id(), WarState.CANCELED);
 	}
 
 	/** DELETE /api/clan-wars/{id} — 보낸 신청 취소 (보낸 팀만, 답하기 전) */
@@ -189,7 +190,7 @@ public class WarService {
 		if (!s.war().proposalOpen(Instant.now()) || !s.sideA()) {
 			throw new ApiException(HttpStatus.CONFLICT, "WAR_NOT_OUTGOING", "답을 기다리는 보낸 신청만 취소할 수 있습니다");
 		}
-		wars.setState(s.war().id(), "CANCELED");
+		wars.setState(s.war().id(), WarState.CANCELED);
 	}
 
 	private static void requireIncoming(Side s) {
@@ -204,7 +205,7 @@ public class WarService {
 	@Transactional
 	public void saveLineup(String warId, AuthSession viewer, LineupForm form) {
 		Side s = side(warId, viewer);
-		if (!"SCHEDULED".equals(s.war().state()) || !Instant.now().isBefore(s.war().startsAt())) {
+		if (s.war().state() != WarState.SCHEDULED || !Instant.now().isBefore(s.war().startsAt())) {
 			throw new ApiException(HttpStatus.CONFLICT, "LINEUP_LOCKED", "잡힌 경기의 시작 전에만 명단을 정할 수 있습니다");
 		}
 		Rules r = WarRules.of(s.team().game());
@@ -263,7 +264,7 @@ public class WarService {
 		Side s = side(warId, viewer);
 		WarRow w = s.war();
 		// REPORTING = 한쪽만 입력한 상태 → 내가 먼저 넣었으면 고치기, 상대가 먼저 넣었으면 확인
-		if (!"SCHEDULED".equals(w.state()) && !"REPORTING".equals(w.state())) {
+		if (w.state() != WarState.SCHEDULED && w.state() != WarState.REPORTING) {
 			throw new ApiException(HttpStatus.CONFLICT, "WAR_NOT_REPORTABLE", "결과를 입력할 수 있는 경기가 아닙니다");
 		}
 		if (Instant.now().isBefore(w.startsAt())) {
@@ -300,7 +301,7 @@ public class WarService {
 	@Transactional
 	public boolean autoConfirm(UUID warId) {
 		WarRow w = wars.lock(warId).orElse(null);
-		if (w == null || !"REPORTING".equals(w.state()) || w.autoConfirmAt() == null
+		if (w == null || w.state() != WarState.REPORTING || w.autoConfirmAt() == null
 				|| w.autoConfirmAt().isAfter(Instant.now())) {
 			return false;
 		}

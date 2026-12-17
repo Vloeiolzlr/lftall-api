@@ -13,6 +13,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.common.ReviewStatus;
+
 /**
  * orgs · org_verifications · org_verification_docs 표 읽기 · 쓰기 (SQL 직접).
  * 값은 DB 모양 그대로(게임 OW2 · 지역 KR) — 화면 표시값으로 바꾸는 건 OrgService.
@@ -54,7 +56,7 @@ public class OrgRepository {
 	}
 
 	/** 가장 최근 인증 신청 (재제출 판단용) */
-	record LastVerification(UUID id, String status, Boolean allowResubmit) {
+	record LastVerification(UUID id, ReviewStatus status, Boolean allowResubmit) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -168,7 +170,7 @@ public class OrgRepository {
 		return jdbc.query("""
 				SELECT id, status, allow_resubmit FROM org_verifications
 				WHERE org_id = ? ORDER BY submitted_at DESC, id DESC LIMIT 1""",
-				(rs, i) -> new LastVerification(rs.getObject("id", UUID.class), rs.getString("status"),
+				(rs, i) -> new LastVerification(rs.getObject("id", UUID.class), ReviewStatus.valueOf(rs.getString("status")),
 						(Boolean) rs.getObject("allow_resubmit")),
 				orgId).stream().findFirst();
 	}

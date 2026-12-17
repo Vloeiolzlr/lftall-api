@@ -31,6 +31,7 @@ import com.lftall.admin.MemberDtos.WarnBody;
 import com.lftall.admin.MemberRepository.Row;
 import com.lftall.admin.MemberRepository.Sanction;
 import com.lftall.admin.MemberRepository.Target;
+import com.lftall.auth.User;
 import com.lftall.common.error.ApiException;
 import com.lftall.notification.NotificationDtos.AlertPref;
 import com.lftall.notification.NotificationService;
@@ -98,7 +99,7 @@ public class MemberService {
 		for (Row m : rows) {
 			List<Sanction> h = history.getOrDefault(m.id(), List.of());
 			String profileId = m.profileId() == null ? null : m.profileId().toString();
-			out.add(new Member(m.id().toString(), profileId, m.name(), m.role(), m.email(), m.status(), m.joinedAt(),
+			out.add(new Member(m.id().toString(), profileId, m.name(), m.role(), m.email(), m.status().name(), m.joinedAt(),
 					m.lastSeenAt(), m.loginMethod(), m.discord(), m.verified(), m.postings(), m.applies(),
 					m.reportsReceived(), m.warns(), suspend(m, h, dayEnd), m.withdrawRequestedAt(),
 					h.stream().map(MemberService::history).toList(),
@@ -139,7 +140,7 @@ public class MemberService {
 			superOnly(admin, "영구 정지는 최고관리자만 할 수 있습니다");
 		}
 		Target t = target(id);
-		if ("SUSPENDED".equals(t.status()) && t.suspendPerm()) {
+		if (t.status() == User.Status.SUSPENDED && t.suspendPerm()) {
 			superOnly(admin, "영구 정지 중인 회원은 최고관리자만 바꿀 수 있습니다");
 		}
 		String reason = body.reason().strip();
@@ -155,7 +156,7 @@ public class MemberService {
 	@Transactional
 	public void unsuspend(Admin admin, UUID id, String memo, String ip) {
 		Target t = target(id);
-		if (!"SUSPENDED".equals(t.status())) {
+		if (t.status() != User.Status.SUSPENDED) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_SUSPENDED", "정지 중인 회원이 아닙니다");
 		}
 		if (t.suspendPerm()) {
@@ -173,7 +174,7 @@ public class MemberService {
 	public void withdraw(Admin admin, UUID id, String memo, String ip) {
 		superOnly(admin, "회원 탈퇴는 최고관리자만 할 수 있습니다");
 		Target t = repo.lock(id).orElseThrow(ApiException::notFound);
-		if ("WITHDRAWING".equals(t.status())) {
+		if (t.status() == User.Status.WITHDRAWING) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_WITHDRAWING", "이미 탈퇴 처리 중인 회원입니다");
 		}
 		String note = memo(memo);
@@ -199,7 +200,7 @@ public class MemberService {
 
 	/** 정지 중이면 마지막 정지 이력으로 기간 · 사유 · 처리자 (실제 끝나는 시각은 users 기준) */
 	private static Suspend suspend(Row m, List<Sanction> history, Instant dayEnd) {
-		if (!"SUSPENDED".equals(m.status())) {
+		if (m.status() != User.Status.SUSPENDED) {
 			return null;
 		}
 		Sanction last = history.stream().filter(s -> "SUSPEND".equals(s.type())).findFirst().orElse(null);
@@ -259,7 +260,7 @@ public class MemberService {
 	/** 경고 · 정지 · 해제할 회원. 없음 · 관리자 404, 탈퇴 대기 409 */
 	private Target target(UUID id) {
 		Target t = repo.lock(id).orElseThrow(ApiException::notFound);
-		if ("WITHDRAWING".equals(t.status())) {
+		if (t.status() == User.Status.WITHDRAWING) {
 			throw new ApiException(HttpStatus.CONFLICT, "MEMBER_WITHDRAWING", "탈퇴 처리 중인 회원입니다");
 		}
 		return t;

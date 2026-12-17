@@ -256,8 +256,8 @@ public class ClanManageService {
 	public void disband(String id, AuthSession viewer) {
 		ClanRow clan = clans.findById(uuid(id)).orElseThrow(ApiException::notFound);
 		boolean leader = viewer.userId().equals(clan.leaderUserId());
-		boolean live = "APPROVED".equals(clan.status()) || "PENDING".equals(clan.status());
-		if (!live || (!leader && "PENDING".equals(clan.status()))) {
+		boolean live = clan.status() == ClanStatus.APPROVED || clan.status() == ClanStatus.PENDING;
+		if (!live || (!leader && clan.status() == ClanStatus.PENDING)) {
 			throw ApiException.notFound(); // 남의 심사 중 클랜은 있는지도 숨김 (프로필과 같음)
 		}
 		requireLeader(clan.id(), viewer);
@@ -284,7 +284,7 @@ public class ClanManageService {
 	/** 인증 클랜만 (심사 중 · 반려 · 해체 · 없는 클랜은 404) */
 	private ClanRow approvedClan(String id) {
 		ClanRow c = clans.findById(uuid(id)).orElseThrow(ApiException::notFound);
-		if (!"APPROVED".equals(c.status())) {
+		if (c.status() != ClanStatus.APPROVED) {
 			throw ApiException.notFound();
 		}
 		return c;
