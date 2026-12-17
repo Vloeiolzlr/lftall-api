@@ -25,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * player_profiles 표 읽기 · 쓰기 (SQL 직접). jsonb 컬럼(subTiers · teamHistory · awards · links)은 JSON 문자열로 주고받음.
- * 값은 DB 모양 그대로(게임 OW2 · 지역 KR) — 화면 표시값으로 바꾸는 건 PlayerService.
+ * 값은 DB 모양 그대로(게임 OW2 · 지역 KR) — 화면 표시값으로 바꾸는 건 PlayerProfileMapper.
  */
 @Repository
 public class PlayerRepository {
