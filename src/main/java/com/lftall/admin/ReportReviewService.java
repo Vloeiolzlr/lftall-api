@@ -32,6 +32,7 @@ import com.lftall.report.ReportRepository.Target;
 import com.lftall.report.ReportRepository;
 import com.lftall.report.ReportRules.Kind;
 import com.lftall.report.ReportStatus;
+import com.lftall.report.SanctionType;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -112,18 +113,18 @@ public class ReportReviewService {
 		repo.hide(c.kind(), c.targetId(), reason);
 		if ("WARN".equals(action)) {
 			int warns = repo.warn(t.ownerUserId());
-			repo.sanction(t.ownerUserId(), "WARN", null, null, reason, message, memo, admin.id(), c.id());
+			repo.sanction(t.ownerUserId(), SanctionType.WARN, null, null, reason, message, memo, admin.id(), c.id());
 			if (warns % AUTO_SUSPEND_EVERY == 0) {
 				Instant until = repo.suspend(t.ownerUserId(), AUTO_SUSPEND_DAYS);
 				String note = "경고 " + warns + "회 누적";
-				repo.sanction(t.ownerUserId(), "SUSPEND", AUTO_SUSPEND_DAYS, until, note, null, null, null, c.id());
+				repo.sanction(t.ownerUserId(), SanctionType.SUSPEND, AUTO_SUSPEND_DAYS, until, note, null, null, null, c.id());
 				audit.write(null, new Entry("정지 7일", Category.SANCTION, Tone.suspend, "USER",
 						t.ownerUserId().toString(), "회원 · " + t.owner(), note, "members"), ip);
 			}
 		}
 		else if ("SUSPEND".equals(action)) {
 			Instant until = repo.suspend(t.ownerUserId(), days);
-			repo.sanction(t.ownerUserId(), "SUSPEND", days, until, reason, message, memo, admin.id(), c.id());
+			repo.sanction(t.ownerUserId(), SanctionType.SUSPEND, days, until, reason, message, memo, admin.id(), c.id());
 		}
 		repo.close(c.id(), action, days, message, admin.id(), memo);
 

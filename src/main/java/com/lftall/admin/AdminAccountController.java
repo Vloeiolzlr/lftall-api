@@ -112,7 +112,7 @@ public class AdminAccountController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void changeLevel(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody LevelBody body, HttpServletRequest req) {
-		accounts.changeLevel(admins.requireSuper(me), uuid(id), body.level(), req.getRemoteAddr());
+		accounts.changeLevel(admins.requireSuper(me), uuid(id), AdminLevel.valueOf(body.level()), req.getRemoteAddr());
 	}
 
 	@PostMapping("/admins/{id}/enable")

@@ -426,6 +426,7 @@
 - [x] 복사된 코드 한 곳으로 — 28개 파일에 똑같이 있던 `invalid(message)` (400 `VALIDATION_FAILED`) 는 `ApiException.invalid`, 16개 파일의 `uuid(id)` (틀리면 404) 는 `common/Ids.uuid` 하나로 (호출 코드는 static import 라 그대로, `BannerService` 의 null 을 돌려주는 것만 따로 둠). 선수 · 공고 · 클랜 모집 · 대회 상세의 "주인 · 관리자 계정 · 관리자 IP 가 아니면 조회수 +1" 은 `site/ViewCounter` 로. 에러 코드 · 문구 · 응답 그대로. `IdsTest` (단위) (#209)
 - [x] 상태값 글자를 enum 으로 — DB 상태 칸마다 enum 17개 (`User.Status` 는 원래 있던 것): `AdminStatus` · `ReviewStatus` (구단 인증 · 클랜 심사 · 대회 공통) · `ClanStatus` · `TeamStatus` · `RecruitStatus` · `PostingStatus` · `ApplicationStatus` · `ReportStatus` · `BoardStatus` · `WarState` · `WarRequestStatus` · `DisputeStatus` · `RequestStatus` · `NoticeStatus` · `DeliveryStatus` · `TipStatus`. DB 에서 읽은 행(Row)이 enum 을 들고, 서비스는 `"OPEN".equals(x)` 대신 `x == RecruitStatus.OPEN`. SQL 에 넣을 땐 `.name()`, 응답 DTO 는 지금처럼 글자. 주소의 `?status=` 검사는 `common/Enums.of` (없는 값이면 null). 화면 필터에만 있는 값(HIDDEN · EDITED · EXPIRING · 지원 CANCELED)과 서버 상태 화면의 계산 값(OK · FAILED · OFF/ON/CAPPED)은 그대로 글자. DB · API 응답 · 에러 코드 · 문구 그대로, 마이그레이션 없음 (#211)
 - [x] DB 읽기 · 글자 도우미 한 곳으로 — Repository 마다 복사돼 있던 `instant(rs, 칸)` (22곳, Timestamp · OffsetDateTime 두 모양) · `ts(instant)` (6곳) · `strings(rs, 칸)` (3곳) 은 `common/db/Jdbc`, `blank(글자)` (4곳) 는 `common/Texts` 로 (static import 라 호출 코드 그대로). 시각은 모두 OffsetDateTime(UTC) 로 읽고 씀 (DB 칸이 전부 timestamptz 라 값 같음). `JdbcTest` (단위, ResultSet 은 Mockito 가짜 — 첫 mock 테스트). 응답 · DB 그대로 (#213)
+- [x] 역할 · 종류 글자도 enum 으로 — DB 칸마다 enum 하나 (10개): `clan/ClanRole` · `ClanReviewKind`, `inbox/RequestKind`, `board/BoardKind`, `war/WarKind` · `WarRequestType` · `DisputeKind` · `EvidenceKind`, `posting/PostingKind`, `admin/AdminLevel`, `report/SanctionType`. Row 레코드가 enum 을 들고 비교는 `==` · switch, SQL 에는 `.name()`, 응답 DTO 는 글자 그대로. 요청 입력(신고 처리 HIDE · PERM 등) · 처리자 등급 표시 칸은 글자로 둠. 응답 · DB 그대로, 마이그레이션 없음 (#215)
 ## 진행 중
 - (없음)
 
@@ -439,6 +440,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-17
-- 한 일: DB 읽기 · 글자 도우미 한 곳으로 (#213)
-- 그 전: 상태값 글자를 enum 으로 (#211)
-- 남은 것: 설계 재점검 후보 — 역할 · 종류 글자 enum, 저장소 밖 SQL 23곳, 큰 서비스 쪼개기, mock 단위 테스트 (알림 문구 MessageSource 는 하지 않기로 함)
+- 한 일: 역할 · 종류 글자도 enum 으로 (#215)
+- 그 전: DB 읽기 · 글자 도우미 한 곳으로 (#213)
+- 남은 것: 설계 재점검 후보 — 저장소 밖 SQL 23곳, 큰 서비스 쪼개기, mock 단위 테스트 (알림 문구 MessageSource 는 하지 않기로 함)

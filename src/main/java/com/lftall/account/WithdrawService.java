@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.lftall.auth.User;
 import com.lftall.common.error.ApiException;
 import com.lftall.report.ReportRepository;
+import com.lftall.report.SanctionType;
 
 /**
  * 회원 탈퇴 (6-9, #53 — 2026-10-13 결정)
@@ -47,7 +48,7 @@ public class WithdrawService {
 			throw new ApiException(HttpStatus.CONFLICT, "CLAN_LEADER", "클랜장을 넘기거나 클랜을 해체한 뒤 탈퇴할 수 있습니다");
 		}
 		begin(userId);
-		sanctions.sanction(userId, "WITHDRAW", null, null, SELF, null, null, null, null);
+		sanctions.sanction(userId, SanctionType.WITHDRAW, null, null, SELF, null, null, null, null);
 	}
 
 	/** 탈퇴 대기로 바꾸고 바로 정리할 것 정리. 관리자 탈퇴 처리(MemberService)도 부름 — 부른 쪽 트랜잭션 안에서 */

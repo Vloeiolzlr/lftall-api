@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import com.lftall.auth.User;
+import com.lftall.report.SanctionType;
 
 /** 회원 관리 (6-5, #45) — users · member_sanctions. 관리자 계정(role ADMIN)은 회원이 아님. SQL 은 JdbcTemplate 로 직접 */
 @Repository
@@ -29,7 +30,7 @@ public class MemberRepository {
 	}
 
 	/** 이력 한 줄. adminLevel · adminName 이 null 이면 자동 처리 */
-	public record Sanction(UUID userId, String type, String days, String reason, String memo, String adminLevel,
+	public record Sanction(UUID userId, SanctionType type, String days, String reason, String memo, String adminLevel,
 			String adminName, Instant at) {
 	}
 
@@ -116,7 +117,7 @@ public class MemberRepository {
 				  FROM member_sanctions s LEFT JOIN admin_accounts a ON a.id = s.admin_id
 				 WHERE s.user_id = ANY (?::uuid[])
 				 ORDER BY s.created_at DESC, s.id DESC""",
-				(rs, i) -> new Sanction(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
+				(rs, i) -> new Sanction(rs.getObject(1, UUID.class), SanctionType.valueOf(rs.getString(2)), rs.getString(3),
 						rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), instant(rs, "created_at")),
 				(Object) userIds.stream().map(UUID::toString).toArray(String[]::new));
 	}

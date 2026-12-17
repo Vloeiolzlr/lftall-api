@@ -21,14 +21,14 @@ import org.springframework.stereotype.Repository;
 public class AdminAccountRepository {
 
 	/** 목록 한 줄 — inviter · disabler 는 "그때 등급 + 이름" 을 함께 읽음 */
-	public record Row(UUID id, UUID userId, String name, String email, String level, AdminStatus status,
+	public record Row(UUID id, UUID userId, String name, String email, AdminLevel level, AdminStatus status,
 			boolean twoFactor, Instant joinedAt, Instant lastLoginAt, String lastLocation, Instant invitedAt,
 			Instant inviteExpiresAt, String inviterLevel, String inviterName, Instant disabledAt,
 			String disablerLevel, String disablerName, String disabledReason) {
 	}
 
 	/** 처리할 대상 (FOR UPDATE 로 잠금) */
-	public record Target(UUID id, UUID userId, String name, String email, String level, AdminStatus status,
+	public record Target(UUID id, UUID userId, String name, String email, AdminLevel level, AdminStatus status,
 			Instant inviteExpiresAt) {
 	}
 
@@ -88,11 +88,11 @@ public class AdminAccountRepository {
 
 	// ─────────── 초대 ───────────
 
-	public UUID insertInvite(String name, String email, String level, UUID invitedBy, String tokenHash,
+	public UUID insertInvite(String name, String email, AdminLevel level, UUID invitedBy, String tokenHash,
 			Instant expiresAt) {
 		return jdbc.queryForObject("""
 				INSERT INTO admin_accounts (name, email, level, status, invite_token_hash, invite_expires_at, invited_by, invited_at)
-				VALUES (?, ?, ?, 'INVITED', ?, ?, ?, now()) RETURNING id""", UUID.class, name, email, level, tokenHash,
+				VALUES (?, ?, ?, 'INVITED', ?, ?, ?, now()) RETURNING id""", UUID.class, name, email, level.name(), tokenHash,
 				Timestamp.from(expiresAt), invitedBy);
 	}
 
@@ -122,8 +122,8 @@ public class AdminAccountRepository {
 
 	// ─────────── 등급 · 활성/비활성 · 2단계 ───────────
 
-	public void setLevel(UUID id, String level) {
-		jdbc.update("UPDATE admin_accounts SET level = ? WHERE id = ?", level, id);
+	public void setLevel(UUID id, AdminLevel level) {
+		jdbc.update("UPDATE admin_accounts SET level = ? WHERE id = ?", level.name(), id);
 	}
 
 	public void disable(UUID id, UUID by) {
@@ -164,7 +164,7 @@ public class AdminAccountRepository {
 
 	private Row row(ResultSet rs, int i) throws SQLException {
 		return new Row(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class), rs.getString("name"),
-				rs.getString("email"), rs.getString("level"), AdminStatus.valueOf(rs.getString("status")), rs.getBoolean("two_factor"),
+				rs.getString("email"), AdminLevel.valueOf(rs.getString("level")), AdminStatus.valueOf(rs.getString("status")), rs.getBoolean("two_factor"),
 				instant(rs, "joined_at"), instant(rs, "last_login_at"), rs.getString("last_location"),
 				instant(rs, "invited_at"), instant(rs, "invite_expires_at"), rs.getString("inviter_level"),
 				rs.getString("inviter_name"), instant(rs, "disabled_at"), rs.getString("disabler_level"),
@@ -173,7 +173,7 @@ public class AdminAccountRepository {
 
 	private Target target(ResultSet rs, int i) throws SQLException {
 		return new Target(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class), rs.getString("name"),
-				rs.getString("email"), rs.getString("level"), AdminStatus.valueOf(rs.getString("status")),
+				rs.getString("email"), AdminLevel.valueOf(rs.getString("level")), AdminStatus.valueOf(rs.getString("status")),
 				instant(rs, "invite_expires_at"));
 	}
 
