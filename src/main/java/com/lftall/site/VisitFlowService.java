@@ -2,7 +2,6 @@ package com.lftall.site;
 
 import static com.lftall.common.error.ApiException.invalid;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -10,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -93,10 +91,10 @@ public class VisitFlowService {
 			Engagement engagement, List<MonthRow> months) {
 	}
 
-	private final JdbcTemplate jdbc;
+	private final VisitFlowRepository flows;
 
-	public VisitFlowService(JdbcTemplate jdbc) {
-		this.jdbc = jdbc;
+	public VisitFlowService(VisitFlowRepository flows) {
+		this.flows = flows;
 	}
 
 	/** loggedIn · locale 이 null 이면 거르지 않음 */
@@ -112,36 +110,8 @@ public class VisitFlowService {
 		}
 		LocalDate rawFrom = f.isBefore(today.minusDays(RAW_DAYS - 1)) ? today.minusDays(RAW_DAYS - 1) : f;
 
-		Base base = base(f, t, loggedIn, locale);
-
 		// 화면 표: 원본 + 지난 날 합계
-		List<Object> pageArgs = new ArrayList<>(base.args());
-		StringBuilder daily = new StringBuilder("""
-				SELECT path, views::bigint, entries::bigint, exits::bigint, bounces::bigint
-				FROM site_page_daily WHERE day >= ? AND day <= ?""");
-		pageArgs.add(f);
-		pageArgs.add(t);
-		if (loggedIn != null) {
-			daily.append(" AND logged_in = ?");
-			pageArgs.add(loggedIn);
-		}
-		if (locale != null) {
-			daily.append(" AND locale = ?");
-			pageArgs.add(locale);
-		}
-		List<PageRow> all = jdbc.query(base.sql() + """
-				, raw AS (
-				    SELECT path, count(*) AS views,
-				           count(*) FILTER (WHERE i = 1) AS entries,
-				           count(*) FILTER (WHERE j = 1) AS exits,
-				           count(*) FILTER (WHERE n = 1) AS bounces
-				    FROM pv GROUP BY path)
-				SELECT path, sum(views) AS views, sum(entries) AS entries, sum(exits) AS exits, sum(bounces) AS bounces
-				FROM (SELECT * FROM raw UNION ALL """ + " " + daily + """
-				) u GROUP BY path""",
-				(rs, i) -> new PageRow(rs.getString("path"), rs.getLong("views"), rs.getLong("entries"),
-						rs.getLong("exits"), rs.getLong("bounces")),
-				pageArgs.toArray());
+		List<PageRow> all = flows.pages(f, t, loggedIn, locale);
 		long visits = all.stream().mapToLong(PageRow::entries).sum();
 		long views = all.stream().mapToLong(PageRow::views).sum();
 		long bounces = all.stream().mapToLong(PageRow::bounces).sum();
@@ -151,71 +121,19 @@ public class VisitFlowService {
 				.toList();
 
 		// 들어온 곳 · 퍼널: 원본만
-		Base raw = base(rawFrom, t, loggedIn, locale);
-		List<RefRow> referrers = jdbc.query(raw.sql() + """
-				SELECT v_ref AS host, count(*) AS visits FROM pv WHERE i = 1
-				GROUP BY v_ref ORDER BY visits DESC, host NULLS FIRST LIMIT """ + " " + TOP_REFERRERS,
-				(rs, i) -> new RefRow(rs.getString("host"), rs.getLong("visits")),
-				raw.args().toArray());
-
-		Object[] funnel = jdbc.queryForObject(raw.sql() + """
-				, per AS (
-				    SELECT tab, vn,
-				           bool_or(event IS NULL AND (path = '/signup' OR path LIKE '/signup/%')) AS signup,
-				           bool_or(event = 'SIGNUP_DONE') AS signup_done,
-				           bool_or(event IS NULL AND path = '/postings/:id') AS posting,
-				           bool_or(event = 'APPLY_OPEN') AS apply_open,
-				           bool_or(event = 'APPLY_DONE') AS apply_done
-				    FROM f GROUP BY tab, vn HAVING bool_or(event IS NULL))
-				SELECT count(*) FILTER (WHERE true),
-				       count(*) FILTER (WHERE signup),
-				       count(*) FILTER (WHERE signup_done),
-				       count(*) FILTER (WHERE posting),
-				       count(*) FILTER (WHERE posting AND apply_open),
-				       count(*) FILTER (WHERE posting AND apply_done)
-				FROM per""",
-				(rs, i) -> new Object[] { rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5),
-						rs.getLong(6) },
-				raw.args().toArray());
+		List<RefRow> referrers = flows.referrers(rawFrom, t, loggedIn, locale, TOP_REFERRERS);
+		var funnel = flows.funnel(rawFrom, t, loggedIn, locale);
 
 		return new VisitFlow(f, t, rawFrom, visits, views, bounces, pages, referrers,
-				new SignupFunnel((long) funnel[0], (long) funnel[1], (long) funnel[2]),
-				new ApplyFunnel((long) funnel[3], (long) funnel[4], (long) funnel[5]),
-				engagement(raw), months(today));
-	}
-
-	/** 방문(v) → 사람(p) 으로 묶어 셈. 재방문 = 기간 안 첫 방문일(한국) 전에 원본 기록이 있는 사람 */
-	private Engagement engagement(Base b) {
-		return jdbc.queryForObject(b.sql() + """
-				, v AS (
-				    SELECT (array_agg(visitor ORDER BY at, seq) FILTER (WHERE visitor IS NOT NULL))[1] AS visitor,
-				           count(*) FILTER (WHERE event IS NULL) AS views, min(at) AS t0,
-				           extract(epoch FROM max(at) - min(at))::bigint AS sec
-				    FROM f GROUP BY tab, vn HAVING bool_or(event IS NULL)),
-				p AS (
-				    SELECT visitor, min(t0) AS first_at, sum(views) AS views, sum(sec) AS sec
-				    FROM v WHERE visitor IS NOT NULL GROUP BY visitor)
-				SELECT (SELECT count(*) FROM v) AS visits,
-				       (SELECT coalesce(sum(views), 0) FROM v) AS views,
-				       (SELECT coalesce(sum(sec), 0) FROM v) AS sec,
-				       count(*) AS visitors,
-				       count(*) FILTER (WHERE EXISTS (
-				           SELECT 1 FROM site_pageviews o WHERE o.visitor = p.visitor
-				           AND o.at < (date_trunc('day', p.first_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul')
-				       )) AS returners,
-				       coalesce(sum(views), 0) AS visitor_views,
-				       coalesce(sum(sec), 0) AS visitor_sec
-				FROM p""",
-				(rs, i) -> new Engagement(rs.getLong("visits"), rs.getLong("views"), rs.getLong("sec"),
-						rs.getLong("visitors"), rs.getLong("returners"), rs.getLong("visitor_views"),
-						rs.getLong("visitor_sec")),
-				b.args().toArray());
+				new SignupFunnel(funnel.visits(), funnel.signupPage(), funnel.signupDone()),
+				new ApplyFunnel(funnel.postingPage(), funnel.applyOpened(), funnel.applyDone()),
+				flows.engagement(rawFrom, t, loggedIn, locale), months(today));
 	}
 
 	/** 한 달 전체 (거르기 없음) */
 	private MonthRow month(LocalDate first) {
 		LocalDate last = first.plusMonths(1).minusDays(1);
-		Engagement e = engagement(base(first, last, null, null));
+		Engagement e = flows.engagement(first, last, null, null);
 		return new MonthRow(first, e.visitors(), e.returning(), e.visits(), e.views(), e.durationSec());
 	}
 
@@ -224,72 +142,18 @@ public class VisitFlowService {
 		LocalDate thisMonth = today.withDayOfMonth(1);
 		List<MonthRow> out = new ArrayList<>();
 		out.add(month(thisMonth));
-		out.addAll(jdbc.query("""
-				SELECT month, visitors, returners, visits, views, duration_sec FROM site_visitor_monthly
-				WHERE month >= ? AND month < ? ORDER BY month DESC""",
-				(rs, i) -> new MonthRow(rs.getObject("month", LocalDate.class), rs.getLong("visitors"),
-						rs.getLong("returners"), rs.getLong("visits"), rs.getLong("views"), rs.getLong("duration_sec")),
-				thisMonth.minusMonths(MONTHS - 1), thisMonth));
+		out.addAll(flows.savedMonths(thisMonth.minusMonths(MONTHS - 1), thisMonth));
 		return out;
 	}
 
 	/** 지난 달 숫자를 저장 (VisitPurgeJob, 원본이 지워지기 전에). 이미 있으면 그대로. 저장했으면 true */
 	public boolean saveLastMonth() {
 		LocalDate first = LocalDate.now(OFFICE).withDayOfMonth(1).minusMonths(1);
-		Integer has = jdbc.queryForObject("SELECT count(*) FROM site_visitor_monthly WHERE month = ?", Integer.class,
-				first);
-		if (has != null && has > 0) {
+		if (flows.monthSaved(first)) {
 			return false;
 		}
 		MonthRow m = month(first);
-		return jdbc.update("""
-				INSERT INTO site_visitor_monthly (month, visitors, returners, visits, views, duration_sec)
-				VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (month) DO NOTHING""",
-				first, m.visitors(), m.returning(), m.visits(), m.views(), m.durationSec()) > 0;
-	}
-
-	/** 공통 CTE: f = 거른 원본 줄(event 포함, tab · vn = 방문), pv = 화면 열기만 + i(처음부터) · j(끝부터) · n(방문의 화면 수) */
-	private record Base(String sql, List<Object> args) {
-	}
-
-	private Base base(LocalDate from, LocalDate to, Boolean loggedIn, String locale) {
-		return base(from.atStartOfDay(OFFICE).toInstant(), to.plusDays(1).atStartOfDay(OFFICE).toInstant(), loggedIn,
-				locale);
-	}
-
-	private Base base(Instant from, Instant to, Boolean loggedIn, String locale) {
-		List<Object> args = new ArrayList<>();
-		args.add(Timestamp.from(from));
-		args.add(Timestamp.from(to));
-		StringBuilder filter = new StringBuilder("true");
-		if (loggedIn != null) {
-			filter.append(" AND v_logged_in = ?");
-			args.add(loggedIn);
-		}
-		if (locale != null) {
-			filter.append(" AND v_locale = ?");
-			args.add(locale);
-		}
-		String sql = """
-				WITH r AS (
-				    SELECT tab, seq, at, path, event, ref_host, locale, logged_in, visitor,
-				           CASE WHEN at - lag(at) OVER (PARTITION BY tab ORDER BY at, seq) <= interval '30 minutes'
-				                THEN 0 ELSE 1 END AS nv
-				    FROM site_pageviews WHERE at >= ? AND at < ?),
-				g AS (
-				    SELECT r.*, sum(nv) OVER (PARTITION BY tab ORDER BY at, seq ROWS UNBOUNDED PRECEDING) AS vn FROM r),
-				x AS (
-				    SELECT g.*, first_value(logged_in) OVER vis AS v_logged_in, first_value(locale) OVER vis AS v_locale,
-				           first_value(ref_host) OVER vis AS v_ref
-				    FROM g WINDOW vis AS (PARTITION BY tab, vn ORDER BY at, seq)),
-				f AS (SELECT * FROM x WHERE %s),
-				pv AS (
-				    SELECT f.*, row_number() OVER (PARTITION BY tab, vn ORDER BY at, seq) AS i,
-				           row_number() OVER (PARTITION BY tab, vn ORDER BY at DESC, seq DESC) AS j,
-				           count(*) OVER (PARTITION BY tab, vn) AS n
-				    FROM f WHERE event IS NULL)
-				""".formatted(filter);
-		return new Base(sql, args);
+		return flows.insertMonth(m);
 	}
 
 	/**
@@ -299,19 +163,7 @@ public class VisitFlowService {
 	@Transactional
 	public int[] rollup() {
 		Instant cutoff = LocalDate.now(OFFICE).minusDays(RAW_DAYS - 1).atStartOfDay(OFFICE).toInstant();
-		Base old = base(Instant.EPOCH, cutoff, null, null);
-		int rows = jdbc.update(old.sql() + """
-				INSERT INTO site_page_daily (day, path, locale, logged_in, views, entries, exits, bounces)
-				SELECT (at AT TIME ZONE 'Asia/Seoul')::date, path, v_locale, v_logged_in, count(*),
-				       count(*) FILTER (WHERE i = 1), count(*) FILTER (WHERE j = 1), count(*) FILTER (WHERE n = 1)
-				FROM pv GROUP BY 1, 2, 3, 4
-				ON CONFLICT (day, path, locale, logged_in) DO UPDATE SET
-				    views = site_page_daily.views + EXCLUDED.views,
-				    entries = site_page_daily.entries + EXCLUDED.entries,
-				    exits = site_page_daily.exits + EXCLUDED.exits,
-				    bounces = site_page_daily.bounces + EXCLUDED.bounces""", old.args().toArray());
-		int deleted = jdbc.update("DELETE FROM site_pageviews WHERE at < ?", Timestamp.from(cutoff));
-		return new int[] { rows, deleted };
+		return flows.rollup(cutoff);
 	}
 
 }

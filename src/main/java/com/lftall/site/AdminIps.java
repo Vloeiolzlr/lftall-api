@@ -2,12 +2,10 @@ package com.lftall.site;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -44,14 +42,14 @@ public class AdminIps {
 	public record AdminIp(String ip, Instant firstSeenAt, Instant lastSeenAt) {
 	}
 
-	private final JdbcTemplate jdbc;
+	private final AdminIpRepository ips;
 	private final AuditLog audit;
 
 	/** IP → 이 서버가 마지막으로 DB 에 쓴 때 */
 	private final Map<String, Instant> written = new ConcurrentHashMap<>();
 
-	public AdminIps(JdbcTemplate jdbc, AuditLog audit) {
-		this.jdbc = jdbc;
+	public AdminIps(AdminIpRepository ips, AuditLog audit) {
+		this.ips = ips;
 		this.audit = audit;
 	}
 
@@ -70,9 +68,7 @@ public class AdminIps {
 			return;
 		}
 		written.put(ip, now);
-		jdbc.update("""
-				INSERT INTO admin_ips (ip) VALUES (?::inet)
-				ON CONFLICT (ip) DO UPDATE SET last_seen_at = now()""", ip);
+		ips.upsert(ip);
 	}
 
 	/** 통계 · 조회수에서 뺄 요청인지: 관리자 계정이거나 관리자 IP */
@@ -89,29 +85,19 @@ public class AdminIps {
 		if (v == null) {
 			return false;
 		}
-		Boolean hit = jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM admin_ips
-				               WHERE ip = ?::inet AND last_seen_at > now() - make_interval(days => ?))""",
-				Boolean.class, v, KEEP_DAYS);
-		return Boolean.TRUE.equals(hit);
+		return ips.seenWithin(v, KEEP_DAYS);
 	}
 
 	/** 기억된 IP 목록 (최근 본 순) */
 	public List<AdminIp> list() {
-		return jdbc.query("""
-				SELECT host(ip) AS ip, first_seen_at, last_seen_at FROM admin_ips
-				WHERE last_seen_at > now() - make_interval(days => ?)
-				ORDER BY last_seen_at DESC""",
-				(rs, i) -> new AdminIp(rs.getString("ip"), rs.getObject("first_seen_at", OffsetDateTime.class).toInstant(),
-						rs.getObject("last_seen_at", OffsetDateTime.class).toInstant()),
-				KEEP_DAYS);
+		return ips.recent(KEEP_DAYS);
 	}
 
 	/** DELETE /api/admin/visits/ips?ip= — 지우고 감사 기록. 없는 IP · 이상한 값이면 404 */
 	@Transactional
 	public void delete(Admin admin, String ip, String requestIp) {
 		String v = WebProxyClientIpFilter.ipLiteral(ip);
-		if (v == null || jdbc.update("DELETE FROM admin_ips WHERE ip = ?::inet", v) == 0) {
+		if (v == null || ips.delete(v) == 0) {
 			throw ApiException.notFound();
 		}
 		written.remove(v);
@@ -122,7 +108,7 @@ public class AdminIps {
 	/** 30일 지난 IP 지움 (VisitPurgeJob) */
 	public int purge() {
 		written.clear();
-		return jdbc.update("DELETE FROM admin_ips WHERE last_seen_at < now() - make_interval(days => ?)", KEEP_DAYS);
+		return ips.deleteNotSeenFor(KEEP_DAYS);
 	}
 
 	private static boolean isLoopback(String ip) {
