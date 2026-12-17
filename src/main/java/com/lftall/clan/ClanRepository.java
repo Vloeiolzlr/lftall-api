@@ -24,14 +24,14 @@ public class ClanRepository {
 
 	record ClanRow(UUID id, String tag, String name, String intro, String about, Integer foundedYear,
 			String schedule, String voice, String discordServerId, String discordInvite, UUID leaderUserId,
-			String status, String recruitResponse, Instant activeAt, Instant createdAt, boolean managed,
+			ClanStatus status, String recruitResponse, Instant activeAt, Instant createdAt, boolean managed,
 			String externalJoinUrl, String logoUrl) {
 	}
 
 	/** 게임 팀. leadPlayerId = 팀장의 선수 프로필 id (대신 만든 클랜 팀은 null), status = PENDING · ACTIVE · MANAGED */
 	record TeamRow(UUID id, UUID clanId, String game, String server, UUID leadPlayerId, int rating, String league,
 			int placementPlayed, int wins, int losses, boolean recruitOpen, List<String> recruitWant,
-			String recruitMinTier, String status) {
+			String recruitMinTier, TeamStatus status) {
 	}
 
 	record MemberRow(UUID userId, UUID playerId, String nickname, String role, Instant joinedAt) {
@@ -347,7 +347,7 @@ public class ClanRepository {
 		return new ClanRow(rs.getObject("id", UUID.class), rs.getString("tag"), rs.getString("name"),
 				rs.getString("intro"), rs.getString("about"), (Integer) rs.getObject("founded_year", Integer.class),
 				rs.getString("schedule"), rs.getString("voice"), rs.getString("discord_server_id"),
-				rs.getString("discord_invite"), rs.getObject("leader_user_id", UUID.class), rs.getString("status"),
+				rs.getString("discord_invite"), rs.getObject("leader_user_id", UUID.class), ClanStatus.valueOf(rs.getString("status")),
 				rs.getString("recruit_response"), instant(rs, "active_at"), instant(rs, "created_at"),
 				rs.getBoolean("managed"), rs.getString("external_join_url"), rs.getString("logo_url"));
 	}
@@ -357,7 +357,7 @@ public class ClanRepository {
 				rs.getString("server"), rs.getObject("lead_player_id", UUID.class), rs.getInt("rating"),
 				rs.getString("league"), rs.getInt("placement_played"), rs.getInt("wins"), rs.getInt("losses"),
 				rs.getBoolean("recruit_open"), Arrays.asList((String[]) rs.getArray("recruit_want").getArray()),
-				rs.getString("recruit_min_tier"), rs.getString("status"));
+				rs.getString("recruit_min_tier"), TeamStatus.valueOf(rs.getString("status")));
 	}
 
 	private static Instant instant(ResultSet rs, String column) throws SQLException {

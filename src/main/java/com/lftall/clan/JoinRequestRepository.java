@@ -10,6 +10,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.inbox.RequestStatus;
+
 /**
  * 클랜 가입 신청 = requests 표의 kind 'JOIN' 줄 (clan_team_id = 들어가려는 팀, to_clan_id = 받는 클랜).
  * 모집 글로 들어온 신청은 clan_team_id 대신 recruit_id (팀 지정 없음, 관심 게임은 payload.interestGames) — #23.
@@ -125,10 +127,10 @@ public class JoinRequestRepository {
 	}
 
 	/** 승인 · 거절 결과 (ACCEPTED · DECLINED). 신청자에게 안 읽음 표시 — 알림 · DM 발송은 5단계 */
-	public void decide(UUID requestId, String status) {
+	public void decide(UUID requestId, RequestStatus status) {
 		jdbc.update("""
 				UPDATE requests SET status = ?, decided_at = now(), from_unread = true, to_unread = false
-				WHERE id = ?""", status, requestId);
+				WHERE id = ?""", status.name(), requestId);
 	}
 
 	/** 승인된 사람이 같은 게임으로 다른 클랜 · 팀에 넣어 둔 대기 신청 → CLOSED (게임마다 클랜 1곳) */

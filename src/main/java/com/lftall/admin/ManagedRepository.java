@@ -13,6 +13,11 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.lftall.auth.User;
+import com.lftall.clan.ClanStatus;
+import com.lftall.clan.RecruitStatus;
+import com.lftall.posting.PostingStatus;
+
 /**
  * 미가입 팀 공고 대신 올리기 (#110) — 대신 만든 구단(orgs.managed)의 공고 목록 · 넘겨주기. SQL 은 JdbcTemplate 로 직접.
  * 구단 · 공고 폼 저장은 OrgService · PostingService 가 함 (같은 검사).
@@ -23,7 +28,7 @@ import org.springframework.stereotype.Repository;
 public class ManagedRepository {
 
 	/** 대신 올린 공고 한 줄. status = 지금 상태 (마감일 지남 → CLOSED), hidden 은 따로 */
-	public record PostingRow(UUID orgId, UUID id, String title, String status, boolean hidden,
+	public record PostingRow(UUID orgId, UUID id, String title, PostingStatus status, boolean hidden,
 			String externalApplyUrl, String sourceUrl, String permissionNote, Instant createdAt) {
 	}
 
@@ -32,12 +37,12 @@ public class ManagedRepository {
 	}
 
 	/** 넘겨받을 구단 계정 + 그 구단. registered = 구단 정보를 등록함 (지역이 있음) */
-	public record OrgAccount(UUID userId, String role, String status, UUID orgId, String orgName,
+	public record OrgAccount(UUID userId, String role, User.Status status, UUID orgId, String orgName,
 			boolean registered, String discord, String email) {
 	}
 
 	/** 대신 올린 모집 글 한 줄. status = 지금 상태 (마감일 지남 → CLOSED), hidden 은 따로 */
-	public record RecruitRow(UUID clanId, UUID id, String title, String status, boolean hidden, LocalDate closesOn,
+	public record RecruitRow(UUID clanId, UUID id, String title, RecruitStatus status, boolean hidden, LocalDate closesOn,
 			String sourceUrl, String permissionNote, Instant createdAt) {
 	}
 
@@ -46,7 +51,7 @@ public class ManagedRepository {
 	}
 
 	/** 넘겨받을 클랜 (일반 클랜, 심사 중 · 인증) */
-	public record TargetClan(UUID id, String tag, String name, String status, UUID leaderUserId) {
+	public record TargetClan(UUID id, String tag, String name, ClanStatus status, UUID leaderUserId) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -70,7 +75,7 @@ public class ManagedRepository {
 				 WHERE p.org_id = ANY (?::uuid[])
 				 ORDER BY p.created_at DESC, p.id DESC""",
 				(rs, i) -> new PostingRow(rs.getObject("org_id", UUID.class), rs.getObject("id", UUID.class),
-						rs.getString("title"), rs.getString("live_status"), rs.getBoolean("hidden"),
+						rs.getString("title"), PostingStatus.valueOf(rs.getString("live_status")), rs.getBoolean("hidden"),
 						rs.getString("external_apply_url"), rs.getString("source_url"), rs.getString("permission_note"),
 						instant(rs, "created_at")),
 				(Object) orgIds.stream().map(UUID::toString).toArray(String[]::new));
@@ -91,7 +96,7 @@ public class ManagedRepository {
 				  FROM users u LEFT JOIN orgs o ON o.owner_user_id = u.id
 				 WHERE u.email = ?""",
 				(rs, i) -> new OrgAccount(rs.getObject("id", UUID.class), rs.getString("role"),
-						rs.getString("status"), rs.getObject("org_id", UUID.class), rs.getString("name"),
+						User.Status.valueOf(rs.getString("status")), rs.getObject("org_id", UUID.class), rs.getString("name"),
 						rs.getBoolean("registered"), rs.getString("discord"), rs.getString("org_email")),
 				email).stream().findFirst();
 	}
@@ -131,7 +136,7 @@ public class ManagedRepository {
 				 WHERE r.clan_id = ANY (?::uuid[]) AND r.deleted_at IS NULL
 				 ORDER BY r.created_at DESC, r.id DESC""",
 				(rs, i) -> new RecruitRow(rs.getObject("clan_id", UUID.class), rs.getObject("id", UUID.class),
-						rs.getString("title"), rs.getString("live_status"), rs.getBoolean("hidden"),
+						rs.getString("title"), RecruitStatus.valueOf(rs.getString("live_status")), rs.getBoolean("hidden"),
 						rs.getObject("closes_on", LocalDate.class), rs.getString("source_url"),
 						rs.getString("permission_note"), instant(rs, "created_at")),
 				(Object) clanIds.stream().map(UUID::toString).toArray(String[]::new));
@@ -155,7 +160,7 @@ public class ManagedRepository {
 				 WHERE tag = ?::citext AND NOT managed AND status IN ('PENDING', 'APPROVED')
 				 FOR UPDATE""",
 				(rs, i) -> new TargetClan(rs.getObject("id", UUID.class), rs.getString("tag"), rs.getString("name"),
-						rs.getString("status"), rs.getObject("leader_user_id", UUID.class)),
+						ClanStatus.valueOf(rs.getString("status")), rs.getObject("leader_user_id", UUID.class)),
 				tag).stream().findFirst();
 	}
 

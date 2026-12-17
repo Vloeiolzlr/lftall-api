@@ -42,12 +42,13 @@ import com.lftall.clan.RecruitRepository.ListFilter;
 import com.lftall.clan.RecruitRepository.RecruitData;
 import com.lftall.clan.RecruitRepository.RecruitRow;
 import com.lftall.common.Codes.Game;
+import com.lftall.common.Enums;
 import com.lftall.common.ListSort;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.inbox.RequestEvents;
-import com.lftall.upload.FileStorage;
 import com.lftall.site.ViewCounter;
+import com.lftall.upload.FileStorage;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -83,7 +84,6 @@ public class RecruitService {
 	private static final int IMAGES_MAX = 5;
 	private static final int IMAGE_URL_MAX = 500;
 	private static final String PLACING = "배치 중";
-	private static final String MANAGED = "MANAGED";
 
 	private final RecruitRepository recruits;
 	private final ViewCounter viewCounter;
@@ -139,12 +139,12 @@ public class RecruitService {
 	public String save(String clanId, String recruitId, AuthSession viewer, RecruitForm f) {
 		ClanRow clan = staffClan(clanId, viewer);
 		RecruitRow before = recruitId == null ? null : ownRecruit(clan, recruitId);
-		if (before != null && "CLOSED".equals(before.status())) {
+		if (before != null && before.status() == RecruitStatus.CLOSED) {
 			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_CLOSED", "마감된 모집 글은 고칠 수 없습니다. 새로 써 주세요");
 		}
 		RecruitData d = data(f, viewer.userId(), before);
 		try {
-			if ("OPEN".equals(d.status())) {
+			if (d.status() == RecruitStatus.OPEN) {
 				recruits.closeExpired(clan.id()); // 마감일이 지났는데 아직 정리 안 된 글이 자리를 막지 않게
 			}
 			if (before == null) {
@@ -163,7 +163,7 @@ public class RecruitService {
 	@Transactional
 	public void close(String clanId, String recruitId, AuthSession viewer) {
 		RecruitRow r = ownRecruit(staffClan(clanId, viewer), recruitId);
-		if (!"OPEN".equals(r.status())) {
+		if (r.status() != RecruitStatus.OPEN) {
 			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_NOT_OPEN", "게시 중인 모집 글만 마감할 수 있습니다");
 		}
 		recruits.close(r.id());
@@ -182,12 +182,13 @@ public class RecruitService {
 	public List<MyRecruitRow> mine(String clanId, AuthSession viewer, String status) {
 		ClanRow clan = staffClan(clanId, viewer);
 		String s = blank(status) || "ALL".equals(status.strip()) ? null : status.strip();
-		if (s != null && !Set.of("DRAFT", "OPEN", "CLOSED").contains(s)) {
+		RecruitStatus filter = Enums.of(RecruitStatus.class, s);
+		if (s != null && filter == null) {
 			throw invalid("status 는 ALL · DRAFT · OPEN · CLOSED 중 하나입니다");
 		}
 		return recruits.mine(clan.id()).stream()
-			.filter(r -> s == null || s.equals(r.status()))
-			.map(r -> new MyRecruitRow(r.id().toString(), r.title(), r.status(), r.closesOn(), r.joinCount(),
+			.filter(r -> filter == null || r.status() == filter)
+			.map(r -> new MyRecruitRow(r.id().toString(), r.title(), r.status().name(), r.closesOn(), r.joinCount(),
 					r.views(), r.at()))
 			.toList();
 	}
@@ -214,9 +215,9 @@ public class RecruitService {
 	public RecruitDetail get(String id, AuthSession viewer) {
 		RecruitRow r = recruits.find(uuid(id)).orElseThrow(ApiException::notFound);
 		ClanRow c = clans.findById(r.clanId()).orElseThrow(ApiException::notFound);
-		boolean owner = viewer != null && "APPROVED".equals(c.status())
+		boolean owner = viewer != null && c.status() == ClanStatus.APPROVED
 				&& clans.roleOf(c.id(), viewer.userId()).filter(x -> !"MEMBER".equals(x)).isPresent();
-		boolean live = "OPEN".equals(r.status()) && !r.hidden() && "APPROVED".equals(c.status());
+		boolean live = r.status() == RecruitStatus.OPEN && !r.hidden() && c.status() == ClanStatus.APPROVED;
 		if (!owner && !live) {
 			throw ApiException.notFound();
 		}
@@ -242,7 +243,7 @@ public class RecruitService {
 				labels(teams.stream().map(TeamRow::game).toList()),
 				teams.stream().map(TeamRow::server).distinct().toList(), r.extraGames(), r.title(), r.activities(),
 				r.conditions(), r.closesOn(), r.postedAt() != null ? r.postedAt() : r.createdAt(),
-				"APPROVED".equals(c.status()) && !c.managed(), recruits.memberCount(c.id()), String.valueOf(founded),
+				c.status() == ClanStatus.APPROVED && !c.managed(), recruits.memberCount(c.id()), String.valueOf(founded),
 				detailTeams, r.body(), images, first == null ? null : first.url(),
 				first == null ? null : first.width(), first == null ? null : first.height(), views, owner,
 				owner ? recruits.joinCount(r.id()) : null, pending, c.managed() ? true : null,
@@ -259,13 +260,13 @@ public class RecruitService {
 		}
 		RecruitRow r = recruits.find(uuid(id)).orElseThrow(ApiException::notFound);
 		ClanRow c = clans.findById(r.clanId()).orElseThrow(ApiException::notFound);
-		if ("DRAFT".equals(r.status()) || r.hidden() || !"APPROVED".equals(c.status())) {
+		if (r.status() == RecruitStatus.DRAFT || r.hidden() || c.status() != ClanStatus.APPROVED) {
 			throw ApiException.notFound();
 		}
 		if (c.managed()) {
 			throw ClanJoinService.externalJoinOnly();
 		}
-		if ("CLOSED".equals(r.status())) {
+		if (r.status() == RecruitStatus.CLOSED) {
 			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_CLOSED", "마감된 모집 글입니다");
 		}
 		if (f == null) {
@@ -323,7 +324,7 @@ public class RecruitService {
 				? clans.findById(clanId).filter(ClanRow::managed).orElseThrow(ApiException::notFound)
 				: managedClanOf(recruitId);
 		RecruitRow before = recruitId == null ? null : ownRecruit(clan, recruitId.toString());
-		if (before != null && "CLOSED".equals(before.status())) {
+		if (before != null && before.status() == RecruitStatus.CLOSED) {
 			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_CLOSED", "마감된 모집 글은 고칠 수 없습니다. 새로 써 주세요");
 		}
 		String source = blank(sourceUrl) ? null : sourceUrl.strip();
@@ -337,7 +338,7 @@ public class RecruitService {
 		RecruitData d = data(f, adminUserId, before);
 		UUID id;
 		try {
-			if ("OPEN".equals(d.status())) {
+			if (d.status() == RecruitStatus.OPEN) {
 				recruits.closeExpired(clan.id());
 			}
 			if (before == null) {
@@ -368,7 +369,7 @@ public class RecruitService {
 	@Transactional
 	public String closeManaged(UUID recruitId) {
 		RecruitRow r = ownRecruit(managedClanOf(recruitId), recruitId.toString());
-		if (!"OPEN".equals(r.status())) {
+		if (r.status() != RecruitStatus.OPEN) {
 			throw new ApiException(HttpStatus.CONFLICT, "RECRUIT_NOT_OPEN", "게시 중인 모집 글만 마감할 수 있습니다");
 		}
 		recruits.close(r.id());
@@ -396,11 +397,11 @@ public class RecruitService {
 		if (f == null) {
 			throw invalid("모집 글 내용을 보내 주세요");
 		}
-		String status = f.status() == null ? "" : f.status().strip();
-		if (!"DRAFT".equals(status) && !"OPEN".equals(status)) {
+		RecruitStatus status = Enums.of(RecruitStatus.class, f.status() == null ? "" : f.status().strip());
+		if (status != RecruitStatus.DRAFT && status != RecruitStatus.OPEN) {
 			throw invalid("status 는 DRAFT · OPEN 중 하나입니다");
 		}
-		boolean open = "OPEN".equals(status);
+		boolean open = status == RecruitStatus.OPEN;
 
 		String title = f.title() == null ? "" : f.title().strip();
 		if (title.length() > TITLE_MAX || (open && title.length() < TITLE_MIN)) {
@@ -507,7 +508,7 @@ public class RecruitService {
 	/** 인증 클랜 + 보는 사람이 클랜장 · 운영진 */
 	private ClanRow staffClan(String clanId, AuthSession viewer) {
 		ClanRow c = clans.findById(uuid(clanId)).orElseThrow(ApiException::notFound);
-		if (!"APPROVED".equals(c.status())) {
+		if (c.status() != ClanStatus.APPROVED) {
 			throw ApiException.notFound();
 		}
 		if (viewer == null) {
@@ -531,7 +532,7 @@ public class RecruitService {
 
 	/** 운영 중 팀 + 대신 만든 클랜 팀 (#112) */
 	private List<TeamRow> activeTeams(UUID clanId) {
-		return clans.teams(clanId).stream().filter(t -> "ACTIVE".equals(t.status()) || MANAGED.equals(t.status()))
+		return clans.teams(clanId).stream().filter(t -> t.status() == TeamStatus.ACTIVE || t.status() == TeamStatus.MANAGED)
 			.toList();
 	}
 
@@ -545,7 +546,7 @@ public class RecruitService {
 
 	/** 리그 — 아직 없으면 "배치 중", 대신 만든 클랜 팀은 null */
 	private static String league(TeamRow t) {
-		if (MANAGED.equals(t.status())) {
+		if (t.status() == TeamStatus.MANAGED) {
 			return null;
 		}
 		return t.league() == null ? PLACING : t.league();

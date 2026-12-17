@@ -57,7 +57,7 @@ public class ClanDivisionService {
 		if (viewer == null) {
 			throw ApiException.unauthorized();
 		}
-		ClanRow clan = clans.findById(uuid(id)).filter(c -> "APPROVED".equals(c.status()))
+		ClanRow clan = clans.findById(uuid(id)).filter(c -> c.status() == ClanStatus.APPROVED)
 			.orElseThrow(ApiException::notFound);
 		UUID me = viewer.userId();
 		if (!me.equals(clan.leaderUserId())) {

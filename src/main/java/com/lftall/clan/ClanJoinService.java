@@ -23,6 +23,7 @@ import com.lftall.clan.JoinRequestRepository.JoinRow;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
 import com.lftall.inbox.RequestEvents;
+import com.lftall.inbox.RequestStatus;
 
 /**
  * 클랜 가입 신청 · 취소 · 승인 · 거절 (2026-10-12 결정, #19)
@@ -76,7 +77,7 @@ public class ClanJoinService {
 			throw externalJoinOnly();
 		}
 		TeamRow team = clans.teams(clan.id()).stream()
-			.filter(t -> t.game().equals(game) && "ACTIVE".equals(t.status()))
+			.filter(t -> t.game().equals(game) && t.status() == TeamStatus.ACTIVE)
 			.findFirst()
 			.orElseThrow(() -> invalid("이 클랜에는 그 게임 팀이 없습니다"));
 		UUID me = viewer.userId();
@@ -121,7 +122,7 @@ public class ClanJoinService {
 		}
 		UUID me = viewer.userId();
 		if (!approve) {
-			joins.decide(r.id(), "DECLINED");
+			joins.decide(r.id(), RequestStatus.DECLINED);
 			events.publishEvent(new RequestEvents.Closed(List.of(r.id()), me));
 			return;
 		}
@@ -135,7 +136,7 @@ public class ClanJoinService {
 		}
 		clans.addMember(clan.id(), r.fromUserId());
 		clans.insertTeamMember(r.teamId(), clan.id(), r.game(), r.fromUserId(), r.position(), r.tier());
-		joins.decide(r.id(), "ACCEPTED");
+		joins.decide(r.id(), RequestStatus.ACCEPTED);
 		events.publishEvent(new RequestEvents.Accepted(r.id(), me));
 		events.publishEvent(new RequestEvents.Closed(joins.closeOthersForGame(r.fromUserId(), r.game(), r.id()), me));
 	}
@@ -146,7 +147,7 @@ public class ClanJoinService {
 		List<TeamRow> teams = clans.teams(clan.id());
 		var add = new ArrayList<TeamRow>();
 		for (String game : r.interestGames()) {
-			TeamRow team = teams.stream().filter(t -> t.game().equals(game) && "ACTIVE".equals(t.status())).findFirst()
+			TeamRow team = teams.stream().filter(t -> t.game().equals(game) && t.status() == TeamStatus.ACTIVE).findFirst()
 				.orElse(null);
 			if (team == null || joins.inThisClanGame(clan.id(), user, game)) {
 				continue; // 그 사이 팀이 없어졌거나 이미 그 팀에 있음
@@ -164,7 +165,7 @@ public class ClanJoinService {
 			String tier = mainGame && profile.get().tier() != null ? profile.get().tier() : "";
 			clans.insertTeamMember(team.id(), clan.id(), team.game(), user, position, tier);
 		}
-		joins.decide(r.id(), "ACCEPTED");
+		joins.decide(r.id(), RequestStatus.ACCEPTED);
 		for (TeamRow team : add) {
 			events.publishEvent(new RequestEvents.Closed(joins.closeOthersForGame(user, team.game(), r.id()), null));
 		}
@@ -188,7 +189,7 @@ public class ClanJoinService {
 	/** 인증 클랜만 (심사 중 · 반려 · 없는 클랜은 404) */
 	private ClanRow approvedClan(String id) {
 		ClanRow c = clans.findById(uuid(id)).orElseThrow(ApiException::notFound);
-		if (!"APPROVED".equals(c.status())) {
+		if (c.status() != ClanStatus.APPROVED) {
 			throw ApiException.notFound();
 		}
 		return c;
