@@ -1,9 +1,10 @@
 package com.lftall.notification;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.HashMap;
@@ -173,11 +174,6 @@ public class NotificationRepository {
 		catch (RuntimeException e) {
 			return ZoneId.of("Asia/Seoul");
 		}
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		OffsetDateTime t = rs.getObject(column, OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
 	}
 
 }

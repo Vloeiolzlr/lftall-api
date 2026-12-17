@@ -1,10 +1,11 @@
 package com.lftall.board;
 
+import static com.lftall.common.db.Jdbc.instant;
+import static com.lftall.common.db.Jdbc.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -309,15 +310,6 @@ public class BoardRepository {
 	private static String str(ResultSet rs, String column) throws SQLException {
 		String v = rs.getString(column);
 		return v == null ? "" : v;
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		var t = rs.getObject(column, OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
-	}
-
-	private static OffsetDateTime ts(Instant at) {
-		return at == null ? null : at.atOffset(ZoneOffset.UTC);
 	}
 
 }

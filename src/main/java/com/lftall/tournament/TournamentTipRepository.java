@@ -1,9 +1,10 @@
 package com.lftall.tournament;
 
+import static com.lftall.common.db.Jdbc.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -102,11 +103,6 @@ public class TournamentTipRepository {
 				rs.getString("source_url"), rs.getString("game"), rs.getString("memo"), TipStatus.valueOf(rs.getString("status")),
 				rs.getObject("tournament_id", UUID.class), rs.getString("close_reason"), instant(rs, "created_at"),
 				instant(rs, "handled_at"));
-	}
-
-	private static Instant instant(ResultSet rs, String column) throws SQLException {
-		var t = rs.getObject(column, OffsetDateTime.class);
-		return t == null ? null : t.toInstant();
 	}
 
 }
