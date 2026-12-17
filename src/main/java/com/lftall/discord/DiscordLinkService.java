@@ -161,7 +161,7 @@ public class DiscordLinkService {
 						"디스코드로 로그인한 계정은 연결을 해제할 수 없습니다");
 			}
 			links.unlink(me);
-			Map<String, AlertPref> defaults = NotificationService.defaults(viewer.role().name());
+			Map<String, AlertPref> defaults = NotificationService.defaults(viewer.role());
 			var kinds = new ArrayList<String>(defaults.keySet());
 			List<Boolean> email = kinds.stream().map(k -> defaults.get(k).email()).toList();
 			links.dmOff(me, kinds, email);

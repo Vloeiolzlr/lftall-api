@@ -149,7 +149,7 @@ public class ManagedService {
 		ManagedOrgRef from = repo.lockManaged(orgId).orElseThrow(ApiException::notFound);
 		OrgAccount to = repo.findAccount(body.email().strip()).orElseThrow(() -> new ApiException(
 				HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "그 이메일로 가입한 회원이 없습니다"));
-		if (!"ORG".equals(to.role()) || to.orgId() == null) {
+		if (to.role() != User.Role.ORG || to.orgId() == null) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_ORG_ACCOUNT", "구단 계정에만 넘겨줄 수 있습니다");
 		}
 		if (to.status() != User.Status.ACTIVE) {
@@ -285,7 +285,7 @@ public class ManagedService {
 	public PlayerHandedOver handoverPlayer(Admin admin, UUID id, PlayerHandoverBody body, String ip) {
 		OrgAccount to = repo.findAccount(body.email().strip()).orElseThrow(() -> new ApiException(
 				HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "그 이메일로 가입한 회원이 없습니다"));
-		if (!"PLAYER".equals(to.role())) {
+		if (to.role() != User.Role.PLAYER) {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_PLAYER_ACCOUNT", "선수 계정에만 넘겨줄 수 있습니다");
 		}
 		if (to.status() != User.Status.ACTIVE) {

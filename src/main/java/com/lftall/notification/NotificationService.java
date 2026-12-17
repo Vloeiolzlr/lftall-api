@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.auth.User.Role;
 import com.lftall.common.Lang;
 import com.lftall.common.error.ApiException;
 import com.lftall.notification.DeliveryService.Extras;
@@ -89,20 +90,20 @@ public class NotificationService {
 	 * 예외: 구단 「공고 · 지원」 이메일은 켜짐 (#181, 2026-12-09) — 디스코드 미연결 구단은 새 지원자를 사이트 알림으로만 받아 놓쳤음.
 	 * 스위치를 한 번이라도 저장한 구단은 저장한 값 그대로 (alert_prefs 줄)
 	 */
-	static final Map<String, Map<String, AlertPref>> DEFAULTS = Map.of(
-			"PLAYER", ordered(
+	static final Map<Role, Map<String, AlertPref>> DEFAULTS = Map.of(
+			Role.PLAYER, ordered(
 					NotificationDtos.APPLY, new AlertPref(false, true),
 					NotificationDtos.RESULT, new AlertPref(false, true),
 					NotificationDtos.WAR, new AlertPref(false, true),
 					NotificationDtos.POSTING, new AlertPref(false, true),
 					NotificationDtos.NOTICE, new AlertPref(false, false),
 					NotificationDtos.REPORT, new AlertPref(false, false)),
-			"ORG", ordered(
+			Role.ORG, ordered(
 					NotificationDtos.POSTING, new AlertPref(true, true),
 					NotificationDtos.NOTICE, new AlertPref(false, false),
 					NotificationDtos.REPORT, new AlertPref(false, false)),
 			// 주최자 (#142) — 대회 알림 스위치는 대회 게시판 이슈에서 추가
-			"HOST", ordered(
+			Role.HOST, ordered(
 					NotificationDtos.NOTICE, new AlertPref(false, false),
 					NotificationDtos.REPORT, new AlertPref(false, false)));
 
@@ -212,15 +213,15 @@ public class NotificationService {
 		}
 		String loginMethod = a.hasPassword() ? "EMAIL" : a.google() ? "GOOGLE" : "DISCORD";
 		String roleLabel = switch (a.role()) {
-			case "ORG" -> a.orgName() == null ? "구단" : "구단 (" + a.orgName() + " 관리자)";
-			case "HOST" -> "주최자";
+			case ORG -> a.orgName() == null ? "구단" : "구단 (" + a.orgName() + " 관리자)";
+			case HOST -> "주최자";
 			default -> "선수";
 		};
 		DiscordLink discord = a.discordHandle() == null && a.discordLinkedAt() == null
 				? new DiscordLink(false, null, null, null)
 				: new DiscordLink(true, a.discordName(), a.discordHandle(), a.discordLinkedAt() == null ? null
 						: a.discordLinkedAt().atZone(NotificationRepository.zone(a.zone())).toLocalDate().toString());
-		return new AccountSettings(a.role(), loginMethod, a.email(), roleLabel, discord, alerts(me, a.role()), a.locale());
+		return new AccountSettings(a.role().name(), loginMethod, a.email(), roleLabel, discord, alerts(me, a.role()), a.locale());
 	}
 
 	/** PATCH /api/me/settings/locale { locale } (#161) — 웹이 언어 버튼 · 설정에서 부름. 이미 받은 알림은 그대로 */
@@ -237,7 +238,7 @@ public class NotificationService {
 	@Transactional
 	public void updateAlert(AuthSession viewer, AlertForm f) {
 		UUID me = requireLogin(viewer);
-		Map<String, AlertPref> defaults = DEFAULTS.get(viewer.role().name());
+		Map<String, AlertPref> defaults = DEFAULTS.get(viewer.role());
 		if (defaults == null) {
 			throw ApiException.notFound();
 		}
@@ -255,12 +256,12 @@ public class NotificationService {
 	}
 
 	/** 역할별 기본값 (관리자 등 없는 역할은 빈 값) — 디스코드 해제가 씀 */
-	public static Map<String, AlertPref> defaults(String role) {
+	public static Map<String, AlertPref> defaults(Role role) {
 		return DEFAULTS.getOrDefault(role, Map.of());
 	}
 
 	/** 이 회원의 종류별 스위치 (기본값 + 저장한 값) */
-	public Map<String, AlertPref> alerts(UUID userId, String role) {
+	public Map<String, AlertPref> alerts(UUID userId, Role role) {
 		Map<String, AlertPref> saved = notifications.prefs(userId);
 		var out = new LinkedHashMap<String, AlertPref>();
 		DEFAULTS.getOrDefault(role, Map.of()).forEach((k, v) -> out.put(k, saved.getOrDefault(k, v)));
@@ -268,7 +269,7 @@ public class NotificationService {
 	}
 
 	/** 여러 회원의 종류별 스위치 (기본값 + 저장한 값) — 회원 id → 역할 (관리자 회원 상세) */
-	public Map<UUID, Map<String, AlertPref>> alerts(Map<UUID, String> roles) {
+	public Map<UUID, Map<String, AlertPref>> alerts(Map<UUID, Role> roles) {
 		Map<UUID, Map<String, AlertPref>> saved = notifications.prefs(roles.keySet());
 		var out = new java.util.HashMap<UUID, Map<String, AlertPref>>();
 		roles.forEach((id, role) -> {

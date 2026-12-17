@@ -14,6 +14,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import com.lftall.admin.AdminEvents;
+import com.lftall.auth.User.Role;
 import com.lftall.common.Labels;
 import com.lftall.common.Lang;
 import com.lftall.notification.DeliveryService.Extras;
@@ -184,24 +185,24 @@ class AdminNotifications {
 	void memberRoleChanged(AdminEvents.MemberRoleChanged e) {
 		UUID userId = e.userId();
 		String label = e.label();
-		String role = e.role();
+		Role role = e.role();
 		String reason = e.reason();
 		UUID actor = e.actor();
 		String href = switch (role) {
-			case "PLAYER" -> "/me/profile";
-			case "ORG" -> "/me/org/edit";
+			case PLAYER -> "/me/profile";
+			case ORG -> "/me/org/edit";
 			default -> "/";
 		};
 		String en = switch (role) {
-			case "PLAYER" -> "Player";
-			case "ORG" -> "Team";
-			case "HOST" -> "Host";
+			case PLAYER -> "Player";
+			case ORG -> "Team";
+			case HOST -> "Host";
 			default -> label;
 		};
 		notifications.sendIn(List.of(userId), actor, NOTICE, href, "LFTALL 열기", rd -> rd.lang() == Lang.EN
 				? new Msg("Your account type changed to " + en,
 						"Log in again to use the " + en + " menu. Reason: " + reason)
-				: new Msg("회원 종류가 " + label + ("ORG".equals(role) ? "으로" : "로") + " 바뀌었어요",
+				: new Msg("회원 종류가 " + label + (role == Role.ORG ? "으로" : "로") + " 바뀌었어요",
 						"다시 로그인하면 " + label + " 메뉴로 이용할 수 있어요. 사유: " + reason),
 				Extras.ALWAYS);
 	}

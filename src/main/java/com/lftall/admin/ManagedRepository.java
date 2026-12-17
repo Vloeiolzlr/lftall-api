@@ -36,7 +36,7 @@ public class ManagedRepository {
 	}
 
 	/** 넘겨받을 구단 계정 + 그 구단. registered = 구단 정보를 등록함 (지역이 있음) */
-	public record OrgAccount(UUID userId, String role, User.Status status, UUID orgId, String orgName,
+	public record OrgAccount(UUID userId, User.Role role, User.Status status, UUID orgId, String orgName,
 			boolean registered, String discord, String email) {
 	}
 
@@ -94,7 +94,7 @@ public class ManagedRepository {
 				       o.discord, o.email AS org_email
 				  FROM users u LEFT JOIN orgs o ON o.owner_user_id = u.id
 				 WHERE u.email = ?""",
-				(rs, i) -> new OrgAccount(rs.getObject("id", UUID.class), rs.getString("role"),
+				(rs, i) -> new OrgAccount(rs.getObject("id", UUID.class), User.Role.valueOf(rs.getString("role")),
 						User.Status.valueOf(rs.getString("status")), rs.getObject("org_id", UUID.class), rs.getString("name"),
 						rs.getBoolean("registered"), rs.getString("discord"), rs.getString("org_email")),
 				email).stream().findFirst();
