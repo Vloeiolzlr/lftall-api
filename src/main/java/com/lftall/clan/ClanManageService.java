@@ -1,5 +1,8 @@
 package com.lftall.clan;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -333,15 +336,6 @@ public class ClanManageService {
 		return max(v, 30, "최소 티어(minTier)");
 	}
 
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException e) {
-			throw ApiException.notFound();
-		}
-	}
-
 	private static String need(String v, int maxLength, String name) {
 		String t = max(v, maxLength, name);
 		if (t == null) {
@@ -357,10 +351,6 @@ public class ClanManageService {
 			throw invalid(name + " 는 " + maxLength + "자까지입니다");
 		}
 		return t.isEmpty() ? null : t;
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 	private static ApiException notLeader(String message) {

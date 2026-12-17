@@ -1,5 +1,7 @@
 package com.lftall.admin;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -275,10 +277,6 @@ public class MemberService {
 
 	private static String memo(String memo) {
 		return memo == null || memo.isBlank() ? null : memo.strip();
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

@@ -1,7 +1,8 @@
 package com.lftall.tournament;
 
+import static com.lftall.common.Ids.uuid;
+
 import java.util.List;
-import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -85,10 +86,6 @@ public class TournamentAdminController {
 	public void delete(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody ReasonBody body, HttpServletRequest req) {
 		tournaments.delete(admins.current(me), uuid(id), body, req.getRemoteAddr());
-	}
-
-	private static UUID uuid(String id) {
-		return TournamentService.uuid(id);
 	}
 
 }

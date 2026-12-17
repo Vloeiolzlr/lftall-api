@@ -1,5 +1,7 @@
 package com.lftall.inbox;
 
+import static com.lftall.common.Ids.uuid;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -200,15 +202,6 @@ public class InboxService {
 			throw ApiException.unauthorized();
 		}
 		return viewer.userId();
-	}
-
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException e) {
-			throw ApiException.notFound();
-		}
 	}
 
 }

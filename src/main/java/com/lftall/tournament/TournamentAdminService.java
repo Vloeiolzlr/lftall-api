@@ -78,7 +78,7 @@ public class TournamentAdminService {
 	public List<AdminTournament> list(String status) {
 		String s = status == null || status.isBlank() ? null : status.strip().toUpperCase(Locale.ROOT);
 		if (s != null && !List.of("PENDING", "APPROVED", "REJECTED", "EDITED", "HIDDEN").contains(s)) {
-			throw TournamentService.invalid("status 는 PENDING · APPROVED · REJECTED · EDITED · HIDDEN 중 하나입니다");
+			throw ApiException.invalid("status 는 PENDING · APPROVED · REJECTED · EDITED · HIDDEN 중 하나입니다");
 		}
 		Instant now = Instant.now();
 		return repo.adminList(s, LIST_LIMIT).stream().map(r -> map(r, now)).toList();

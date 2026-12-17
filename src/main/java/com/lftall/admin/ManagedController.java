@@ -1,7 +1,8 @@
 package com.lftall.admin;
 
+import static com.lftall.common.Ids.uuid;
+
 import java.util.List;
-import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -209,15 +210,6 @@ public class ManagedController {
 	public PlayerHandedOver handoverPlayer(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody PlayerHandoverBody body, HttpServletRequest req) {
 		return managed.handoverPlayer(admins.current(me), uuid(id), body, req.getRemoteAddr());
-	}
-
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException e) {
-			throw ApiException.notFound();
-		}
 	}
 
 }

@@ -1,5 +1,7 @@
 package com.lftall.player;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Year;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -38,7 +40,7 @@ import com.lftall.player.PlayerDtos.SubTier;
 import com.lftall.player.PlayerDtos.TeamHistoryEntry;
 import com.lftall.player.PlayerRepository.PlayerData;
 import com.lftall.upload.FileStorage;
-import com.lftall.site.AdminIps;
+import com.lftall.site.ViewCounter;
 import com.lftall.translate.TranslationRepository.Target;
 import com.lftall.translate.TranslationService;
 
@@ -65,14 +67,14 @@ public class PlayerService {
 	private static final int MIN_AGE = 14; // 대신 등록할 수 있는 나이 (14세 미만은 법정대리인 동의 필요)
 
 	private final PlayerRepository players;
-	private final AdminIps adminIps;
+	private final ViewCounter viewCounter;
 	private final CharacterRepository characters;
 	private final FileStorage storage;
 	private final TranslationService translations;
 
 	public PlayerService(PlayerRepository players, CharacterRepository characters, FileStorage storage,
-			AdminIps adminIps, TranslationService translations) {
-		this.adminIps = adminIps;
+			ViewCounter viewCounter, TranslationService translations) {
+		this.viewCounter = viewCounter;
 		this.translations = translations;
 		this.players = players;
 		this.characters = characters;
@@ -139,8 +141,7 @@ public class PlayerService {
 		if (p.hiddenAt != null && !owner) {
 			throw ApiException.notFound();
 		}
-		if (!owner && !adminIps.skip(viewer)) { // 관리자 계정 · IP 는 안 셈 (#195)
-			players.addView(p.id);
+		if (viewCounter.count(viewer, owner, () -> players.addView(p.id))) {
 			p.views++;
 		}
 		return toProfile(p, viewer, owner);
@@ -632,10 +633,6 @@ public class PlayerService {
 		if (v != null && v.length() > maxLength) {
 			throw invalid(name + " 는 " + maxLength + "자까지입니다");
 		}
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 	static ApiException adminImageDeleteOnly() {

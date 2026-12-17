@@ -1,5 +1,7 @@
 package com.lftall.org;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -441,10 +443,6 @@ public class OrgService {
 		}
 		String t = v.strip();
 		return t.isEmpty() ? null : t;
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 	private static ApiException invalidUpload(String message) {

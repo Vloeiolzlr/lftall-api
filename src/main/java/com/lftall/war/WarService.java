@@ -1,5 +1,8 @@
 package com.lftall.war;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -434,21 +437,8 @@ public class WarService {
 		};
 	}
 
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException e) {
-			throw ApiException.notFound();
-		}
-	}
-
 	private static ApiException lineupInvalid(String message) {
 		return new ApiException(HttpStatus.BAD_REQUEST, "LINEUP_INVALID", message);
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

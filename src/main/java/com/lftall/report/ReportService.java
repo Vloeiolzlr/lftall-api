@@ -1,5 +1,7 @@
 package com.lftall.report;
 
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -102,10 +104,6 @@ public class ReportService {
 		catch (IllegalArgumentException e) {
 			return null;
 		}
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

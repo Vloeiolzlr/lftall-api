@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.lftall.admin.AdminService;
 import com.lftall.auth.SessionService.AuthSession;
+import com.lftall.common.Ids;
 import com.lftall.tournament.TournamentAdminService.ReasonBody;
 import com.lftall.tournament.TournamentDtos.Created;
 import com.lftall.tournament.TournamentDtos.MyTip;
@@ -64,7 +65,7 @@ public class TournamentTipController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void close(@AuthenticationPrincipal AuthSession me, @PathVariable String id,
 			@Valid @RequestBody ReasonBody body, HttpServletRequest req) {
-		tips.close(admins.current(me), TournamentService.uuid(id), body, req.getRemoteAddr());
+		tips.close(admins.current(me), Ids.uuid(id), body, req.getRemoteAddr());
 	}
 
 }

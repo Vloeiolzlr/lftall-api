@@ -1,5 +1,8 @@
 package com.lftall.clan;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -44,7 +47,7 @@ import com.lftall.common.error.ApiException;
 import com.lftall.common.text.RichText;
 import com.lftall.inbox.RequestEvents;
 import com.lftall.upload.FileStorage;
-import com.lftall.site.AdminIps;
+import com.lftall.site.ViewCounter;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -83,7 +86,7 @@ public class RecruitService {
 	private static final String MANAGED = "MANAGED";
 
 	private final RecruitRepository recruits;
-	private final AdminIps adminIps;
+	private final ViewCounter viewCounter;
 	private final ClanRepository clans;
 	private final ClanManageRepository manage;
 	private final JoinRequestRepository joins;
@@ -93,8 +96,8 @@ public class RecruitService {
 
 	public RecruitService(RecruitRepository recruits, ClanRepository clans, ClanManageRepository manage,
 			JoinRequestRepository joins, FileStorage storage,
-					ApplicationEventPublisher events, JsonMapper json, AdminIps adminIps) {
-		this.adminIps = adminIps;
+					ApplicationEventPublisher events, JsonMapper json, ViewCounter viewCounter) {
+		this.viewCounter = viewCounter;
 		this.recruits = recruits;
 		this.json = json;
 		this.events = events;
@@ -218,8 +221,7 @@ public class RecruitService {
 			throw ApiException.notFound();
 		}
 		long views = r.views();
-		if (!owner && !adminIps.skip(viewer)) { // 관리자 계정 · IP 는 안 셈 (#195)
-			recruits.incrementViews(r.id());
+		if (viewCounter.count(viewer, owner, () -> recruits.incrementViews(r.id()))) {
 			views++;
 		}
 		boolean pending = viewer != null && recruits.joinPending(r.id(), viewer.userId());
@@ -558,21 +560,8 @@ public class RecruitService {
 		};
 	}
 
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException e) {
-			throw ApiException.notFound();
-		}
-	}
-
 	private static boolean blank(String v) {
 		return v == null || v.isBlank();
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }

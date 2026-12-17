@@ -1,5 +1,8 @@
 package com.lftall.posting;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -43,7 +46,7 @@ import com.lftall.posting.PostingRepository.MatchTarget;
 import com.lftall.posting.PostingRepository.OrgData;
 import com.lftall.posting.PostingRepository.PostingData;
 import com.lftall.upload.FileStorage;
-import com.lftall.site.AdminIps;
+import com.lftall.site.ViewCounter;
 import com.lftall.translate.TranslationRepository.Target;
 import com.lftall.translate.TranslationService;
 
@@ -79,12 +82,12 @@ public class PostingService {
 	private final PostingRepository postings;
 	private final FileStorage storage;
 	private final JsonMapper json;
-	private final AdminIps adminIps;
+	private final ViewCounter viewCounter;
 	private final TranslationService translations;
 
-	public PostingService(PostingRepository postings, FileStorage storage, JsonMapper json, AdminIps adminIps,
+	public PostingService(PostingRepository postings, FileStorage storage, JsonMapper json, ViewCounter viewCounter,
 			TranslationService translations) {
-		this.adminIps = adminIps;
+		this.viewCounter = viewCounter;
 		this.translations = translations;
 		this.postings = postings;
 		this.storage = storage;
@@ -231,8 +234,7 @@ public class PostingService {
 		if ((p.hiddenAt != null || org.hiddenAt() != null) && !owner) {
 			throw ApiException.notFound();
 		}
-		if (!owner && !adminIps.skip(viewer)) { // 관리자 계정 · IP 는 안 셈 (#195)
-			postings.addView(p.id);
+		if (viewCounter.count(viewer, owner, () -> postings.addView(p.id))) {
 			p.views++;
 		}
 		return detail(p, org, viewer != null);
@@ -531,15 +533,6 @@ public class PostingService {
 				j.deadline(), j.createdAt(), j.views(), s.count(), s.hasNew());
 	}
 
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException e) {
-			throw ApiException.notFound();
-		}
-	}
-
 	private static String game(String v) {
 		return Game.parse(v).orElseThrow(() -> invalid("게임(game)을 확인해 주세요")).name();
 	}
@@ -598,10 +591,6 @@ public class PostingService {
 
 	private static boolean blank(String v) {
 		return v == null || v.isBlank();
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 	private static ApiException notOrg() {

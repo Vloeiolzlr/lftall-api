@@ -1,5 +1,8 @@
 package com.lftall.clan;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -133,19 +136,6 @@ public class ClanDivisionService {
 			out.add(team);
 		}
 		return out;
-	}
-
-	private static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException | NullPointerException e) {
-			throw ApiException.notFound();
-		}
-	}
-
-	private static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 	private static ApiException reviewPending() {
