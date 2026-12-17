@@ -1,15 +1,12 @@
 package com.lftall.auth;
 
 import java.security.SecureRandom;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,28 +28,22 @@ public class OAuthSignupService {
 			String name, String handle, User.Role role) {
 	}
 
-	private final JdbcTemplate jdbc;
+	private final OAuthSignupRepository signups;
 
-	public OAuthSignupService(JdbcTemplate jdbc) {
-		this.jdbc = jdbc;
+	public OAuthSignupService(OAuthSignupRepository signups) {
+		this.signups = signups;
 	}
 
 	/** 대기 줄을 만들고 쿠키에 넣을 토큰(원본)을 돌려줌. 같은 소셜 계정의 예전 대기 줄은 지움 */
 	@Transactional
 	public String create(OAuthLoginHandler.Profile p, User.Role role) {
-		jdbc.update("DELETE FROM oauth_signups WHERE provider = ? AND provider_user_id = ?", p.provider(),
-				p.providerUserId());
+		signups.deleteByAccount(p.provider(), p.providerUserId());
 		byte[] bytes = new byte[32];
 		RANDOM.nextBytes(bytes);
 		String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 		Instant now = Instant.now();
-		jdbc.update("""
-				INSERT INTO oauth_signups
-				  (token_hash, provider, provider_user_id, email, email_verified, name, handle, role, created_at, expires_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-				""", SessionService.hash(token), p.provider(), p.providerUserId(), p.email(), p.emailVerified(),
-				p.name(), p.handle(), role == null || role == User.Role.ADMIN ? null : role.name(),
-				Timestamp.from(now), Timestamp.from(now.plus(TTL)));
+		signups.insert(SessionService.hash(token), p, role == null || role == User.Role.ADMIN ? null : role.name(), now,
+				now.plus(TTL));
 		return token;
 	}
 
@@ -62,28 +53,19 @@ public class OAuthSignupService {
 		if (token == null || token.isBlank() || token.length() > 100) {
 			return Optional.empty();
 		}
-		List<Pending> rows = jdbc.query("""
-				SELECT id, provider, provider_user_id, email, email_verified, name, handle, role
-				  FROM oauth_signups
-				 WHERE token_hash = ? AND expires_at > now()
-				""", (rs, i) -> new Pending(rs.getObject("id", UUID.class), rs.getString("provider"),
-				rs.getString("provider_user_id"), rs.getString("email"), rs.getBoolean("email_verified"),
-				rs.getString("name"), rs.getString("handle"),
-				rs.getString("role") == null ? null : User.Role.valueOf(rs.getString("role"))),
-				SessionService.hash(token));
-		return rows.stream().findFirst();
+		return signups.find(SessionService.hash(token));
 	}
 
 	/** 가입이 끝나면 지움 */
 	@Transactional
 	public void delete(UUID id) {
-		jdbc.update("DELETE FROM oauth_signups WHERE id = ?", id);
+		signups.delete(id);
 	}
 
 	/** 30분 지난 줄 정리 (SessionPurgeJob) */
 	@Transactional
 	public int purgeExpired() {
-		return jdbc.update("DELETE FROM oauth_signups WHERE expires_at <= now()");
+		return signups.deleteExpired();
 	}
 
 }

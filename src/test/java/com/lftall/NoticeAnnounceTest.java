@@ -15,6 +15,7 @@ import com.lftall.discord.DiscordClient;
 import com.lftall.discord.FakeDiscordClient;
 import com.lftall.discord.FakeDiscordClient.SentDm;
 import com.lftall.site.NoticeAnnounceJob;
+import com.lftall.site.NoticeRepository;
 
 // 사이트 공지 → 공식 디스코드 #📣-공지 채널: 올림 · 두 번 안 올림 · 임시저장 · 예약 · 종료 · 하루 지난 공지 제외 · 실패하면 다시
 @SpringBootTest(properties = "lftall.discord.notice-channel-id=1560000000000000002")
@@ -23,6 +24,9 @@ class NoticeAnnounceTest {
 
 	@Autowired
 	JdbcTemplate jdbc;
+
+	@Autowired
+	NoticeRepository repo;
 
 	@Autowired
 	DiscordClient discord;
@@ -63,7 +67,7 @@ class NoticeAnnounceTest {
 	@Test
 	void 디스코드가_안_되면_다음_차례에_다시() {
 		UUID id = notice("재시도공지 업데이트", "UPDATE", "PUBLISHED", "now()", "ALL", "짧은 본문");
-		var failing = new NoticeAnnounceJob(jdbc, discord, "1560000000000000500", "http://localhost:3000");
+		var failing = new NoticeAnnounceJob(repo, discord, "1560000000000000500", "http://localhost:3000");
 		failing.announce();
 		assertThat(jdbc.queryForObject("SELECT discord_posted_at IS NULL FROM notices WHERE id = ?", Boolean.class, id))
 				.isTrue();

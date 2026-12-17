@@ -1,18 +1,15 @@
 package com.lftall.auth;
 
 import java.security.SecureRandom;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
-import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,16 +40,16 @@ public class PasswordResetService {
 	private final UserRepository users;
 	private final SessionService sessions;
 	private final PasswordEncoder encoder;
-	private final JdbcTemplate jdbc;
+	private final PasswordResetRepository resets;
 	private final Mailer mailer;
 	private final String webUrl;
 
 	public PasswordResetService(UserRepository users, SessionService sessions, PasswordEncoder encoder,
-			JdbcTemplate jdbc, Mailer mailer, @Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
+			PasswordResetRepository resets, Mailer mailer, @Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
 		this.users = users;
 		this.sessions = sessions;
 		this.encoder = encoder;
-		this.jdbc = jdbc;
+		this.resets = resets;
 		this.mailer = mailer;
 		this.webUrl = webUrl;
 	}
@@ -65,16 +62,12 @@ public class PasswordResetService {
 			return;
 		}
 		Instant now = Instant.now();
-		Integer recent = jdbc.queryForObject(
-				"SELECT count(*) FROM password_resets WHERE user_id = ? AND created_at > ?", Integer.class,
-				user.getId(), Timestamp.from(now.minus(RESEND_AFTER)));
-		if (recent != null && recent > 0) {
+		if (resets.countSince(user.getId(), now.minus(RESEND_AFTER)) > 0) {
 			return; // 버튼 연타 · 남의 메일함 폭탄 막기
 		}
-		jdbc.update("DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL", user.getId()); // 예전 링크는 무효
+		resets.deleteUnused(user.getId()); // 예전 링크는 무효
 		String token = newToken();
-		jdbc.update("INSERT INTO password_resets (user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?)",
-				user.getId(), SessionService.hash(token), Timestamp.from(now), Timestamp.from(now.plus(TTL)));
+		resets.insert(user.getId(), SessionService.hash(token), now, now.plus(TTL));
 		try {
 			mailer.send(mail(user, token));
 		}
@@ -85,32 +78,17 @@ public class PasswordResetService {
 
 	@Transactional
 	public void reset(String token, String password) {
-		List<Row> rows = token.length() > 100 ? List.of() : jdbc.query("""
-				SELECT r.id, r.user_id
-				  FROM password_resets r
-				  JOIN users u ON u.id = r.user_id
-				 WHERE r.token_hash = ?
-				   AND r.used_at IS NULL
-				   AND r.expires_at > now()
-				   AND u.role <> 'ADMIN'
-				   AND u.status IN ('ACTIVE', 'SUSPENDED')
-				   FOR UPDATE OF r
-				""", (rs, i) -> new Row(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
-				SessionService.hash(token.strip()));
+		var rows = token.length() > 100 ? List.<PasswordResetRepository.Row>of()
+				: resets.usable(SessionService.hash(token.strip()));
 		if (rows.isEmpty()) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "RESET_LINK_INVALID",
 					"링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요");
 		}
-		Row r = rows.getFirst();
-		// 메일 링크를 연 것 = 이메일 주인 확인 (#104)
-		jdbc.update("UPDATE users SET password_hash = ?, email_verified_at = coalesce(email_verified_at, now()) WHERE id = ?",
-				encoder.encode(password), r.userId());
-		jdbc.update("UPDATE password_resets SET used_at = now() WHERE id = ?", r.id());
-		jdbc.update("DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL", r.userId());
+		var r = rows.getFirst();
+		resets.setPassword(r.userId(), encoder.encode(password)); // 메일 링크를 연 것 = 이메일 주인 확인 (#104)
+		resets.markUsed(r.id());
+		resets.deleteUnused(r.userId());
 		sessions.revokeAll(r.userId());
-	}
-
-	private record Row(UUID id, UUID userId) {
 	}
 
 	private Mail mail(User user, String token) {

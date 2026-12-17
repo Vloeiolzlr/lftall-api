@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import com.lftall.auth.SessionService.AuthSession;
@@ -51,7 +50,7 @@ public class VisitService {
 
 	private static final int MAX_PATH = 200;
 
-	private final JdbcTemplate jdbc;
+	private final VisitRepository visits;
 	private final SecureRandom random = new SecureRandom();
 
 	/** 오늘 무작위 값 (날짜가 바뀌면 다시 읽음) */
@@ -63,8 +62,8 @@ public class VisitService {
 	private record Salt(LocalDate day, byte[] value) {
 	}
 
-	public VisitService(JdbcTemplate jdbc) {
-		this.jdbc = jdbc;
+	public VisitService(VisitRepository visits) {
+		this.visits = visits;
 	}
 
 	/** 센 경우 true (봇 · 관리자 화면은 false) */
@@ -74,9 +73,7 @@ public class VisitService {
 		}
 		LocalDate today = LocalDate.now(OFFICE);
 		byte[] visitor = sha256(saltOf(today), (ip == null ? "" : ip) + "\n" + userAgent);
-		jdbc.update("""
-				INSERT INTO site_visits (day, visitor) VALUES (?, ?)
-				ON CONFLICT (day, visitor) DO UPDATE SET views = site_visits.views + 1""", today, visitor);
+		visits.countVisit(today, visitor);
 		return true;
 	}
 
@@ -103,10 +100,7 @@ public class VisitService {
 		}
 		UUID vid = parseUuid(req.vid());
 		byte[] visitor = vid == null ? null : sha256(visitorKey(), vid.toString());
-		jdbc.update("""
-				INSERT INTO site_pageviews (tab, seq, path, event, ref_host, locale, logged_in, visitor)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-				tab, seq, page.path(), event, refHost(req.ref()), page.locale(), me != null, visitor);
+		visits.insertPageview(tab, seq, page.path(), event, refHost(req.ref()), page.locale(), me != null, visitor);
 		return true;
 	}
 
@@ -167,9 +161,9 @@ public class VisitService {
 	/** 지난 날 무작위 값 · 오래된 방문 기록 삭제 [값, 기록] */
 	public int[] purge() {
 		LocalDate today = LocalDate.now(OFFICE);
-		int salts = jdbc.update("DELETE FROM site_visit_salts WHERE day < ?", today);
-		int visits = jdbc.update("DELETE FROM site_visits WHERE day < ?", today.minusDays(KEEP_DAYS));
-		return new int[] { salts, visits };
+		int salts = visits.deleteSaltsBefore(today);
+		int old = visits.deleteVisitsBefore(today.minusDays(KEEP_DAYS));
+		return new int[] { salts, old };
 	}
 
 	private static boolean isBot(String userAgent) {
@@ -205,8 +199,7 @@ public class VisitService {
 		}
 		byte[] fresh = new byte[32];
 		random.nextBytes(fresh);
-		jdbc.update("INSERT INTO site_visit_salts (day, salt) VALUES (?, ?) ON CONFLICT (day) DO NOTHING", day, fresh);
-		byte[] value = jdbc.queryForObject("SELECT salt FROM site_visit_salts WHERE day = ?", byte[].class, day);
+		byte[] value = visits.salt(day, fresh);
 		salt = new Salt(day, value);
 		return value;
 	}
@@ -219,8 +212,7 @@ public class VisitService {
 		}
 		byte[] fresh = new byte[32];
 		random.nextBytes(fresh);
-		jdbc.update("INSERT INTO site_visitor_key (id, key) VALUES (1, ?) ON CONFLICT (id) DO NOTHING", fresh);
-		k = jdbc.queryForObject("SELECT key FROM site_visitor_key WHERE id = 1", byte[].class);
+		k = visits.visitorKey(fresh);
 		visitorKey = k;
 		return k;
 	}

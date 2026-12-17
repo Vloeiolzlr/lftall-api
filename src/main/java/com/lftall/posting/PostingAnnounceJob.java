@@ -1,7 +1,5 @@
 package com.lftall.posting;
 
-import java.sql.Date;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -10,7 +8,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -46,15 +43,15 @@ public class PostingAnnounceJob {
 			LocalDate deadline, Instant createdAt) {
 	}
 
-	private final JdbcTemplate jdbc;
+	private final PostingRepository postings;
 	private final DiscordClient discord;
 	private final String channelId;
 	private final String webUrl;
 
-	public PostingAnnounceJob(JdbcTemplate jdbc, DiscordClient discord,
+	public PostingAnnounceJob(PostingRepository postings, DiscordClient discord,
 			@Value("${lftall.discord.new-posting-channel-id:}") String channelId,
 			@Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
-		this.jdbc = jdbc;
+		this.postings = postings;
 		this.discord = discord;
 		this.channelId = channelId == null || channelId.isBlank() ? null : channelId.trim();
 		this.webUrl = webUrl;
@@ -75,7 +72,7 @@ public class PostingAnnounceJob {
 			return 0;
 		}
 		int posted = 0;
-		for (Row r : due()) {
+		for (Row r : postings.announceDue(BATCH)) {
 			try {
 				discord.sendToChannel(channelId, message(r));
 			}
@@ -83,28 +80,10 @@ public class PostingAnnounceJob {
 				log.warn("새 공고 디스코드 채널 올리기 실패 (다음 차례에 다시): {}", e.getMessage());
 				break;
 			}
-			jdbc.update("UPDATE postings SET discord_posted_at = now() WHERE id = ?", r.id());
+			postings.markAnnounced(r.id());
 			posted++;
 		}
 		return posted;
-	}
-
-	private List<Row> due() {
-		return jdbc.query("""
-				SELECT p.id, p.title, o.name AS org, o.verified, o.managed, p.kind, p.game,
-				       array_to_string(p.positions, ' · ') AS position, p.required_tier, p.employment_type, p.level, p.region, p.deadline, p.created_at
-				  FROM postings p JOIN orgs o ON o.id = p.org_id
-				 WHERE p.discord_posted_at IS NULL AND p.status = 'OPEN' AND p.hidden_at IS NULL
-				   AND p.created_at > now() - interval '1 day'
-				 ORDER BY p.created_at
-				 LIMIT ?""", (rs, i) -> {
-			Date d = rs.getDate("deadline");
-			Timestamp at = rs.getTimestamp("created_at");
-			return new Row(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("org"),
-					rs.getBoolean("verified"), rs.getBoolean("managed"), PostingKind.valueOf(rs.getString("kind")), rs.getString("game"),
-					rs.getString("position"), rs.getString("required_tier"), rs.getString("employment_type"),
-					rs.getString("level"), rs.getString("region"), d == null ? null : d.toLocalDate(), at.toInstant());
-		}, BATCH);
 	}
 
 	/**

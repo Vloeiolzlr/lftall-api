@@ -1,16 +1,18 @@
 package com.lftall.org;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.lftall.upload.FileStorage;
+import com.lftall.upload.UploadRepository;
+import com.lftall.upload.UploadRepository.Due;
 
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
@@ -32,24 +34,12 @@ public class VerifyDocPurgeJob {
 	/** 한 번에 지우는 최대 개수 — 남으면 다음 날 이어서 */
 	private static final int BATCH = 500;
 
-	/** 지울 때가 된 서류 (uploads u) */
-	private static final String DUE = """
-			u.purpose = 'VERIFY_DOC'
-			   AND u.created_at < now() - interval '30 days'
-			   AND NOT EXISTS (
-			         SELECT 1
-			           FROM org_verification_docs d
-			           JOIN org_verifications v ON v.id = d.verification_id
-			          WHERE d.upload_id = u.id
-			            AND (v.decided_at IS NULL OR v.decided_at > now() - interval '30 days'))
-			""";
-
-	private final JdbcTemplate jdbc;
+	private final UploadRepository uploads;
 	private final FileStorage storage;
 	private final TransactionTemplate tx;
 
-	public VerifyDocPurgeJob(JdbcTemplate jdbc, FileStorage storage, TransactionTemplate tx) {
-		this.jdbc = jdbc;
+	public VerifyDocPurgeJob(UploadRepository uploads, FileStorage storage, TransactionTemplate tx) {
+		this.uploads = uploads;
 		this.storage = storage;
 		this.tx = tx;
 	}
@@ -65,8 +55,7 @@ public class VerifyDocPurgeJob {
 
 	/** 지운 서류 수 (테스트에서 직접 부름) */
 	public int purgeDue() {
-		List<UUID> due = jdbc.queryForList("SELECT u.id FROM uploads u WHERE " + DUE + " ORDER BY u.created_at LIMIT ?",
-				UUID.class, BATCH);
+		List<UUID> due = uploads.dueIds(Due.VERIFY_DOC, BATCH);
 		int purged = 0;
 		for (UUID id : due) {
 			try {
@@ -80,14 +69,13 @@ public class VerifyDocPurgeJob {
 
 	/** 한 건 — 업로드 줄을 잠그고 다시 확인 (그 사이 재제출에 다시 쓰였으면 남김) → 파일 → 줄 삭제 */
 	private int purgeOne(UUID id) {
-		List<String> key = jdbc.queryForList(
-				"SELECT u.storage_key FROM uploads u WHERE u.id = ? AND " + DUE + " FOR UPDATE OF u", String.class, id);
+		Optional<String> key = uploads.lockIfDue(Due.VERIFY_DOC, id);
 		if (key.isEmpty()) {
 			return 0;
 		}
-		storage.delete(true, key.getFirst()); // 실패하면 예외 → 줄 삭제도 롤백
-		jdbc.update("DELETE FROM org_verification_docs WHERE upload_id = ?", id);
-		return jdbc.update("DELETE FROM uploads WHERE id = ?", id);
+		storage.delete(true, key.get()); // 실패하면 예외 → 줄 삭제도 롤백
+		uploads.deleteVerifyDocLinks(id);
+		return uploads.delete(id);
 	}
 
 }

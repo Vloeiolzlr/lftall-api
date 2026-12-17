@@ -5,6 +5,7 @@ import static com.lftall.common.db.Jdbc.ts;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -207,6 +208,27 @@ public class NoticeRepository {
 				instant(rs, "start_at"), instant(rs, "end_at"), NoticeStatus.valueOf(rs.getString("status")), rs.getBoolean("mail"),
 				rs.getBoolean("dm"), rs.getString("audience"), instant(rs, "sent_at"), rs.getBoolean("send_pending"),
 				instant(rs, "published_at"), instant(rs, "updated_at"));
+	}
+
+	// ─────────── 디스코드 채널 공지 (#217) ───────────
+
+	/** 디스코드 채널에 아직 안 올린 게시된 공지 (하루 안), 오래된 것부터 limit 개 — NoticeAnnounceJob */
+	public List<NoticeAnnounceJob.Row> announceDue(int limit) {
+		return jdbc.query("""
+				SELECT id, kind, title, body, audience, published_at FROM notices
+				 WHERE discord_posted_at IS NULL AND status = 'PUBLISHED'
+				   AND published_at > now() - interval '1 day'
+				 ORDER BY published_at
+				 LIMIT ?""", (rs, i) -> {
+			Timestamp at = rs.getTimestamp("published_at");
+			return new NoticeAnnounceJob.Row(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("title"),
+					rs.getString("body"), rs.getString("audience"), at.toInstant());
+		}, limit);
+	}
+
+	/** 디스코드 채널에 올렸다고 표시 */
+	public void markAnnounced(UUID id) {
+		jdbc.update("UPDATE notices SET discord_posted_at = now() WHERE id = ?", id);
 	}
 
 }

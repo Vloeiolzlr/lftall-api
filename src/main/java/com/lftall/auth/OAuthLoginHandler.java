@@ -1,14 +1,13 @@
 package com.lftall.auth;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,7 +49,7 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 	private final SessionService sessions;
 	private final AuthCookies cookies;
 	private final OAuthCookieRepository oauthCookies;
-	private final JdbcTemplate jdbc;
+	private final AccountRepository accounts;
 	private final TransactionTemplate tx;
 	private final String webOrigin;
 	private final OAuth2AuthorizedClientService clients;
@@ -58,7 +57,7 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 	private final OAuthSignupService signups;
 
 	public OAuthLoginHandler(UserRepository users, SessionService sessions, AuthCookies cookies,
-			OAuthCookieRepository oauthCookies, JdbcTemplate jdbc, TransactionTemplate tx, String webOrigin,
+			OAuthCookieRepository oauthCookies, AccountRepository accounts, TransactionTemplate tx, String webOrigin,
 			OAuth2AuthorizedClientService clients, DiscordLinkService discord, OAuthSignupService signups) {
 		this.signups = signups;
 		this.clients = clients;
@@ -67,7 +66,7 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 		this.sessions = sessions;
 		this.cookies = cookies;
 		this.oauthCookies = oauthCookies;
-		this.jdbc = jdbc;
+		this.accounts = accounts;
 		this.tx = tx;
 		this.webOrigin = webOrigin;
 	}
@@ -119,13 +118,10 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 	/** 이미 연결된 회원 · 같은 이메일 회원(연결). 처음 보는 사람이면 null → 가입 대기 (#154) */
 	User findExisting(Profile p) {
 		// 1) 이미 연결된 계정
-		List<UUID> linked = jdbc.queryForList(
-				"SELECT user_id FROM user_identities WHERE provider = ? AND provider_user_id = ?", UUID.class,
-				p.provider(), p.providerUserId());
-		if (!linked.isEmpty()) {
-			jdbc.update("UPDATE user_identities SET handle = ?, display_name = ? WHERE provider = ? AND provider_user_id = ?",
-					p.handle(), p.name(), p.provider(), p.providerUserId());
-			return users.findById(linked.getFirst()).orElseThrow();
+		Optional<UUID> linked = accounts.linkedUser(p.provider(), p.providerUserId());
+		if (linked.isPresent()) {
+			accounts.updateIdentity(p.provider(), p.providerUserId(), p.handle(), p.name());
+			return users.findById(linked.get()).orElseThrow();
 		}
 		if (p.email() == null || p.email().isBlank()) {
 			throw new ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "OAUTH_EMAIL_REQUIRED",
@@ -141,19 +137,14 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 				throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "OAUTH_EMAIL_UNVERIFIED",
 						"이미 가입된 이메일입니다. 이메일로 로그인해 주세요");
 			}
-			List<String> already = jdbc.queryForList(
-					"SELECT provider_user_id FROM user_identities WHERE user_id = ? AND provider = ?", String.class,
-					user.getId(), p.provider());
-			if (!already.isEmpty()) { // 이 회원에 다른 구글 · 디스코드 계정이 이미 연결됨
+			if (accounts.hasIdentity(user.getId(), p.provider())) { // 이 회원에 다른 구글 · 디스코드 계정이 이미 연결됨
 				throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "OAUTH_ALREADY_LINKED",
 						"이 회원에는 다른 계정이 이미 연결돼 있습니다");
 			}
 			// 이메일 인증 안 된 비밀번호 계정 (#104) — 남이 이 이메일로 먼저 가입해 둔 것일 수 있음.
 			// 구글 · 디스코드가 이메일 주인을 확인했으니 주인에게 주고, 먼저 만든 비밀번호 · 로그인은 모두 끊음
 			// (주인이 비밀번호를 쓰려면 비밀번호 찾기로 새로 만듦)
-			int taken = jdbc.update("""
-					UPDATE users SET password_hash = NULL, email_verified_at = now()
-					 WHERE id = ? AND email_verified_at IS NULL""", user.getId());
+			int taken = accounts.takeOverUnverified(user.getId());
 			if (taken > 0) {
 				sessions.revokeAll(user.getId());
 			}
@@ -161,10 +152,7 @@ public class OAuthLoginHandler implements AuthenticationSuccessHandler, Authenti
 		else {
 			return null; // 3) 처음 → 가입 대기 (#154). 계정 · 연결은 POST /api/auth/oauth/signup 에서
 		}
-		jdbc.update("""
-				INSERT INTO user_identities (user_id, provider, provider_user_id, handle, display_name)
-				VALUES (?, ?, ?, ?, ?)
-				""", user.getId(), p.provider(), p.providerUserId(), p.handle(), p.name());
+		accounts.insertIdentity(user.getId(), p.provider(), p.providerUserId(), p.handle(), p.name());
 		return user;
 	}
 

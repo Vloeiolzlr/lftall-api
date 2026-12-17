@@ -296,7 +296,7 @@
 - prod 로 켤 때 `ProdSettingsCheck` 가 DB 연결 전에 확인 → 빈 환경 변수 · 32글자보다 짧은 `OAUTH_COOKIE_SECRET` · `ADMIN_TOTP_KEY` (로컬 기본값도 안 됨) · `https://` 가 아닌 `WEB_URL` · `API_URL` · `STORAGE_PUBLIC_BASE_URL` 이면 이름을 모두 적고 시작 실패 (값은 안 찍음)
 - 프록시 뒤 IP: `server.forward-headers-strategy: native` — 내부 주소(127 · 10 · 172.16~31 · 192.168)에서 온 `X-Forwarded-For` · `-Proto` 만 믿음 → 처리 기록 IP 가 실제 사용자 IP, OAuth `{baseUrl}` 이 `https://api.lftall.com`
 - 운영 OAuth 콜백 (각 콘솔에 등록): `https://api.lftall.com/login/oauth2/code/google` · `…/discord` · 디스코드 연결 `https://api.lftall.com/api/me/discord/callback` · `…/api/clans/discord/callback`
-- 첫 배포 (8-6, #90, 2026-10-17 결정): 첫 SUPER 관리자 `contact@lftall.com` · 프론트(Vercel) 프록시 뒤 실제 사용자 IP 는 **비밀 키 헤더** — lftall-web 미들웨어가 `/api` 요청에 `X-Lftall-Client-Ip` · `X-Lftall-Proxy-Key` 를 붙이고, 서버(`WebProxyClientIpFilter`)는 키가 `WEB_PROXY_KEY` 와 같을 때만 그 IP 를 `getRemoteAddr()` 로 씀 (운영은 `WEB_PROXY_KEY` 없으면 시작 안 함) · 이메일 알림 기본값 **전부 꺼짐** + 디스코드 미연결 · DM 실패 때 이메일로 대신 보내기 **없앰** (이메일은 스위치를 켠 사람만, 클랜 심사 결과 같은 `Extras.ALWAYS` 는 그대로) · 헤더 사진: `AuthUser.avatarUrl` (선수 프로필 사진 · 구단 로고, 없으면 빠짐) · 안 쓰는 공개 파일은 매일 05:00 UTC 에 하루 지난 것부터 저장소 · `uploads` 에서 지움 + 두 버킷에서 `uploads` 기록 없이 하루 지난 파일도 지움 (`UnusedUploadPurgeJob`, 업로드 주소를 새 칸에 저장하게 되면 `USED_IN` 에 추가) · 약관 시행일 2026-10-17 (lftall-web)
+- 첫 배포 (8-6, #90, 2026-10-17 결정): 첫 SUPER 관리자 `contact@lftall.com` · 프론트(Vercel) 프록시 뒤 실제 사용자 IP 는 **비밀 키 헤더** — lftall-web 미들웨어가 `/api` 요청에 `X-Lftall-Client-Ip` · `X-Lftall-Proxy-Key` 를 붙이고, 서버(`WebProxyClientIpFilter`)는 키가 `WEB_PROXY_KEY` 와 같을 때만 그 IP 를 `getRemoteAddr()` 로 씀 (운영은 `WEB_PROXY_KEY` 없으면 시작 안 함) · 이메일 알림 기본값 **전부 꺼짐** + 디스코드 미연결 · DM 실패 때 이메일로 대신 보내기 **없앰** (이메일은 스위치를 켠 사람만, 클랜 심사 결과 같은 `Extras.ALWAYS` 는 그대로) · 헤더 사진: `AuthUser.avatarUrl` (선수 프로필 사진 · 구단 로고, 없으면 빠짐) · 안 쓰는 공개 파일은 매일 05:00 UTC 에 하루 지난 것부터 저장소 · `uploads` 에서 지움 + 두 버킷에서 `uploads` 기록 없이 하루 지난 파일도 지움 (`UnusedUploadPurgeJob`, 업로드 주소를 새 칸에 저장하게 되면 `UploadRepository.USED_IN` 에 추가 — #217 전에는 작업 클래스에 있었음) · 약관 시행일 2026-10-17 (lftall-web)
 - 배포 후 고칠 점 (#92, 2026-10-21 결정): 응답에 선택 칸만 추가 — `GET /api/players` 한 줄 `avatarUrl`(없으면 빠짐, 화면은 게임 로고), `GET /api/admin/members` 한 명 `profileId`(선수 = `player_profiles.id`, 구단 = `orgs.id` → `/players/{id}` · `/orgs/{id}`; `memberId` 는 그대로 회원 id)
 - 무중단 배포 (#94, 2026-10-21 결정): 평소 앱 1개, 배포할 때만 `app-next` 를 하나 더 띄워 바꿔 끼움 (`deploy/deploy.sh`, Caddy `lb_policy first` + `/actuator/health`). Flyway 는 "추가만" (칸 이름 바꾸기 · 지우기는 두 번의 배포로 나눔)
 - 새 공고 디스코드 채널 (#96, 2026-10-21 결정): 구단 공고 전부를 공식 서버 #새-공고 채널(`DISCORD_NEW_POSTING_CHANNEL_ID`)에 1분 안에 카드로 — 숨김 · 마감 · 등록 하루 지난 공고는 안 올림, 수정은 다시 안 올림, 연락처는 안 넣음. `postings.discord_posted_at` (V21 이전 공고는 올린 것으로 처리)
@@ -427,6 +427,7 @@
 - [x] 상태값 글자를 enum 으로 — DB 상태 칸마다 enum 17개 (`User.Status` 는 원래 있던 것): `AdminStatus` · `ReviewStatus` (구단 인증 · 클랜 심사 · 대회 공통) · `ClanStatus` · `TeamStatus` · `RecruitStatus` · `PostingStatus` · `ApplicationStatus` · `ReportStatus` · `BoardStatus` · `WarState` · `WarRequestStatus` · `DisputeStatus` · `RequestStatus` · `NoticeStatus` · `DeliveryStatus` · `TipStatus`. DB 에서 읽은 행(Row)이 enum 을 들고, 서비스는 `"OPEN".equals(x)` 대신 `x == RecruitStatus.OPEN`. SQL 에 넣을 땐 `.name()`, 응답 DTO 는 지금처럼 글자. 주소의 `?status=` 검사는 `common/Enums.of` (없는 값이면 null). 화면 필터에만 있는 값(HIDDEN · EDITED · EXPIRING · 지원 CANCELED)과 서버 상태 화면의 계산 값(OK · FAILED · OFF/ON/CAPPED)은 그대로 글자. DB · API 응답 · 에러 코드 · 문구 그대로, 마이그레이션 없음 (#211)
 - [x] DB 읽기 · 글자 도우미 한 곳으로 — Repository 마다 복사돼 있던 `instant(rs, 칸)` (22곳, Timestamp · OffsetDateTime 두 모양) · `ts(instant)` (6곳) · `strings(rs, 칸)` (3곳) 은 `common/db/Jdbc`, `blank(글자)` (4곳) 는 `common/Texts` 로 (static import 라 호출 코드 그대로). 시각은 모두 OffsetDateTime(UTC) 로 읽고 씀 (DB 칸이 전부 timestamptz 라 값 같음). `JdbcTest` (단위, ResultSet 은 Mockito 가짜 — 첫 mock 테스트). 응답 · DB 그대로 (#213)
 - [x] 역할 · 종류 글자도 enum 으로 — DB 칸마다 enum 하나 (10개): `clan/ClanRole` · `ClanReviewKind`, `inbox/RequestKind`, `board/BoardKind`, `war/WarKind` · `WarRequestType` · `DisputeKind` · `EvidenceKind`, `posting/PostingKind`, `admin/AdminLevel`, `report/SanctionType`. Row 레코드가 enum 을 들고 비교는 `==` · switch, SQL 에는 `.name()`, 응답 DTO 는 글자 그대로. 요청 입력(신고 처리 HIDE · PERM 등) · 처리자 등급 표시 칸은 글자로 둠. 응답 · DB 그대로, 마이그레이션 없음 (#215)
+- [x] 저장소 밖 SQL 을 저장소로 — 서비스 · 작업 21곳이 들고 있던 `JdbcTemplate` SQL 을 저장소로 옮김 (SQL 글자 그대로). 새 저장소: `auth/SessionRepository` · `EmailCodeRepository` · `PasswordResetRepository` · `OAuthSignupRepository` · `AccountRepository`(소셜 연결 · 이메일 인증 · 헤더 사진 · 구단 첫 줄), `site/VisitRepository` · `VisitFlowRepository` · `AdminIpRepository`, `upload/UploadRepository` (업로드 기록 + 정리 작업 3개 조건, **`USED_IN` 은 이제 여기**). 디스코드 채널 공지 작업 3개 · 파티션 · 번역 원문 · 캐릭터 옮기기 · 처리 기록 · 첫 관리자는 있던 저장소에 메서드 추가. 이제 `JdbcTemplate` 은 `*Repository` · 설정 클래스에만. 응답 · DB 그대로 (#217)
 ## 진행 중
 - (없음)
 
@@ -440,6 +441,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-17
-- 한 일: 역할 · 종류 글자도 enum 으로 (#215)
-- 그 전: DB 읽기 · 글자 도우미 한 곳으로 (#213)
-- 남은 것: 설계 재점검 후보 — 저장소 밖 SQL 23곳, 큰 서비스 쪼개기, mock 단위 테스트 (알림 문구 MessageSource 는 하지 않기로 함)
+- 한 일: 저장소 밖 SQL 을 저장소로 (#217)
+- 그 전: 역할 · 종류 글자도 enum 으로 (#215)
+- 남은 것: 설계 재점검 후보 — 큰 서비스 쪼개기, mock 단위 테스트 (알림 문구 MessageSource 는 하지 않기로 함)

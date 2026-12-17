@@ -1,6 +1,5 @@
 package com.lftall.site;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -9,7 +8,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -48,15 +46,15 @@ public class NoticeAnnounceJob {
 	record Row(UUID id, String kind, String title, String body, String audience, Instant publishedAt) {
 	}
 
-	private final JdbcTemplate jdbc;
+	private final NoticeRepository notices;
 	private final DiscordClient discord;
 	private final String channelId;
 	private final String webUrl;
 
-	public NoticeAnnounceJob(JdbcTemplate jdbc, DiscordClient discord,
+	public NoticeAnnounceJob(NoticeRepository notices, DiscordClient discord,
 			@Value("${lftall.discord.notice-channel-id:}") String channelId,
 			@Value("${lftall.web-url:http://localhost:3000}") String webUrl) {
-		this.jdbc = jdbc;
+		this.notices = notices;
 		this.discord = discord;
 		this.channelId = channelId == null || channelId.isBlank() ? null : channelId.trim();
 		this.webUrl = webUrl;
@@ -77,7 +75,7 @@ public class NoticeAnnounceJob {
 			return 0;
 		}
 		int posted = 0;
-		for (Row r : due()) {
+		for (Row r : notices.announceDue(BATCH)) {
 			try {
 				discord.sendToChannel(channelId, message(r));
 			}
@@ -85,23 +83,10 @@ public class NoticeAnnounceJob {
 				log.warn("공지 디스코드 채널 올리기 실패 (다음 차례에 다시): {}", e.getMessage());
 				break;
 			}
-			jdbc.update("UPDATE notices SET discord_posted_at = now() WHERE id = ?", r.id());
+			notices.markAnnounced(r.id());
 			posted++;
 		}
 		return posted;
-	}
-
-	private List<Row> due() {
-		return jdbc.query("""
-				SELECT id, kind, title, body, audience, published_at FROM notices
-				 WHERE discord_posted_at IS NULL AND status = 'PUBLISHED'
-				   AND published_at > now() - interval '1 day'
-				 ORDER BY published_at
-				 LIMIT ?""", (rs, i) -> {
-			Timestamp at = rs.getTimestamp("published_at");
-			return new Row(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getString("title"),
-					rs.getString("body"), rs.getString("audience"), at.toInstant());
-		}, BATCH);
 	}
 
 	/**

@@ -176,4 +176,23 @@ public class NotificationRepository {
 		}
 	}
 
+	// ─────────── 월별 파티션 (PartitionJob, #217) ───────────
+
+	/** 이번 달 + 다음 3달 알림 파티션이 없으면 만듦 (V1 ensure_monthly_partitions) → 만든 수 */
+	public Integer ensurePartitions(String storage) {
+		return jdbc.queryForObject("SELECT ensure_monthly_partitions('notifications', 3, ?)", Integer.class,
+				storage);
+	}
+
+	/** 이번 달 + 다음 3달 처리 기록 파티션 (V6 ensure_audit_partitions) → 만든 수 */
+	public Integer ensureAuditPartitions() {
+		return jdbc.queryForObject("SELECT ensure_audit_partitions(3)", Integer.class);
+	}
+
+	/** 90일이 지난 달 알림 파티션을 통째로 지움 (V1 drop_old_partitions) → 지운 수 */
+	public Integer dropOldPartitions() {
+		return jdbc.queryForObject("SELECT drop_old_partitions('notifications', interval '90 days')",
+				Integer.class);
+	}
+
 }

@@ -5,7 +5,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -23,19 +22,17 @@ public class AdminBootstrap implements ApplicationRunner {
 	private static final Logger log = LoggerFactory.getLogger(AdminBootstrap.class);
 
 	private final AdminRepository admins;
-	private final JdbcTemplate jdbc;
 	private final PasswordEncoder encoder;
 	private final TransactionTemplate tx;
 	private final String email;
 	private final String password;
 	private final String name;
 
-	public AdminBootstrap(AdminRepository admins, JdbcTemplate jdbc, PasswordEncoder encoder, TransactionTemplate tx,
+	public AdminBootstrap(AdminRepository admins, PasswordEncoder encoder, TransactionTemplate tx,
 			@Value("${lftall.admin.bootstrap.email:}") String email,
 			@Value("${lftall.admin.bootstrap.password:}") String password,
 			@Value("${lftall.admin.bootstrap.name:}") String name) {
 		this.admins = admins;
-		this.jdbc = jdbc;
 		this.encoder = encoder;
 		this.tx = tx;
 		this.email = email;
@@ -70,12 +67,11 @@ public class AdminBootstrap implements ApplicationRunner {
 		String mail = email.trim();
 		String display = (name == null || name.isBlank()) ? "관리자" : name.trim();
 		return tx.execute(s -> {
-			jdbc.execute("LOCK TABLE admin_accounts IN EXCLUSIVE MODE"); // 서버 여러 대가 동시에 켜져도 하나만
+			admins.lockAccounts(); // 서버 여러 대가 동시에 켜져도 하나만
 			if (admins.any()) {
 				return Result.SKIPPED_ADMIN_EXISTS;
 			}
-			if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM users WHERE email = ?)",
-					Boolean.class, mail))) {
+			if (admins.userEmailExists(mail)) {
 				return Result.SKIPPED_EMAIL_TAKEN;
 			}
 			admins.insertSuper(mail, encoder.encode(password), display);

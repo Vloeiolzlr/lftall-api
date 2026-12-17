@@ -6,7 +6,6 @@ import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,20 +29,20 @@ public class AuthService {
 	private final UserRepository users;
 	private final SessionService sessions;
 	private final PasswordEncoder encoder;
-	private final JdbcTemplate jdbc;
+	private final AccountRepository accounts;
 	private final PlayerService players;
 	private final EmailCodeService codes;
 	private final OAuthSignupService signups;
 	/** 없는 이메일도 비밀번호 비교 시간을 똑같이 써서, 응답 시간으로 가입 여부를 못 알아내게 */
 	private final String dummyHash;
 
-	public AuthService(UserRepository users, SessionService sessions, PasswordEncoder encoder, JdbcTemplate jdbc,
+	public AuthService(UserRepository users, SessionService sessions, PasswordEncoder encoder, AccountRepository accounts,
 			PlayerService players, EmailCodeService codes, OAuthSignupService signups) {
 		this.signups = signups;
 		this.users = users;
 		this.sessions = sessions;
 		this.encoder = encoder;
-		this.jdbc = jdbc;
+		this.accounts = accounts;
 		this.players = players;
 		this.codes = codes;
 		this.dummyHash = encoder.encode("dummy-password-for-timing");
@@ -129,10 +128,7 @@ public class AuthService {
 		user.agreeToTerms(Instant.now());
 		try {
 			users.saveAndFlush(user);
-			jdbc.update("""
-					INSERT INTO user_identities (user_id, provider, provider_user_id, handle, display_name)
-					VALUES (?, ?, ?, ?, ?)
-					""", user.getId(), p.provider(), p.providerUserId(), p.handle(), p.name());
+			accounts.insertIdentity(user.getId(), p.provider(), p.providerUserId(), p.handle(), p.name());
 		}
 		catch (DataIntegrityViolationException e) { // 같은 대기로 두 번 누름 · 동시에 같은 이메일
 			throw new ApiException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "이미 가입된 이메일입니다. 다시 로그인해 주세요");
@@ -188,12 +184,11 @@ public class AuthService {
 	}
 
 	private boolean verified(UUID userId) {
-		return Boolean.TRUE.equals(jdbc.queryForObject(
-				"SELECT email_verified_at IS NOT NULL FROM users WHERE id = ?", Boolean.class, userId));
+		return accounts.emailVerified(userId);
 	}
 
 	private void markVerified(UUID userId) {
-		jdbc.update("UPDATE users SET email_verified_at = now() WHERE id = ? AND email_verified_at IS NULL", userId);
+		accounts.markVerified(userId);
 	}
 
 	/** 정지 · 탈퇴 대기 회원은 로그인 막음 */
@@ -218,16 +213,8 @@ public class AuthService {
 	/** 헤더 표시 정보 (+ 가입 방식 · 디스코드 아이디 · 사진: 선수 프로필 사진 · 구단 로고) */
 	@Transactional(readOnly = true)
 	public AuthUser authUser(User user, String provider) {
-		List<String> discord = jdbc.queryForList(
-				"SELECT handle FROM user_identities WHERE user_id = ? AND provider = 'DISCORD'", String.class,
-				user.getId());
-		List<String> avatar = jdbc.queryForList("""
-				SELECT avatar_url FROM player_profiles WHERE user_id = ? AND avatar_url <> ''
-				UNION ALL
-				SELECT logo_url FROM orgs WHERE owner_user_id = ? AND logo_url <> ''""", String.class,
-				user.getId(), user.getId());
 		return new AuthUser(user.getDisplayName(), user.getEmail(), provider,
-				discord.isEmpty() ? null : discord.getFirst(), avatar.isEmpty() ? null : avatar.getFirst());
+				accounts.discordHandle(user.getId()).orElse(null), accounts.avatar(user.getId()).orElse(null));
 	}
 
 	@Transactional(readOnly = true)
@@ -242,8 +229,7 @@ public class AuthService {
 			games.add(Game.parse(g).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
 					"게임(gameTitles)을 확인해 주세요")).name());
 		}
-		jdbc.update("INSERT INTO orgs (owner_user_id, name, games) VALUES (?, ?, string_to_array(?, ','))",
-				user.getId(), user.getDisplayName(), String.join(",", games));
+		accounts.insertOrg(user.getId(), user.getDisplayName(), String.join(",", games));
 	}
 
 	/** 구단 이름은 꼭 직접 적기 — 이메일 앞부분 · 소셜 이름이 구단명으로 공개되지 않게 (#191) */

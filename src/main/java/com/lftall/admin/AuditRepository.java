@@ -69,4 +69,15 @@ public class AuditRepository {
 				rs.getString("note"), rs.getString("ip"), rs.getString("link")), args.toArray());
 	}
 
+	/** 처리 기록 한 줄 (AuditLog.write, #217). adminId = null 이면 자동 처리 */
+	public void insert(UUID adminId, String actorName, AuditLog.Entry e, String ip) {
+		jdbc.update("""
+				INSERT INTO audit_log (admin_id, actor_name, action, category, tone, target_type, target_id,
+				                       target_label, note, ip, link)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::inet, ?)
+				""", adminId, actorName, e.action(),
+				e.category().name(), e.tone().name(), e.targetType(), e.targetId(),
+				e.targetLabel() == null ? "" : e.targetLabel(), e.note() == null ? "" : e.note(), ip, e.link());
+	}
+
 }

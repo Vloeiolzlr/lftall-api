@@ -7,7 +7,6 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,12 +25,12 @@ public class UploadService {
 	private static final String APPLY_FILE_PATH = "/api/applications/files/";
 
 	private final FileStorage storage;
-	private final JdbcTemplate jdbc;
+	private final UploadRepository uploads;
 	private final String apiUrl;
 
-	public UploadService(FileStorage storage, JdbcTemplate jdbc, @Value("${lftall.api-url}") String apiUrl) {
+	public UploadService(FileStorage storage, UploadRepository uploads, @Value("${lftall.api-url}") String apiUrl) {
 		this.storage = storage;
-		this.jdbc = jdbc;
+		this.uploads = uploads;
 		this.apiUrl = apiUrl.replaceAll("/+$", "");
 	}
 
@@ -66,11 +65,7 @@ public class UploadService {
 		storage.put(purpose.isPrivate(), key, bytes, type.contentType());
 		UUID id;
 		try {
-			id = jdbc.queryForObject("""
-					INSERT INTO uploads (owner_user_id, purpose, storage_key, is_private, content_type, size_bytes, width, height)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-					RETURNING id""", UUID.class,
-					ownerUserId, purpose.name(), key, purpose.isPrivate(), type.contentType(), (long) bytes.length,
+			id = uploads.insert(ownerUserId, purpose, key, type.contentType(), bytes.length,
 					size == null ? null : size.width(), size == null ? null : size.height());
 		}
 		catch (RuntimeException e) {
@@ -104,16 +99,14 @@ public class UploadService {
 
 	/** 관리자: 인증 서류를 여는 서명 URL. 없거나 다른 파일이면 404 (지원서 파일은 관리자도 못 봄) */
 	public String signedUrl(UUID uploadId) {
-		return jdbc.query("SELECT storage_key FROM uploads WHERE id = ? AND is_private AND purpose = 'VERIFY_DOC'",
-				(rs, i) -> rs.getString(1), uploadId).stream().findFirst()
+		return uploads.verifyDocKey(uploadId)
 				.map(key -> storage.signedUrl(key, SIGNED_URL_TTL))
 				.orElseThrow(ApiException::notFound);
 	}
 
 	/** 지원서 파일을 여는 서명 URL — 누가 볼 수 있는지는 ApplicationService 가 먼저 확인. 없으면 404 */
 	public String applyFileSignedUrl(UUID uploadId) {
-		return jdbc.query("SELECT storage_key FROM uploads WHERE id = ? AND purpose = 'APPLY_FILE'",
-				(rs, i) -> rs.getString(1), uploadId).stream().findFirst()
+		return uploads.applyFileKey(uploadId)
 				.map(key -> storage.signedUrl(key, SIGNED_URL_TTL))
 				.orElseThrow(ApiException::notFound);
 	}

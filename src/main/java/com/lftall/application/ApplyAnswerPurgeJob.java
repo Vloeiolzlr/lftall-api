@@ -1,16 +1,18 @@
 package com.lftall.application;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.lftall.upload.FileStorage;
+import com.lftall.upload.UploadRepository;
+import com.lftall.upload.UploadRepository.Due;
 
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
@@ -31,24 +33,14 @@ public class ApplyAnswerPurgeJob {
 	/** 한 번에 지우는 최대 파일 수 — 남으면 다음 날 이어서 */
 	private static final int BATCH = 500;
 
-	/** 지울 때가 된 지원서 파일 (uploads u) */
-	private static final String DUE_FILE = """
-			u.purpose = 'APPLY_FILE'
-			   AND u.created_at < now() - interval '1 day'
-			   AND NOT EXISTS (
-			         SELECT 1
-			           FROM applications a
-			           CROSS JOIN LATERAL jsonb_array_elements(a.answers) e
-			           CROSS JOIN LATERAL jsonb_array_elements_text(e->'values') v
-			          WHERE a.answers IS NOT NULL AND e->>'type' = 'FILE' AND right(v, 36) = u.id::text)
-			""";
-
-	private final JdbcTemplate jdbc;
+	private final ApplicationRepository applications;
+	private final UploadRepository uploads;
 	private final FileStorage storage;
 	private final TransactionTemplate tx;
 
-	public ApplyAnswerPurgeJob(JdbcTemplate jdbc, FileStorage storage, TransactionTemplate tx) {
-		this.jdbc = jdbc;
+	public ApplyAnswerPurgeJob(ApplicationRepository applications, UploadRepository uploads, FileStorage storage, TransactionTemplate tx) {
+		this.applications = applications;
+		this.uploads = uploads;
 		this.storage = storage;
 		this.tx = tx;
 	}
@@ -65,21 +57,12 @@ public class ApplyAnswerPurgeJob {
 
 	/** 답을 지운 지원 수 (테스트에서 직접 부름) */
 	public int purgeAnswers() {
-		return jdbc.update("""
-				UPDATE applications a
-				   SET answers = NULL, answers_purged_at = now()
-				  FROM postings p
-				 WHERE p.id = a.posting_id
-				   AND a.answers IS NOT NULL
-				   AND (a.canceled_at IS NOT NULL
-				        OR (p.status = 'CLOSED' AND coalesce(p.closed_at, p.updated_at) < now() - interval '90 days')
-				        OR p.closes_at < now() - interval '90 days')""");
+		return applications.purgeOldAnswers();
 	}
 
 	/** 지운 파일 수 (테스트에서 직접 부름) */
 	public int purgeFiles() {
-		List<UUID> due = jdbc.queryForList(
-				"SELECT u.id FROM uploads u WHERE " + DUE_FILE + " ORDER BY u.created_at LIMIT ?", UUID.class, BATCH);
+		List<UUID> due = uploads.dueIds(Due.APPLY_FILE, BATCH);
 		int purged = 0;
 		for (UUID id : due) {
 			try {
@@ -94,14 +77,12 @@ public class ApplyAnswerPurgeJob {
 
 	/** 한 건 — 업로드 줄을 잠그고 다시 확인 (그 사이 지원에 쓰였으면 남김) → 파일 → 줄 삭제 */
 	private int purgeOne(UUID id) {
-		List<String> key = jdbc.queryForList(
-				"SELECT u.storage_key FROM uploads u WHERE u.id = ? AND " + DUE_FILE + " FOR UPDATE OF u", String.class,
-				id);
+		Optional<String> key = uploads.lockIfDue(Due.APPLY_FILE, id);
 		if (key.isEmpty()) {
 			return 0;
 		}
-		storage.delete(true, key.getFirst()); // 실패하면 예외 → 줄 삭제도 롤백
-		return jdbc.update("DELETE FROM uploads WHERE id = ?", id);
+		storage.delete(true, key.get()); // 실패하면 예외 → 줄 삭제도 롤백
+		return uploads.delete(id);
 	}
 
 }

@@ -285,4 +285,29 @@ public class TournamentRepository {
 		return JSON.writeValueAsString(images);
 	}
 
+	// ─────────── 디스코드 채널 공지 (#217) ───────────
+
+	/** 디스코드 채널에 아직 안 올린 승인된 대회 (하루 안), 오래된 것부터 limit 개 — TournamentAnnounceJob */
+	public List<TournamentAnnounceJob.Row> announceDue(int limit) {
+		return jdbc.query("""
+				SELECT id, badge, title, game, game_name, host_name, signup_ends_at, starts_at, prize, first_approved_at,
+				       organizer_name
+				  FROM tournaments
+				 WHERE discord_posted_at IS NULL AND first_approved_at IS NOT NULL
+				   AND first_approved_at > now() - interval '1 day'
+				   AND status = 'APPROVED' AND hidden_at IS NULL AND canceled_at IS NULL AND signup_ends_at > now()
+				 ORDER BY first_approved_at
+				 LIMIT ?""", (rs, i) -> new TournamentAnnounceJob.Row(rs.getObject("id", UUID.class), rs.getString("badge"),
+				rs.getString("title"), rs.getString("game"), rs.getString("game_name"), rs.getString("host_name"),
+				rs.getTimestamp("signup_ends_at").toInstant(),
+				rs.getTimestamp("starts_at") == null ? null : rs.getTimestamp("starts_at").toInstant(),
+				rs.getString("prize"), rs.getTimestamp("first_approved_at").toInstant(), rs.getString("organizer_name")),
+				limit);
+	}
+
+	/** 디스코드 채널에 올렸다고 표시 */
+	public void markAnnounced(UUID id) {
+		jdbc.update("UPDATE tournaments SET discord_posted_at = now() WHERE id = ?", id);
+	}
+
 }

@@ -2,7 +2,6 @@ package com.lftall.notification;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -23,23 +22,23 @@ public class PartitionJob {
 	private static final String NOTIFICATION_STORAGE =
 			"fillfactor = 90, autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.01";
 
-	private final JdbcTemplate jdbc;
+	private final NotificationRepository notifications;
+	private final DeliveryRepository deliveries;
 
-	public PartitionJob(JdbcTemplate jdbc) {
-		this.jdbc = jdbc;
+	public PartitionJob(NotificationRepository notifications, DeliveryRepository deliveries) {
+		this.notifications = notifications;
+		this.deliveries = deliveries;
 	}
 
 	@Scheduled(cron = "${lftall.jobs.partition-cron:0 0 3 * * *}", zone = "UTC")
 	@SchedulerLock(name = "partitions", lockAtMostFor = "PT30M")
 	public void run() {
-		Integer made = jdbc.queryForObject("SELECT ensure_monthly_partitions('notifications', 3, ?)", Integer.class,
-				NOTIFICATION_STORAGE);
-		Integer audit = jdbc.queryForObject("SELECT ensure_audit_partitions(3)", Integer.class);
-		Integer dropped = jdbc.queryForObject("SELECT drop_old_partitions('notifications', interval '90 days')",
-				Integer.class);
-		int deliveries = jdbc.update("DELETE FROM notification_deliveries WHERE created_at < now() - interval '90 days'");
+		Integer made = notifications.ensurePartitions(NOTIFICATION_STORAGE);
+		Integer audit = notifications.ensureAuditPartitions();
+		Integer dropped = notifications.dropOldPartitions();
+		int old = deliveries.deleteOld();
 		log.info("파티션 정리: 알림 {}개 · 처리 기록 {}개 만듦, 오래된 알림 파티션 {}개 · 발송 기록 {}줄 지움", made, audit, dropped,
-				deliveries);
+				old);
 	}
 
 }
