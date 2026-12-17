@@ -1,5 +1,8 @@
 package com.lftall.tournament;
 
+import static com.lftall.common.Ids.uuid;
+import static com.lftall.common.error.ApiException.invalid;
+
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,7 +32,7 @@ import com.lftall.tournament.TournamentDtos.TournamentForm;
 import com.lftall.tournament.TournamentRepository.Fields;
 import com.lftall.tournament.TournamentRepository.Row;
 import com.lftall.upload.FileStorage;
-import com.lftall.site.AdminIps;
+import com.lftall.site.ViewCounter;
 
 /**
  * 대회 게시판 등록 · 수정 · 취소 (#146, 2026-12-02 결정).
@@ -62,11 +65,11 @@ public class TournamentService {
 	private final FileStorage storage;
 	private final ApplicationEventPublisher events;
 	private final TournamentTipService tips;
-	private final AdminIps adminIps;
+	private final ViewCounter viewCounter;
 
 	public TournamentService(TournamentRepository repo, FileStorage storage, ApplicationEventPublisher events,
-			TournamentTipService tips, AdminIps adminIps) {
-		this.adminIps = adminIps;
+			TournamentTipService tips, ViewCounter viewCounter) {
+		this.viewCounter = viewCounter;
 		this.repo = repo;
 		this.storage = storage;
 		this.events = events;
@@ -102,8 +105,8 @@ public class TournamentService {
 		if (!t.visible() && !owner && !admin) {
 			throw ApiException.notFound();
 		}
-		if (t.visible() && !owner && !adminIps.skip(me)) { // 관리자 계정 · IP 는 안 셈 (#195)
-			repo.addView(t.id());
+		if (t.visible()) {
+			viewCounter.count(me, owner, () -> repo.addView(t.id()));
 		}
 		boolean extra = owner || admin;
 		return new TournamentDetail(t.id().toString(), t.badge(), t.title(), t.game(), t.gameName(), t.hostName(),
@@ -366,19 +369,6 @@ public class TournamentService {
 		if (me == null) {
 			throw ApiException.unauthorized();
 		}
-	}
-
-	static UUID uuid(String id) {
-		try {
-			return UUID.fromString(id);
-		}
-		catch (IllegalArgumentException | NullPointerException e) {
-			throw ApiException.notFound();
-		}
-	}
-
-	static ApiException invalid(String message) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
 	}
 
 }
