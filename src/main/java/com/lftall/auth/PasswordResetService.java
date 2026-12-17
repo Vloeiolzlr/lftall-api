@@ -1,9 +1,7 @@
 package com.lftall.auth;
 
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -35,7 +33,6 @@ public class PasswordResetService {
 
 	public static final Duration TTL = Duration.ofMinutes(30);
 	private static final Duration RESEND_AFTER = Duration.ofMinutes(1);
-	private static final SecureRandom RANDOM = new SecureRandom();
 
 	private final UserRepository users;
 	private final SessionService sessions;
@@ -66,8 +63,8 @@ public class PasswordResetService {
 			return; // 버튼 연타 · 남의 메일함 폭탄 막기
 		}
 		resets.deleteUnused(user.getId()); // 예전 링크는 무효
-		String token = newToken();
-		resets.insert(user.getId(), SessionService.hash(token), now, now.plus(TTL));
+		String token = Tokens.newToken();
+		resets.insert(user.getId(), Tokens.hash(token), now, now.plus(TTL));
 		try {
 			mailer.send(mail(user, token));
 		}
@@ -79,7 +76,7 @@ public class PasswordResetService {
 	@Transactional
 	public void reset(String token, String password) {
 		var rows = token.length() > 100 ? List.<PasswordResetRepository.Row>of()
-				: resets.usable(SessionService.hash(token.strip()));
+				: resets.usable(Tokens.hash(token.strip()));
 		if (rows.isEmpty()) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "RESET_LINK_INVALID",
 					"링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요");
@@ -124,12 +121,6 @@ public class PasswordResetService {
 				+ "background:#111;color:#fff;border-radius:8px;text-decoration:none\">Reset password</a></p>"
 				+ "<p style=\"color:#888;font-size:13px\">If you didn't request this, you can ignore this email. Your password stays the same.</p></div>";
 		return new Mail(user.getEmail(), "[LFTALL] " + title, text, html);
-	}
-
-	private static String newToken() {
-		byte[] bytes = new byte[32];
-		RANDOM.nextBytes(bytes);
-		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 	}
 
 }

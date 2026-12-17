@@ -148,13 +148,13 @@ public class DiscordLinkService {
 
 	/** POST /api/me/discord — 연결돼 있으면 { handle } (팝업으로 연결한 뒤 화면이 다시 읽음) */
 	public Handle current(AuthSession viewer) {
-		return new Handle(links.handle(requireLogin(viewer)).orElseThrow(
+		return new Handle(links.handle(AuthSession.requireLogin(viewer)).orElseThrow(
 				() -> new ApiException(HttpStatus.BAD_REQUEST, "DISCORD_NOT_LINKED", "디스코드를 먼저 연결해 주세요")));
 	}
 
 	/** DELETE /api/me/discord */
 	public void disconnect(AuthSession viewer) {
-		UUID me = requireLogin(viewer);
+		UUID me = AuthSession.requireLogin(viewer);
 		tx.executeWithoutResult(s -> {
 			if (links.loginInfo(me).orElseThrow(ApiException::unauthorized).discordOnly()) {
 				throw new ApiException(HttpStatus.CONFLICT, "DISCORD_LOGIN_ACCOUNT",
@@ -302,13 +302,6 @@ public class DiscordLinkService {
 			b.queryParam("code", code);
 		}
 		return b.encode().build().toUriString();
-	}
-
-	private static UUID requireLogin(AuthSession viewer) {
-		if (viewer == null) {
-			throw ApiException.unauthorized();
-		}
-		return viewer.userId();
 	}
 
 }

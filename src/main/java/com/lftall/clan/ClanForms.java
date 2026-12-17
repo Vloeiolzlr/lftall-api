@@ -33,6 +33,11 @@ class ClanForms {
 		this.owned = owned;
 	}
 
+	/** 409 ALREADY_IN_CLAN_GAME — 게임마다 클랜 1곳 (등록 · 게임 팀 추가 · 가입 신청 · 수락) */
+	static ApiException inClanGame() {
+		return new ApiException(HttpStatus.CONFLICT, "ALREADY_IN_CLAN_GAME", "이 게임은 이미 다른 클랜 팀에 속해 있습니다");
+	}
+
 	/** 태그: 영문 · 숫자 2~5자 (400 INVALID_CLAN_TAG) */
 	static String tag(String v) {
 		String tag = strip(v);

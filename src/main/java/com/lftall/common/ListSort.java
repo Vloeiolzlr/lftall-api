@@ -1,7 +1,6 @@
 package com.lftall.common;
 
 import java.util.Locale;
-import org.springframework.http.HttpStatus;
 import com.lftall.common.error.ApiException;
 
 /**
@@ -18,8 +17,7 @@ public enum ListSort {
 		return switch (value.strip().toLowerCase(Locale.ROOT)) {
 			case "latest" -> LATEST;
 			case "popular" -> POPULAR;
-			default -> throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
-					"sort 는 latest · popular 중 하나입니다");
+			default -> throw ApiException.invalid("sort 는 latest · popular 중 하나입니다");
 		};
 	}
 }

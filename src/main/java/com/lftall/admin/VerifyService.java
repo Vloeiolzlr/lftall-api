@@ -67,7 +67,7 @@ public class VerifyService {
 	public List<VerifyRequest> list(Admin admin, String status) {
 		String s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
 		if (s != null && Enums.of(ReviewStatus.class, s) == null) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "status 는 PENDING · APPROVED · REJECTED 중 하나입니다");
+			throw ApiException.invalid("status 는 PENDING · APPROVED · REJECTED 중 하나입니다");
 		}
 		List<Row> rows = repo.list(s);
 		Map<UUID, List<Doc>> docs = repo.docs(rows.stream().map(Row::id).toList()).stream()

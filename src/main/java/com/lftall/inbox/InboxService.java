@@ -50,7 +50,7 @@ public class InboxService {
 	/** GET /api/inbox */
 	@Transactional
 	public List<InboxItem> list(AuthSession viewer) {
-		UUID me = requireLogin(viewer);
+		UUID me = AuthSession.requireLogin(viewer);
 		List<ItemRow> rows = inbox.list(me);
 		var received = new ArrayList<UUID>();
 		var sent = new ArrayList<UUID>();
@@ -68,7 +68,7 @@ public class InboxService {
 	/** GET /api/inbox/count */
 	@Transactional(readOnly = true)
 	public InboxCount count(AuthSession viewer) {
-		return new InboxCount(inbox.pendingCount(requireLogin(viewer)));
+		return new InboxCount(inbox.pendingCount(AuthSession.requireLogin(viewer)));
 	}
 
 	/** POST /api/inbox/{id}/accept */
@@ -127,7 +127,7 @@ public class InboxService {
 	}
 
 	private ActionRow action(String id, AuthSession viewer) {
-		UUID me = requireLogin(viewer);
+		UUID me = AuthSession.requireLogin(viewer);
 		ActionRow r = inbox.lock(uuid(id), me).orElseThrow(ApiException::notFound);
 		if (!r.canReceive() && !r.canSend()) {
 			throw ApiException.notFound();
@@ -195,13 +195,6 @@ public class InboxService {
 
 	private static String blank(String v) {
 		return v == null || v.isBlank() ? null : v;
-	}
-
-	private static UUID requireLogin(AuthSession viewer) {
-		if (viewer == null) {
-			throw ApiException.unauthorized();
-		}
-		return viewer.userId();
 	}
 
 }

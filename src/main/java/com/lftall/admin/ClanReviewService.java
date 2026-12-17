@@ -59,7 +59,7 @@ public class ClanReviewService {
 	public List<ClanApplication> list(String status) {
 		String s = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
 		if (s != null && Enums.of(ReviewStatus.class, s) == null) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "status 는 PENDING · APPROVED · REJECTED 중 하나입니다");
+			throw ApiException.invalid("status 는 PENDING · APPROVED · REJECTED 중 하나입니다");
 		}
 		return repo.list(s).stream().map(this::map).toList();
 	}

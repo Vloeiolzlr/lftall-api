@@ -10,7 +10,6 @@ import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 import org.jsoup.safety.Safelist;
 import org.jsoup.select.NodeVisitor;
-import org.springframework.http.HttpStatus;
 
 import com.lftall.common.error.ApiException;
 
@@ -150,6 +149,6 @@ public final class RichText {
 	}
 
 	private static ApiException tooLong(String name, int maxLength) {
-		return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", name + " 는 " + maxLength + "자까지입니다");
+		return ApiException.invalid(name + " 는 " + maxLength + "자까지입니다");
 	}
 }

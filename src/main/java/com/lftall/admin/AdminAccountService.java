@@ -1,10 +1,7 @@
 package com.lftall.admin;
 
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -30,6 +27,7 @@ import com.lftall.admin.AuditLog.Category;
 import com.lftall.admin.AuditLog.Entry;
 import com.lftall.admin.AuditLog.Tone;
 import com.lftall.auth.SessionService;
+import com.lftall.auth.Tokens;
 import com.lftall.common.error.ApiException;
 import com.lftall.common.mail.Mailer;
 import com.lftall.common.mail.Mailer.Mail;
@@ -47,7 +45,6 @@ import com.lftall.common.mail.Mailer.Mail;
 public class AdminAccountService {
 
 	static final Duration INVITE_TTL = Duration.ofHours(72);
-	private static final SecureRandom RANDOM = new SecureRandom();
 
 	private final AdminAccountRepository repo;
 	private final AdminRepository admins;
@@ -88,11 +85,11 @@ public class AdminAccountService {
 		if (repo.userEmailTaken(email)) {
 			throw new ApiException(HttpStatus.CONFLICT, "EMAIL_IN_USE", "회원이 쓰고 있는 이메일입니다. 관리자는 다른 이메일로 초대해 주세요");
 		}
-		String token = newToken();
+		String token = Tokens.newToken();
 		Instant expires = Instant.now().plus(INVITE_TTL);
 		UUID id;
 		try {
-			id = repo.insertInvite(name, email, AdminLevel.valueOf(body.level()), me.id(), hash(token), expires);
+			id = repo.insertInvite(name, email, AdminLevel.valueOf(body.level()), me.id(), Tokens.hashHex(token), expires);
 		}
 		catch (DuplicateKeyException e) { // 같은 이메일을 동시에 초대
 			throw adminEmailTaken();
@@ -106,8 +103,8 @@ public class AdminAccountService {
 	@Transactional
 	public void resend(Admin me, UUID id, String ip) {
 		Target t = invited(id);
-		String token = newToken();
-		repo.renewInvite(t.id(), me.id(), hash(token), Instant.now().plus(INVITE_TTL));
+		String token = Tokens.newToken();
+		repo.renewInvite(t.id(), me.id(), Tokens.hashHex(token), Instant.now().plus(INVITE_TTL));
 		audit.write(me, new Entry("관리자 초대 재발송", Category.ADMIN, Tone.banner, "ADMIN", t.id().toString(),
 				label(t.name()), t.email(), "admins"), ip);
 		sendInvite(t.email(), t.name(), t.level(), me, token);
@@ -237,7 +234,7 @@ public class AdminAccountService {
 
 	private Target byToken(String token, boolean lock) {
 		Target t = token == null || token.isBlank() || token.length() > 100 ? null
-				: repo.byInvite(hash(token.strip()), lock).orElse(null);
+				: repo.byInvite(Tokens.hashHex(token.strip()), lock).orElse(null);
 		if (t == null) {
 			throw new ApiException(HttpStatus.NOT_FOUND, "INVITE_NOT_FOUND", "초대 링크가 올바르지 않습니다. 최고관리자에게 다시 요청해 주세요");
 		}
@@ -288,16 +285,6 @@ public class AdminAccountService {
 
 	private static String label(String name) {
 		return "관리자 · " + name;
-	}
-
-	private static String newToken() {
-		byte[] b = new byte[32];
-		RANDOM.nextBytes(b);
-		return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
-	}
-
-	private static String hash(String token) {
-		return HexFormat.of().formatHex(SessionService.hash(token));
 	}
 
 }

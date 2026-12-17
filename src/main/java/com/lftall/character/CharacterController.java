@@ -2,7 +2,6 @@ package com.lftall.character;
 
 import java.util.List;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,8 +34,7 @@ public class CharacterController {
 
 	@GetMapping("/api/characters")
 	public List<GameCharacter> list(@RequestParam(required = false) String game) {
-		String code = Game.parse(game).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST,
-				"VALIDATION_FAILED", "게임(game)을 확인해 주세요")).name();
+		String code = Game.parse(game).orElseThrow(() -> ApiException.invalid("게임(game)을 확인해 주세요")).name();
 		return characters.active(code).stream().map(GameCharacter::of).toList();
 	}
 

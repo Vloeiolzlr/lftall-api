@@ -1,5 +1,6 @@
 package com.lftall.admin;
 
+import static com.lftall.common.Forms.strip;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.Instant;
@@ -108,7 +109,7 @@ public class ReportReviewService {
 		}
 		String reason = repo.topReason(c.id());
 		String message = body.ownerMessage().trim();
-		String memo = memo(body.memo());
+		String memo = strip(body.memo());
 
 		repo.hide(c.kind(), c.targetId(), reason);
 		if ("WARN".equals(action)) {
@@ -148,7 +149,7 @@ public class ReportReviewService {
 	public void dismiss(Admin admin, UUID caseId, String memo, String ip) {
 		CaseRow c = open(caseId);
 		Target t = repo.target(c.kind(), c.targetId()).orElse(null);
-		String note = memo(memo);
+		String note = strip(memo);
 		repo.close(c.id(), "DISMISS", null, null, admin.id(), note);
 		audit.write(admin, new Entry("기각", Category.CONTENT, Tone.reject, c.kind().name(), c.targetId().toString(),
 				targetLabel(c, t), note, "reports"), ip);
@@ -198,10 +199,6 @@ public class ReportReviewService {
 
 	private static String note(String reason, String memo) {
 		return memo == null ? reason : reason + " · " + memo;
-	}
-
-	private static String memo(String memo) {
-		return memo == null || memo.isBlank() ? null : memo.trim();
 	}
 
 }
