@@ -238,4 +238,17 @@ public class ApplicationRepository {
 				rs.getString("answers"), instant(rs, "answers_purged_at"));
 	}
 
+	/** 공고 마감 90일 지남 · 취소한 지원의 답을 비움 (ApplyAnswerPurgeJob, #102) — 지원 줄 · 스냅샷은 남김 */
+	public int purgeOldAnswers() {
+		return jdbc.update("""
+				UPDATE applications a
+				   SET answers = NULL, answers_purged_at = now()
+				  FROM postings p
+				 WHERE p.id = a.posting_id
+				   AND a.answers IS NOT NULL
+				   AND (a.canceled_at IS NOT NULL
+				        OR (p.status = 'CLOSED' AND coalesce(p.closed_at, p.updated_at) < now() - interval '90 days')
+				        OR p.closes_at < now() - interval '90 days')""");
+	}
+
 }
