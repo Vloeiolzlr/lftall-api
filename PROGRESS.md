@@ -433,6 +433,7 @@
 - [x] 겹친 값 한 곳으로 — 입력 칸 도우미 need · max · strip · choice 6곳 → `common/Forms`, 회원 역할을 글자 대신 `User.Role` 로 (역할 변경 · 알림 기본값 · 회원 목록 · 넘겨주기 줄), 레벨 PRO · AMATEUR 검사 · 표시 → `Codes.Level`, 게임 로고 경로 → `Game.logo()`, 클랜 팀 리그 표시("배치 중") → `TeamRow.shownLeague()`, 선수 계정 확인 4곳 → `AuthSession.requirePlayer` + `ApiException.notPlayer()`. 응답 · DB · 오류 문구 그대로, 단위 테스트 +6 (`common/FormsTest` · `auth/AuthSessionTest`) (#223)
 - [x] 큰 서비스 나누기 2 — `ClanService` → + `ManagedClanService` (대신 만든 클랜) · `ClanForms` (태그 · 게임 팀 · 로고 검사, 태그 검사 중복 제거), `OrgService` → + `OrgAdminService` (회원 구단 수정 · 숨김 · 대신 만든 구단) · `OrgWriter` (저장 규칙 · 인증 신청 · 로고) · `OrgViews` (응답), `WarService` → + `WarResultService` (결과 · 자동 확정 · 판정 · 배치 · 승강) · `WarAccess` (당사자 확인 · 스크린샷). API · 응답 · 에러 코드 · SQL 그대로 (#225)
 - [x] 업로드 주인 확인 · 작은 도우미 한 곳으로 — "직접 올린 파일인가" 확인 7곳 · uploads 조회 SQL 8곳 → `upload/OwnedUploads` + `UploadRepository.ownsPublic · ownsPrivate`, 토큰 만들기 · 해시 5곳 → `auth/Tokens`, `requireLogin` 3곳 → `AuthSession.requireLogin`, 관리자 메모 정리 4곳 → `Forms.strip`, `inClanGame` 3곳 → `ClanForms`, 직접 만든 VALIDATION_FAILED 9곳 → `ApiException.invalid`, 신고 처리 동작 → `ReportAction`, 지원 질문 종류 → `QuestionType`. 응답 · 에러 코드 · 문구 · DB 그대로, 단위 테스트 +5 (`auth/TokensTest` · `upload/OwnedUploadsTest`) (#227)
+- [x] README · 그림 최신화 — 그림 3장(스택 · 서버 구조 · 프로젝트 구조)의 JPA 표기 → JdbcTemplate, 숫자(마이그레이션 52 · 테스트 252 · 패키지 21), 구조 그림에 translate · indexnow · ops, README 에 「리팩터링 · 테스트 개선」 표 · 기술 결정(JdbcTemplate · 도메인 이벤트 · AI 번역 · ShedLock) · `unitTest`. 코드 그대로 (#229)
 ## 진행 중
 - (없음)
 
@@ -446,6 +447,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-18
-- 한 일: 업로드 주인 확인 · 토큰 · 작은 도우미 한 곳으로 + 신고 처리 · 질문 종류 enum (#227)
-- 그 전: ClanService · OrgService · WarService 나누기 (#225)
-- 남은 것: 네 번째 설계 점검 1~3 끝남. 4번(WarRules · RichText · ApplyQuestions 단위 테스트)은 필요하면
+- 한 일: README · 그림 최신화 (#229)
+- 그 전: 업로드 주인 확인 · 토큰 · 작은 도우미 한 곳으로 + 신고 처리 · 질문 종류 enum (#227)
+- 남은 것: 네 번째 설계 점검 4번(WarRules · RichText · ApplyQuestions 단위 테스트)은 필요하면
