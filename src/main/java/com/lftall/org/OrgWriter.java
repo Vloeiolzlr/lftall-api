@@ -30,7 +30,8 @@ import com.lftall.org.OrgRepository.LastVerification;
 import com.lftall.org.OrgRepository.OrgData;
 import com.lftall.translate.TranslationRepository.Target;
 import com.lftall.translate.TranslationService;
-import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,15 +48,15 @@ class OrgWriter {
 	private static final Map<String, String> REF_KEYS = Map.of("BUSINESS", "사업자등록번호", "LEAGUE", "리그 · 시즌");
 
 	private final OrgRepository orgs;
-	private final FileStorage storage;
+	private final OwnedUploads owned;
 	private final JsonMapper json;
 	private final String verifyDocPrefix;
 	private final TranslationService translations;
 
-	OrgWriter(OrgRepository orgs, FileStorage storage, JsonMapper json, @Value("${lftall.api-url}") String apiUrl,
+	OrgWriter(OrgRepository orgs, OwnedUploads owned, JsonMapper json, @Value("${lftall.api-url}") String apiUrl,
 			TranslationService translations) {
 		this.orgs = orgs;
-		this.storage = storage;
+		this.owned = owned;
 		this.json = json;
 		this.verifyDocPrefix = apiUrl.replaceAll("/+$", "") + "/api/admin/uploads/";
 		this.translations = translations;
@@ -149,7 +150,7 @@ class OrgWriter {
 				// 아래에서 INVALID_UPLOAD
 			}
 		}
-		if (id == null || !orgs.ownsPrivateUpload(userId, "VERIFY_DOC", id)) {
+		if (id == null || !owned.isOwnPrivate(userId, UploadPurpose.VERIFY_DOC, id)) {
 			throw invalidUpload("직접 올린 인증 서류만 낼 수 있습니다");
 		}
 		return id;
@@ -164,10 +165,7 @@ class OrgWriter {
 		if (u == null || u.equals(current)) {
 			return u;
 		}
-		String prefix = storage.publicUrl("");
-		if (!u.startsWith(prefix) || !orgs.ownsPublicUpload(userId, "ORG_LOGO", u.substring(prefix.length()))) {
-			throw invalidUpload("직접 올린 로고만 쓸 수 있습니다");
-		}
+		owned.requireOwnPublic(userId, UploadPurpose.ORG_LOGO, u, "직접 올린 로고만 쓸 수 있습니다");
 		return u;
 	}
 

@@ -83,7 +83,7 @@ public class ClanJoinService {
 			throw new ApiException(HttpStatus.CONFLICT, "DISCORD_NOT_LINKED", "디스코드를 연결해야 가입 신청할 수 있습니다");
 		}
 		if (clans.inClanGame(me, game)) {
-			throw inClanGame();
+			throw ClanForms.inClanGame();
 		}
 		if (!team.recruitOpen()) {
 			throw new ApiException(HttpStatus.CONFLICT, "TEAM_NOT_RECRUITING", "이 팀은 지금 클랜원을 모집하지 않습니다");
@@ -130,7 +130,7 @@ public class ClanJoinService {
 			return;
 		}
 		if (clans.inClanGame(r.fromUserId(), r.game())) {
-			throw inClanGame();
+			throw ClanForms.inClanGame();
 		}
 		clans.addMember(clan.id(), r.fromUserId());
 		clans.insertTeamMember(r.teamId(), clan.id(), r.game(), r.fromUserId(), r.position(), r.tier());
@@ -151,7 +151,7 @@ public class ClanJoinService {
 				continue; // 그 사이 팀이 없어졌거나 이미 그 팀에 있음
 			}
 			if (clans.inClanGame(user, game)) {
-				throw inClanGame();
+				throw ClanForms.inClanGame();
 			}
 			add.add(team);
 		}
@@ -191,10 +191,6 @@ public class ClanJoinService {
 			throw ApiException.notFound();
 		}
 		return c;
-	}
-
-	private static ApiException inClanGame() {
-		return new ApiException(HttpStatus.CONFLICT, "ALREADY_IN_CLAN_GAME", "이 게임은 이미 다른 클랜 팀에 속해 있습니다");
 	}
 
 }

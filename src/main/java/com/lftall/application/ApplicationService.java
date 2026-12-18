@@ -35,6 +35,8 @@ import com.lftall.common.Enums;
 import com.lftall.common.error.ApiException;
 import com.lftall.posting.PostingKind;
 import com.lftall.posting.PostingStatus;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
 import com.lftall.upload.UploadService;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -70,13 +72,15 @@ public class ApplicationService {
 	private final JsonMapper json;
 	private final ApplicationEventPublisher events;
 	private final UploadService uploads;
+	private final OwnedUploads owned;
 
 	public ApplicationService(ApplicationRepository applications, JsonMapper json, ApplicationEventPublisher events,
-			UploadService uploads) {
+			UploadService uploads, OwnedUploads owned) {
 		this.applications = applications;
 		this.json = json;
 		this.events = events;
 		this.uploads = uploads;
+		this.owned = owned;
 	}
 
 	/** POST /api/postings/{id}/applications */
@@ -233,7 +237,7 @@ public class ApplicationService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "CONSENT_REQUIRED", "구단에 답변을 보내는 데 동의해 주세요");
 		}
 		List<StoredAnswer> answers = ApplyQuestions.answers(questions, body.answers(),
-				url -> uploads.applyFileId(url).filter(id -> applications.ownsApplyFile(viewer.userId(), id))
+				url -> uploads.applyFileId(url).filter(id -> owned.isOwnPrivate(viewer.userId(), UploadPurpose.APPLY_FILE, id))
 						.isPresent());
 		return json.writeValueAsString(answers);
 	}

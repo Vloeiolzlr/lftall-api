@@ -61,7 +61,7 @@ public class MemberRoleService {
 	public void change(Admin admin, UUID id, String newRole, String reason, String ip) {
 		Role to = Enums.of(Role.class, newRole == null ? "" : newRole.strip().toUpperCase(Locale.ROOT));
 		if (!ROLES.contains(to)) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "role 은 PLAYER · ORG · HOST 중 하나입니다");
+			throw ApiException.invalid("role 은 PLAYER · ORG · HOST 중 하나입니다");
 		}
 		Target t = members.lock(id).orElseThrow(ApiException::notFound);
 		if (t.status() == User.Status.WITHDRAWING) {

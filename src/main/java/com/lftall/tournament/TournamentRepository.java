@@ -162,14 +162,6 @@ public class TournamentRepository {
 				TournamentRepository::row, userId);
 	}
 
-	/** 직접 올린 공개 업로드인지 (포스터) */
-	public boolean ownsPublicUpload(UUID userId, String storageKey) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads
-				               WHERE owner_user_id = ? AND purpose = 'TOURNAMENT_POSTER' AND storage_key = ?
-				                 AND NOT is_private)""", Boolean.class, userId, storageKey));
-	}
-
 	// ─────────── 관리자 ───────────
 
 	/** 관리자 목록 한 줄 = 글 + 등록자 이름 · 지금 역할 */

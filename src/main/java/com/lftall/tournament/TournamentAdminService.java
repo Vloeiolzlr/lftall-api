@@ -1,5 +1,7 @@
 package com.lftall.tournament;
 
+import static com.lftall.common.Forms.strip;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -93,12 +95,12 @@ public class TournamentAdminService {
 				throw new ApiException(HttpStatus.CONFLICT, "ALREADY_APPROVED", "이미 승인된 글입니다");
 			}
 			repo.clearEdited(t.id());
-			audit.write(admin, entry("수정 확인", Category.REVIEW, Tone.approve, t, memo(memo)), ip);
+			audit.write(admin, entry("수정 확인", Category.REVIEW, Tone.approve, t, strip(memo)), ip);
 			return;
 		}
 		tournaments.rejectDuplicate(t.sourceUrl(), t.id()); // 같은 원문의 공개 글이 있으면 409 DUPLICATE_SOURCE (#150)
 		repo.approve(t.id());
-		audit.write(admin, entry("승인", Category.REVIEW, Tone.approve, t, memo(memo)), ip);
+		audit.write(admin, entry("승인", Category.REVIEW, Tone.approve, t, strip(memo)), ip);
 		events.publishEvent(new TournamentEvents.Approved(t.userId(), t.id(), t.title(), admin.userId()));
 	}
 
@@ -133,7 +135,7 @@ public class TournamentAdminService {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_HIDDEN", "숨긴 글이 아닙니다");
 		}
 		repo.unhide(t.id());
-		audit.write(admin, entry("숨김 해제", Category.CONTENT, Tone.approve, t, memo(memo)), ip);
+		audit.write(admin, entry("숨김 해제", Category.CONTENT, Tone.approve, t, strip(memo)), ip);
 		events.publishEvent(new TournamentEvents.Hidden(t.userId(), t.id(), t.title(), false, null, admin.userId()));
 	}
 
@@ -167,10 +169,6 @@ public class TournamentAdminService {
 	private static Entry entry(String action, Category category, Tone tone, Row t, String note) {
 		return new Entry(action, category, tone, "TOURNAMENT", t.id().toString(), "대회 · " + t.title(), note,
 				"tournaments");
-	}
-
-	private static String memo(String memo) {
-		return memo == null || memo.isBlank() ? null : memo.strip();
 	}
 
 }

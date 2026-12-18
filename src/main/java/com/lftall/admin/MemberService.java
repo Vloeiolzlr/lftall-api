@@ -1,5 +1,6 @@
 package com.lftall.admin;
 
+import static com.lftall.common.Forms.strip;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.Instant;
@@ -114,7 +115,7 @@ public class MemberService {
 	public void warn(Admin admin, UUID id, WarnBody body, String ip) {
 		Target t = target(id);
 		String reason = body.reason().strip();
-		String memo = memo(body.memo());
+		String memo = strip(body.memo());
 		int warns = sanctions.warn(t.id());
 		sanctions.sanction(t.id(), SanctionType.WARN, null, null, reason, body.message().strip(), memo, admin.id(), null);
 		audit.write(admin, new Entry("경고", Category.SANCTION, Tone.suspend, "USER", t.id().toString(),
@@ -145,7 +146,7 @@ public class MemberService {
 			superOnly(admin, "영구 정지 중인 회원은 최고관리자만 바꿀 수 있습니다");
 		}
 		String reason = body.reason().strip();
-		String memo = memo(body.memo());
+		String memo = strip(body.memo());
 		Instant until = perm ? null : Instant.now().plusSeconds(Long.parseLong(days) * 86_400);
 		repo.suspend(t.id(), until);
 		sanctions.sanction(t.id(), SanctionType.SUSPEND, days, until, reason, body.message().strip(), memo, admin.id(), null);
@@ -163,7 +164,7 @@ public class MemberService {
 		if (t.suspendPerm()) {
 			superOnly(admin, "영구 정지 해제는 최고관리자만 할 수 있습니다");
 		}
-		String note = memo(memo);
+		String note = strip(memo);
 		repo.unsuspend(t.id());
 		sanctions.sanction(t.id(), SanctionType.UNSUSPEND, null, null, null, null, note, admin.id(), null);
 		audit.write(admin, new Entry("정지 해제", Category.SANCTION, Tone.approve, "USER", t.id().toString(), label(t),
@@ -178,7 +179,7 @@ public class MemberService {
 		if (t.status() == User.Status.WITHDRAWING) {
 			throw new ApiException(HttpStatus.CONFLICT, "ALREADY_WITHDRAWING", "이미 탈퇴 처리 중인 회원입니다");
 		}
-		String note = memo(memo);
+		String note = strip(memo);
 		withdrawals.begin(t.id());
 		sanctions.sanction(t.id(), SanctionType.WITHDRAW, null, null, null, null, note, admin.id(), null);
 		audit.write(admin, new Entry("탈퇴 처리", Category.IRREVERSIBLE, Tone.reject, "USER", t.id().toString(),
@@ -275,10 +276,6 @@ public class MemberService {
 
 	private static String upper(String v) {
 		return v == null || v.isBlank() ? null : v.strip().toUpperCase(Locale.ROOT);
-	}
-
-	private static String memo(String memo) {
-		return memo == null || memo.isBlank() ? null : memo.strip();
 	}
 
 }

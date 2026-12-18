@@ -79,7 +79,7 @@ public class ClanDivisionService {
 			throw teamExists();
 		}
 		if (clans.inClanGame(me, game)) {
-			throw inClanGame();
+			throw ClanForms.inClanGame();
 		}
 		DiscordServerCheck check = discord.check(clan.discordServerId(), me)
 			.orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "DISCORD_SERVER_NOT_FOUND",
@@ -109,7 +109,7 @@ public class ClanDivisionService {
 				throw reviewPending();
 			}
 			if (m.contains("clan_team_members")) {
-				throw inClanGame();
+				throw ClanForms.inClanGame();
 			}
 			throw teamExists();
 		}
@@ -144,10 +144,6 @@ public class ClanDivisionService {
 
 	private static ApiException teamExists() {
 		return new ApiException(HttpStatus.CONFLICT, "TEAM_EXISTS", "이미 있는 게임 팀입니다");
-	}
-
-	private static ApiException inClanGame() {
-		return new ApiException(HttpStatus.CONFLICT, "ALREADY_IN_CLAN_GAME", "이 게임은 이미 다른 클랜 팀에 속해 있습니다");
 	}
 
 }

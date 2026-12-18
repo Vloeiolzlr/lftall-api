@@ -88,13 +88,6 @@ public class ApplicationRepository {
 				RETURNING *""", this::map, postingId, playerUserId, message, snapshotJson, answersJson, answersJson);
 	}
 
-	/** 이 회원이 지원서 파일(APPLY_FILE)로 올린 파일인가 */
-	public boolean ownsApplyFile(UUID userId, UUID uploadId) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads WHERE id = ? AND owner_user_id = ? AND purpose = 'APPLY_FILE')""",
-				Boolean.class, uploadId, userId));
-	}
-
 	/**
 	 * 지원서 파일을 볼 수 있나 — 올린 본인, 또는 이 파일이 FILE 답에 든 지원(취소 안 함)을 받은 구단.
 	 * 글 답에 주소를 적어 넣어도 안 열리게 FILE 답의 values 만 봄 (FILE 답은 낼 때 본인 파일인지 확인함)

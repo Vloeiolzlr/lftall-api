@@ -289,13 +289,6 @@ public class PostingRepository {
 		return jdbc.queryForObject("SELECT timezone FROM users WHERE id = ?", String.class, userId);
 	}
 
-	public boolean ownsUpload(UUID userId, String purpose, String storageKey) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads
-				               WHERE owner_user_id = ? AND purpose = ? AND storage_key = ? AND NOT is_private)""",
-				Boolean.class, userId, purpose, storageKey));
-	}
-
 	// ─────────── 안쪽 ───────────
 
 	private static String where(ListFilter f, List<Object> args) {

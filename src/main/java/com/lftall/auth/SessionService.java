@@ -1,12 +1,7 @@
 package com.lftall.auth;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,10 +24,16 @@ public class SessionService {
 	public static final Duration ADMIN_TTL = Duration.ofHours(12);
 	private static final Duration TOUCH_EVERY = Duration.ofHours(1);
 
-	private static final SecureRandom RANDOM = new SecureRandom();
-
 	/** 로그인한 사람 — 필터가 SecurityContext 에 넣습니다 */
 	public record AuthSession(UUID sessionId, UUID userId, User.Role role) {
+
+		/** 로그인한 회원 id. 비로그인 401 (#227) */
+		public static UUID requireLogin(AuthSession viewer) {
+			if (viewer == null) {
+				throw ApiException.unauthorized();
+			}
+			return viewer.userId();
+		}
 
 		/** 비로그인 401, 선수 아니면 403 NOT_PLAYER (#223) */
 		public static void requirePlayer(AuthSession viewer) {
@@ -68,9 +69,9 @@ public class SessionService {
 	}
 
 	private String create(UUID userId, Instant expiresAt, String userAgent, String ip) {
-		String token = newToken();
+		String token = Tokens.newToken();
 		Instant now = Instant.now();
-		sessions.insert(userId, hash(token), now, expiresAt, truncate(userAgent, 300), ip);
+		sessions.insert(userId, Tokens.hash(token), now, expiresAt, truncate(userAgent, 300), ip);
 		sessions.touchUser(userId, now);
 		return token;
 	}
@@ -81,7 +82,7 @@ public class SessionService {
 		if (token == null || token.isBlank() || token.length() > 100) {
 			return Optional.empty();
 		}
-		var rows = sessions.live(hash(token));
+		var rows = sessions.live(Tokens.hash(token));
 		if (rows.isEmpty()) {
 			return Optional.empty();
 		}
@@ -107,7 +108,7 @@ public class SessionService {
 	@Transactional
 	public void revoke(String token) {
 		if (token != null && !token.isBlank()) {
-			sessions.deleteByToken(hash(token));
+			sessions.deleteByToken(Tokens.hash(token));
 		}
 	}
 
@@ -121,21 +122,6 @@ public class SessionService {
 	@Transactional
 	public int purgeExpired() {
 		return sessions.deleteExpired();
-	}
-
-	private static String newToken() {
-		byte[] bytes = new byte[32]; // 256비트
-		RANDOM.nextBytes(bytes);
-		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-	}
-
-	public static byte[] hash(String token) {
-		try {
-			return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
-		}
-		catch (NoSuchAlgorithmException e) {
-			throw new IllegalStateException(e);
-		}
 	}
 
 	private static String truncate(String s, int max) {

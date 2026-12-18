@@ -11,7 +11,8 @@ import org.springframework.stereotype.Component;
 
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
-import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
 import com.lftall.war.WarRepository.TeamRow;
 import com.lftall.war.WarRepository.WarRow;
 
@@ -22,11 +23,11 @@ class WarAccess {
 	private static final int SCREENSHOTS_MAX = 5;
 
 	private final WarRepository wars;
-	private final FileStorage storage;
+	private final OwnedUploads owned;
 
-	WarAccess(WarRepository wars, FileStorage storage) {
+	WarAccess(WarRepository wars, OwnedUploads owned) {
 		this.wars = wars;
-		this.storage = storage;
+		this.owned = owned;
 	}
 
 	/** 보는 사람 쪽 팀 */
@@ -62,11 +63,8 @@ class WarAccess {
 		if (urls.size() > SCREENSHOTS_MAX) {
 			throw invalid("스크린샷은 " + SCREENSHOTS_MAX + "장까지입니다");
 		}
-		String prefix = storage.publicUrl("");
 		for (String u : urls) {
-			if (u == null || !u.startsWith(prefix) || !wars.ownsUpload(viewer.userId(), u.substring(prefix.length()))) {
-				throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 결과 스크린샷만 쓸 수 있습니다");
-			}
+			owned.requireOwnPublic(viewer.userId(), UploadPurpose.WAR_SHOT, u, "직접 올린 결과 스크린샷만 쓸 수 있습니다");
 		}
 		return List.copyOf(urls);
 	}

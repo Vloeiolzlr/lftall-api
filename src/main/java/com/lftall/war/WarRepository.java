@@ -238,14 +238,6 @@ public class WarRepository {
 				               WHERE t.id = ? AND m.user_id = ?)""", Boolean.class, teamId, userId));
 	}
 
-	/** 직접 올린 공개 업로드인지 (결과 스크린샷 = WAR_SHOT) */
-	public boolean ownsUpload(UUID userId, String storageKey) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads
-				               WHERE owner_user_id = ? AND purpose = 'WAR_SHOT' AND storage_key = ? AND NOT is_private)""",
-				Boolean.class, userId, storageKey));
-	}
-
 	// ─────────── 명단 ───────────
 
 	/** 팀 명단 — 들어온 순서 */

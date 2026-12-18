@@ -1,9 +1,7 @@
 package com.lftall.auth;
 
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,8 +19,6 @@ public class OAuthSignupService {
 
 	public static final Duration TTL = Duration.ofMinutes(30);
 
-	private static final SecureRandom RANDOM = new SecureRandom();
-
 	/** 대기 중인 가입 — 제공자에서 받은 값 + 가입 화면에서 미리 고른 회원 종류(없으면 null) */
 	public record Pending(UUID id, String provider, String providerUserId, String email, boolean emailVerified,
 			String name, String handle, User.Role role) {
@@ -38,11 +34,9 @@ public class OAuthSignupService {
 	@Transactional
 	public String create(OAuthLoginHandler.Profile p, User.Role role) {
 		signups.deleteByAccount(p.provider(), p.providerUserId());
-		byte[] bytes = new byte[32];
-		RANDOM.nextBytes(bytes);
-		String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+		String token = Tokens.newToken();
 		Instant now = Instant.now();
-		signups.insert(SessionService.hash(token), p, role == null || role == User.Role.ADMIN ? null : role.name(), now,
+		signups.insert(Tokens.hash(token), p, role == null || role == User.Role.ADMIN ? null : role.name(), now,
 				now.plus(TTL));
 		return token;
 	}
@@ -53,7 +47,7 @@ public class OAuthSignupService {
 		if (token == null || token.isBlank() || token.length() > 100) {
 			return Optional.empty();
 		}
-		return signups.find(SessionService.hash(token));
+		return signups.find(Tokens.hash(token));
 	}
 
 	/** 가입이 끝나면 지움 */

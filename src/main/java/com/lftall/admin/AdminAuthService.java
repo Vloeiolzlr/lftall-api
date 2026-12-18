@@ -1,9 +1,7 @@
 package com.lftall.admin;
 
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.OptionalLong;
 
 import org.springframework.http.HttpStatus;
@@ -17,6 +15,7 @@ import com.lftall.admin.AdminRepository.Challenge;
 import com.lftall.auth.AuthService;
 import com.lftall.auth.AuthService.LoggedIn;
 import com.lftall.auth.SessionService;
+import com.lftall.auth.Tokens;
 import com.lftall.auth.User;
 import com.lftall.auth.UserRepository;
 import com.lftall.common.error.ApiException;
@@ -32,7 +31,6 @@ public class AdminAuthService {
 
 	static final Duration CHALLENGE_TTL = Duration.ofMinutes(5);
 	static final int MAX_ATTEMPTS = 5;
-	private static final SecureRandom RANDOM = new SecureRandom();
 
 	private final AdminRepository admins;
 	private final UserRepository users;
@@ -64,9 +62,9 @@ public class AdminAuthService {
 		}
 		AuthService.checkCanLogin(user);
 
-		String token = newToken();
+		String token = Tokens.newToken();
 		String secret = admin.totpSecret() == null ? Totp.newSecret() : null;
-		admins.insertChallenge(admin.id(), SessionService.hash(token), secret == null ? null : totp.encrypt(secret),
+		admins.insertChallenge(admin.id(), Tokens.hash(token), secret == null ? null : totp.encrypt(secret),
 				Instant.now().plus(CHALLENGE_TTL));
 		return new AdminChallenge(token, secret != null, secret == null ? null : Totp.otpauthUrl(secret, admin.email()));
 	}
@@ -75,7 +73,7 @@ public class AdminAuthService {
 	@Transactional(noRollbackFor = ApiException.class)
 	public LoggedIn verify(String challengeToken, String code, String userAgent, String ip) {
 		Challenge c = challengeToken.length() > 100 ? null
-				: admins.challenge(SessionService.hash(challengeToken)).orElse(null);
+				: admins.challenge(Tokens.hash(challengeToken)).orElse(null);
 		if (c == null) {
 			throw expired();
 		}
@@ -101,12 +99,6 @@ public class AdminAuthService {
 
 	private static ApiException expired() {
 		return new ApiException(HttpStatus.UNAUTHORIZED, "CHALLENGE_EXPIRED", "로그인 시간이 지났습니다. 다시 로그인해 주세요");
-	}
-
-	private static String newToken() {
-		byte[] b = new byte[32];
-		RANDOM.nextBytes(b);
-		return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
 	}
 
 }

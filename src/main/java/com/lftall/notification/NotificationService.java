@@ -176,7 +176,7 @@ public class NotificationService {
 	/** GET /api/notifications?cursor= */
 	@Transactional(readOnly = true)
 	public List<AppNotification> list(AuthSession viewer, String cursor) {
-		UUID me = requireLogin(viewer);
+		UUID me = AuthSession.requireLogin(viewer);
 		UUID after = cursor == null || cursor.isBlank() ? null : uuidOr400(cursor);
 		if (after != null && !notifications.exists(me, after)) {
 			throw invalid("cursor 는 받은 알림 id 여야 합니다");
@@ -187,7 +187,7 @@ public class NotificationService {
 	/** POST /api/notifications/{id}/read */
 	@Transactional
 	public void read(String id, AuthSession viewer) {
-		UUID me = requireLogin(viewer);
+		UUID me = AuthSession.requireLogin(viewer);
 		UUID nid = uuidOr404(id);
 		if (notifications.markRead(me, nid) == 0 && !notifications.exists(me, nid)) {
 			throw ApiException.notFound();
@@ -197,7 +197,7 @@ public class NotificationService {
 	/** POST /api/notifications/read-all */
 	@Transactional
 	public void readAll(AuthSession viewer) {
-		notifications.markAllRead(requireLogin(viewer));
+		notifications.markAllRead(AuthSession.requireLogin(viewer));
 	}
 
 	// ─────────── 설정 ───────────
@@ -205,7 +205,7 @@ public class NotificationService {
 	/** GET /api/me/settings — 관리자는 404 (관리자 단계에서) */
 	@Transactional(readOnly = true)
 	public AccountSettings settings(AuthSession viewer) {
-		UUID me = requireLogin(viewer);
+		UUID me = AuthSession.requireLogin(viewer);
 		AccountRow a = notifications.account(me).orElseThrow(ApiException::notFound);
 		Map<String, AlertPref> defaults = DEFAULTS.get(a.role());
 		if (defaults == null) {
@@ -227,7 +227,7 @@ public class NotificationService {
 	/** PATCH /api/me/settings/locale { locale } (#161) — 웹이 언어 버튼 · 설정에서 부름. 이미 받은 알림은 그대로 */
 	@Transactional
 	public void updateLocale(AuthSession viewer, LocaleForm f) {
-		UUID me = requireLogin(viewer);
+		UUID me = AuthSession.requireLogin(viewer);
 		if (f == null || f.locale() == null || !f.locale().matches(com.lftall.common.Lang.PATTERN)) {
 			throw invalid("locale 은 ko · en 중 하나입니다");
 		}
@@ -237,7 +237,7 @@ public class NotificationService {
 	/** PATCH /api/me/settings/alerts { alertId, channel, on } */
 	@Transactional
 	public void updateAlert(AuthSession viewer, AlertForm f) {
-		UUID me = requireLogin(viewer);
+		UUID me = AuthSession.requireLogin(viewer);
 		Map<String, AlertPref> defaults = DEFAULTS.get(viewer.role());
 		if (defaults == null) {
 			throw ApiException.notFound();
@@ -289,13 +289,6 @@ public class NotificationService {
 			m.put((String) kv[i], (AlertPref) kv[i + 1]);
 		}
 		return m;
-	}
-
-	private static UUID requireLogin(AuthSession viewer) {
-		if (viewer == null) {
-			throw ApiException.unauthorized();
-		}
-		return viewer.userId();
 	}
 
 	private static UUID uuidOr404(String id) {

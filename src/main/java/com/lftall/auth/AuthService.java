@@ -54,7 +54,7 @@ public class AuthService {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROLE", "가입할 수 없는 회원 종류입니다");
 		}
 		if (body.role() == User.Role.HOST && (body.hostName() == null || body.hostName().isBlank())) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "주최자 이름을 입력해 주세요");
+			throw ApiException.invalid("주최자 이름을 입력해 주세요");
 		}
 		if (!body.agreedToTerms()) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "TERMS_REQUIRED", "약관에 동의해 주세요");
@@ -226,8 +226,7 @@ public class AuthService {
 	private void createOrg(User user, List<String> gameTitles) {
 		var games = new java.util.LinkedHashSet<String>();
 		for (String g : gameTitles == null ? List.<String>of() : gameTitles) {
-			games.add(Game.parse(g).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
-					"게임(gameTitles)을 확인해 주세요")).name());
+			games.add(Game.parse(g).orElseThrow(() -> ApiException.invalid("게임(gameTitles)을 확인해 주세요")).name());
 		}
 		accounts.insertOrg(user.getId(), user.getDisplayName(), String.join(",", games));
 	}

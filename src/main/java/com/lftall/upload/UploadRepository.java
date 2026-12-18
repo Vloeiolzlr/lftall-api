@@ -117,6 +117,22 @@ public class UploadRepository {
 				(rs, i) -> rs.getString(1), id).stream().findFirst();
 	}
 
+	/** 이 회원이 이 용도로 올린 공개 파일인가 (저장 이름으로) */
+	public boolean ownsPublic(UUID userId, UploadPurpose purpose, String storageKey) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM uploads
+				               WHERE owner_user_id = ? AND purpose = ? AND storage_key = ? AND NOT is_private)""",
+				Boolean.class, userId, purpose.name(), storageKey));
+	}
+
+	/** 이 회원이 이 용도로 올린 비공개 파일인가 (id 로) */
+	public boolean ownsPrivate(UUID userId, UploadPurpose purpose, UUID uploadId) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM uploads
+				               WHERE owner_user_id = ? AND purpose = ? AND id = ? AND is_private)""",
+				Boolean.class, userId, purpose.name(), uploadId));
+	}
+
 	public boolean existsByKey(String key) {
 		return Boolean.TRUE.equals(jdbc.queryForObject(
 				"SELECT EXISTS (SELECT 1 FROM uploads WHERE storage_key = ?)", Boolean.class, key));

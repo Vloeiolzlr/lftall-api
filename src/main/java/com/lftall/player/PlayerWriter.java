@@ -28,9 +28,10 @@ import com.lftall.player.PlayerDtos.PlayerPatch;
 import com.lftall.player.PlayerDtos.SubTier;
 import com.lftall.player.PlayerDtos.TeamHistoryEntry;
 import com.lftall.player.PlayerRepository.PlayerData;
-import com.lftall.upload.FileStorage;
 import com.lftall.translate.TranslationRepository.Target;
 import com.lftall.translate.TranslationService;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
 
 /**
  * 선수 프로필 저장 규칙 — 회원 PATCH · 관리자 회원 수정 (#100) · 대신 등록 (#126) 이 같이 씀.
@@ -44,13 +45,13 @@ class PlayerWriter {
 
 	private final PlayerRepository players;
 	private final PlayerCharacters chars;
-	private final FileStorage storage;
+	private final OwnedUploads owned;
 	private final TranslationService translations;
 
-	PlayerWriter(PlayerRepository players, PlayerCharacters chars, FileStorage storage, TranslationService translations) {
+	PlayerWriter(PlayerRepository players, PlayerCharacters chars, OwnedUploads owned, TranslationService translations) {
 		this.players = players;
 		this.chars = chars;
-		this.storage = storage;
+		this.owned = owned;
 		this.translations = translations;
 	}
 
@@ -112,9 +113,9 @@ class PlayerWriter {
 		Patch.ifSent(b.teamHistory(), v -> p.teamHistory = items(v, "teamHistory"));
 		Patch.ifSent(b.awards(), v -> p.awards = items(v, "awards"));
 		Patch.ifSent(b.links(), v -> p.links = items(v, "links"));
-		Patch.ifSent(b.avatarUrl(), v -> p.avatarUrl = uploadUrl(v, "AVATAR", p.avatarUrl, uploader));
+		Patch.ifSent(b.avatarUrl(), v -> p.avatarUrl = uploadUrl(v, UploadPurpose.AVATAR, p.avatarUrl, uploader));
 		Patch.ifSent(b.highlightThumbUrl(),
-				v -> p.highlightThumbUrl = uploadUrl(v, "HIGHLIGHT", p.highlightThumbUrl, uploader));
+				v -> p.highlightThumbUrl = uploadUrl(v, UploadPurpose.HIGHLIGHT, p.highlightThumbUrl, uploader));
 		Patch.ifSent(b.openToOffers(), v -> {
 			if (v == null) {
 				throw invalid("openToOffers 는 true · false 입니다");
@@ -140,7 +141,7 @@ class PlayerWriter {
 	}
 
 	/** 사진 url: 그대로면 통과, 바뀌었으면 uploader 가 이 용도로 올린 공개 파일인지 확인. uploader 없음(관리자 회원 수정) = 지우기만 */
-	private String uploadUrl(String value, String purpose, String current, UUID uploader) {
+	private String uploadUrl(String value, UploadPurpose purpose, String current, UUID uploader) {
 		String url = text(value);
 		if (url == null || url.equals(current)) {
 			return url;
@@ -148,11 +149,7 @@ class PlayerWriter {
 		if (uploader == null) {
 			throw adminImageDeleteOnly();
 		}
-		String prefix = storage.publicUrl("");
-		boolean ok = url.startsWith(prefix) && players.ownsUpload(uploader, purpose, url.substring(prefix.length()));
-		if (!ok) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 사진만 쓸 수 있습니다");
-		}
+		owned.requireOwnPublic(uploader, purpose, url, "직접 올린 사진만 쓸 수 있습니다");
 		return url;
 	}
 

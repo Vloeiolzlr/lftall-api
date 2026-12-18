@@ -1,5 +1,6 @@
 package com.lftall.admin;
 
+import static com.lftall.common.Forms.strip;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.time.Instant;
@@ -86,12 +87,12 @@ public class ReportReviewService {
 
 	@Transactional
 	public void resolve(Admin admin, UUID caseId, ResolveBody body, String ip) {
-		String action = body.action().trim().toUpperCase(Locale.ROOT);
-		if (!List.of("HIDE", "WARN", "SUSPEND").contains(action)) {
+		ReportAction action = Enums.of(ReportAction.class, body.action().trim().toUpperCase(Locale.ROOT));
+		if (action == null) {
 			throw invalid("action 은 HIDE · WARN · SUSPEND 중 하나입니다");
 		}
 		String days = null;
-		if ("SUSPEND".equals(action)) {
+		if (action == ReportAction.SUSPEND) {
 			days = body.suspendDays() == null ? null : body.suspendDays().trim().toUpperCase(Locale.ROOT);
 			if (days == null || !List.of("3", "7", "30", "PERM").contains(days)) {
 				throw invalid("정지 기간은 3 · 7 · 30 · PERM 중 하나입니다");
@@ -102,16 +103,16 @@ public class ReportReviewService {
 		}
 		CaseRow c = open(caseId);
 		Target t = repo.target(c.kind(), c.targetId()).orElseThrow(ApiException::notFound);
-		if (t.ownerUserId() == null && !"HIDE".equals(action)) { // 대신 만든 구단 (#110) · 클랜 (#112) · 선수 (#126) — 제재할 회원이 없음
+		if (t.ownerUserId() == null && action != ReportAction.HIDE) { // 대신 만든 구단 (#110) · 클랜 (#112) · 선수 (#126) — 제재할 회원이 없음
 			throw new ApiException(HttpStatus.CONFLICT, "NO_MEMBER_TO_SANCTION",
 					"운영자가 대신 올린 팀 · 선수라 경고 · 정지할 회원이 없습니다. 숨김으로 처리해 주세요");
 		}
 		String reason = repo.topReason(c.id());
 		String message = body.ownerMessage().trim();
-		String memo = memo(body.memo());
+		String memo = strip(body.memo());
 
 		repo.hide(c.kind(), c.targetId(), reason);
-		if ("WARN".equals(action)) {
+		if (action == ReportAction.WARN) {
 			int warns = repo.warn(t.ownerUserId());
 			repo.sanction(t.ownerUserId(), SanctionType.WARN, null, null, reason, message, memo, admin.id(), c.id());
 			if (warns % AUTO_SUSPEND_EVERY == 0) {
@@ -122,20 +123,20 @@ public class ReportReviewService {
 						t.ownerUserId().toString(), "회원 · " + t.owner(), note, "members"), ip);
 			}
 		}
-		else if ("SUSPEND".equals(action)) {
+		else if (action == ReportAction.SUSPEND) {
 			Instant until = repo.suspend(t.ownerUserId(), days);
 			repo.sanction(t.ownerUserId(), SanctionType.SUSPEND, days, until, reason, message, memo, admin.id(), c.id());
 		}
-		repo.close(c.id(), action, days, message, admin.id(), memo);
+		repo.close(c.id(), action.name(), days, message, admin.id(), memo);
 
 		boolean perm = "PERM".equals(days);
 		String label = switch (action) {
-			case "HIDE" -> "숨김";
-			case "WARN" -> "숨김 + 경고";
-			default -> perm ? "숨김 + 영구 정지" : "숨김 + 정지 " + days + "일";
+			case HIDE -> "숨김";
+			case WARN -> "숨김 + 경고";
+			case SUSPEND -> perm ? "숨김 + 영구 정지" : "숨김 + 정지 " + days + "일";
 		};
-		Category category = "HIDE".equals(action) ? Category.CONTENT : perm ? Category.IRREVERSIBLE : Category.SANCTION;
-		audit.write(admin, new Entry(label, category, "HIDE".equals(action) ? Tone.hide : Tone.suspend,
+		Category category = action == ReportAction.HIDE ? Category.CONTENT : perm ? Category.IRREVERSIBLE : Category.SANCTION;
+		audit.write(admin, new Entry(label, category, action == ReportAction.HIDE ? Tone.hide : Tone.suspend,
 				c.kind().name(), c.targetId().toString(), targetLabel(c, t), note(reason, memo), "reports"), ip);
 
 		events.publishEvent(new AdminEvents.ReportActionTaken(
@@ -148,7 +149,7 @@ public class ReportReviewService {
 	public void dismiss(Admin admin, UUID caseId, String memo, String ip) {
 		CaseRow c = open(caseId);
 		Target t = repo.target(c.kind(), c.targetId()).orElse(null);
-		String note = memo(memo);
+		String note = strip(memo);
 		repo.close(c.id(), "DISMISS", null, null, admin.id(), note);
 		audit.write(admin, new Entry("기각", Category.CONTENT, Tone.reject, c.kind().name(), c.targetId().toString(),
 				targetLabel(c, t), note, "reports"), ip);
@@ -198,10 +199,6 @@ public class ReportReviewService {
 
 	private static String note(String reason, String memo) {
 		return memo == null ? reason : reason + " · " + memo;
-	}
-
-	private static String memo(String memo) {
-		return memo == null || memo.isBlank() ? null : memo.trim();
 	}
 
 }

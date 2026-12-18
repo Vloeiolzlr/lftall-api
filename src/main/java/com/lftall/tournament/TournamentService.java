@@ -33,7 +33,8 @@ import com.lftall.tournament.TournamentDtos.TournamentDetail;
 import com.lftall.tournament.TournamentDtos.TournamentForm;
 import com.lftall.tournament.TournamentRepository.Fields;
 import com.lftall.tournament.TournamentRepository.Row;
-import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
 
 /**
  * 대회 게시판 등록 · 수정 · 취소 (#146, 2026-12-02 결정).
@@ -63,16 +64,16 @@ public class TournamentService {
 	static final int BODY_MAX = 5000;
 
 	private final TournamentRepository repo;
-	private final FileStorage storage;
+	private final OwnedUploads owned;
 	private final ApplicationEventPublisher events;
 	private final TournamentTipService tips;
 	private final ViewCounter viewCounter;
 
-	public TournamentService(TournamentRepository repo, FileStorage storage, ApplicationEventPublisher events,
+	public TournamentService(TournamentRepository repo, OwnedUploads owned, ApplicationEventPublisher events,
 			TournamentTipService tips, ViewCounter viewCounter) {
 		this.viewCounter = viewCounter;
 		this.repo = repo;
-		this.storage = storage;
+		this.owned = owned;
 		this.events = events;
 		this.tips = tips;
 	}
@@ -336,9 +337,7 @@ public class TournamentService {
 
 	/** 직접 올린 TOURNAMENT_POSTER 공개 파일만 */
 	private void ownUpload(String u, UUID userId) {
-		String prefix = storage.publicUrl("");
-		if (u.length() > URL_MAX || !u.startsWith(prefix)
-				|| !repo.ownsPublicUpload(userId, u.substring(prefix.length()))) {
+		if (u.length() > URL_MAX || !owned.isOwnPublic(userId, UploadPurpose.TOURNAMENT_POSTER, u)) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 이미지만 쓸 수 있습니다");
 		}
 	}

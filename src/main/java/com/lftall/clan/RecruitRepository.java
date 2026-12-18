@@ -180,14 +180,6 @@ public class RecruitRepository {
 		return jdbc.queryForObject("SELECT timezone FROM users WHERE id = ?", String.class, userId);
 	}
 
-	/** 직접 올린 공개 업로드인지 (홍보 이미지 = RECRUIT_IMAGE) */
-	public boolean ownsUpload(UUID userId, String storageKey) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS (SELECT 1 FROM uploads
-				               WHERE owner_user_id = ? AND purpose = 'RECRUIT_IMAGE' AND storage_key = ? AND NOT is_private)""",
-				Boolean.class, userId, storageKey));
-	}
-
 	// ─────────── 쓰기 ───────────
 
 	/** 새 글. 게시(OPEN)면 posted_at = 지금. 게시 중 글이 이미 있으면 uq_clan_recruits_open (DuplicateKeyException) */

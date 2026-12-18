@@ -127,7 +127,7 @@ public class ClanService {
 		}
 		for (DivisionForm d : divisions) {
 			if (clans.inClanGame(me, d.game())) {
-				throw inClanGame();
+				throw ClanForms.inClanGame();
 			}
 		}
 		if (clans.tagTaken(tag)) {
@@ -174,7 +174,7 @@ public class ClanService {
 			if (m.contains("uq_clans_discord")) {
 				throw discordTaken();
 			}
-			throw inClanGame();
+			throw ClanForms.inClanGame();
 		}
 	}
 
@@ -331,10 +331,6 @@ public class ClanService {
 
 	private static ApiException discordTaken() {
 		return new ApiException(HttpStatus.CONFLICT, "DISCORD_SERVER_TAKEN", "이미 등록된 디스코드 서버입니다");
-	}
-
-	private static ApiException inClanGame() {
-		return new ApiException(HttpStatus.CONFLICT, "ALREADY_IN_CLAN_GAME", "이 게임은 이미 다른 클랜 팀에 속해 있습니다");
 	}
 
 }

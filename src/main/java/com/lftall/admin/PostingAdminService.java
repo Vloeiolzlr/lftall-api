@@ -1,5 +1,6 @@
 package com.lftall.admin;
 
+import static com.lftall.common.Forms.strip;
 import static com.lftall.common.error.ApiException.invalid;
 
 import java.util.ArrayList;
@@ -105,7 +106,7 @@ public class PostingAdminService {
 		}
 		String reason = body.reason().strip();
 		String message = body.message().strip();
-		String memo = memo(body.memo());
+		String memo = strip(body.memo());
 		repo.hide(t.id(), reason);
 
 		String resolved = null;
@@ -130,7 +131,7 @@ public class PostingAdminService {
 			throw new ApiException(HttpStatus.CONFLICT, "NOT_HIDDEN", "숨긴 공고가 아닙니다");
 		}
 		repo.unhide(t.id());
-		audit.write(admin, entry("숨김 해제", Category.CONTENT, Tone.approve, t, memo(memo)), ip);
+		audit.write(admin, entry("숨김 해제", Category.CONTENT, Tone.approve, t, strip(memo)), ip);
 		events.publishEvent(new AdminEvents.PostingUnhidden(t.ownerUserId(), t.id(), t.title(), admin.userId()));
 	}
 
@@ -142,7 +143,7 @@ public class PostingAdminService {
 		}
 		String message = body.message().strip();
 		repo.close(t.id());
-		audit.write(admin, entry("강제 마감", Category.CONTENT, Tone.reject, t, memo(body.memo())), ip);
+		audit.write(admin, entry("강제 마감", Category.CONTENT, Tone.reject, t, strip(body.memo())), ip);
 		events.publishEvent(new AdminEvents.PostingModerated(
 				t.ownerUserId(), t.id(), t.title(), false, message, admin.userId()));
 	}
@@ -224,10 +225,6 @@ public class PostingAdminService {
 	private static String join(String... parts) {
 		String s = Stream.of(parts).filter(p -> p != null && !p.isBlank()).collect(Collectors.joining(" · "));
 		return s.isEmpty() ? null : s;
-	}
-
-	private static String memo(String memo) {
-		return memo == null || memo.isBlank() ? null : memo.strip();
 	}
 
 	private static String upper(String v) {

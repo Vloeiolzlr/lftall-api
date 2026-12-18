@@ -26,6 +26,9 @@ import com.lftall.player.PlayerRepository.PlayerData;
 import com.lftall.translate.TranslationRepository.Target;
 import com.lftall.translate.TranslationService;
 import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
+import com.lftall.upload.UploadRepository;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -38,6 +41,7 @@ class PlayerWriterTest {
 	private PlayerRepository players;
 	private TranslationService translations;
 	private PlayerWriter writer;
+	private UploadRepository uploads;
 
 	@BeforeEach
 	void setUp() {
@@ -45,7 +49,8 @@ class PlayerWriterTest {
 		translations = mock(TranslationService.class);
 		FileStorage storage = mock(FileStorage.class);
 		when(storage.publicUrl("")).thenReturn(FILES);
-		writer = new PlayerWriter(players, mock(PlayerCharacters.class), storage, translations);
+		uploads = mock(UploadRepository.class);
+		writer = new PlayerWriter(players, mock(PlayerCharacters.class), new OwnedUploads(uploads, storage), translations);
 	}
 
 	private PlayerPatch patch(String body) {
@@ -125,7 +130,7 @@ class PlayerWriterTest {
 	void 사진은_직접_올린_파일만_관리자는_지우기만() {
 		PlayerData p = player();
 		String mine = FILES + "avatar/a.png";
-		when(players.ownsUpload(p.userId, "AVATAR", "avatar/a.png")).thenReturn(true);
+		when(uploads.ownsPublic(p.userId, UploadPurpose.AVATAR, "avatar/a.png")).thenReturn(true);
 
 		writer.save(p, patch("{\"avatarUrl\": \"" + mine + "\"}"), p.userId);
 		assertThat(p.avatarUrl).isEqualTo(mine);
@@ -206,7 +211,7 @@ class PlayerWriterTest {
 		p.characters = new ArrayList<>(List.of("kiriko"));
 		writer.save(p, patch("{\"gameTitle\": \"VAL\"}"), p.userId);
 		assertThat(p.characters).isEmpty();
-		verify(players, never()).ownsUpload(any(), anyString(), anyString());
+		verify(uploads, never()).ownsPublic(any(), any(), anyString());
 	}
 
 }

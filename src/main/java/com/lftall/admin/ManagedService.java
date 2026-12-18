@@ -311,7 +311,7 @@ public class ManagedService {
 
 	private static ManagedRecruitBody form(ManagedRecruitBody body) {
 		if (body == null || body.recruit() == null) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "모집 글 내용(recruit)을 보내 주세요");
+			throw ApiException.invalid("모집 글 내용(recruit)을 보내 주세요");
 		}
 		return body;
 	}
@@ -335,7 +335,7 @@ public class ManagedService {
 
 	private static ManagedPostingBody form(ManagedPostingBody body) {
 		if (body == null || body.posting() == null) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "공고 내용(posting)을 보내 주세요");
+			throw ApiException.invalid("공고 내용(posting)을 보내 주세요");
 		}
 		return body;
 	}

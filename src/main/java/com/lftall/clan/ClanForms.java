@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
 import com.lftall.clan.ClanDtos.DivisionForm;
 import com.lftall.common.Codes.Game;
 import com.lftall.common.error.ApiException;
-import com.lftall.upload.FileStorage;
+import com.lftall.upload.OwnedUploads;
+import com.lftall.upload.UploadPurpose;
 
 /** 클랜 입력 검사 — 태그 · 게임 팀(부문) · 로고 (#225). 클랜 등록 · 대신 만든 클랜 · 클랜 설정이 같이 씀 */
 @Component
@@ -25,11 +26,16 @@ class ClanForms {
 	private static final Set<String> SERVERS = Set.of("KR", "ASIA", "NA");
 
 	private final ClanRepository clans;
-	private final FileStorage storage;
+	private final OwnedUploads owned;
 
-	ClanForms(ClanRepository clans, FileStorage storage) {
+	ClanForms(ClanRepository clans, OwnedUploads owned) {
 		this.clans = clans;
-		this.storage = storage;
+		this.owned = owned;
+	}
+
+	/** 409 ALREADY_IN_CLAN_GAME — 게임마다 클랜 1곳 (등록 · 게임 팀 추가 · 가입 신청 · 수락) */
+	static ApiException inClanGame() {
+		return new ApiException(HttpStatus.CONFLICT, "ALREADY_IN_CLAN_GAME", "이 게임은 이미 다른 클랜 팀에 속해 있습니다");
 	}
 
 	/** 태그: 영문 · 숫자 2~5자 (400 INVALID_CLAN_TAG) */
@@ -53,10 +59,7 @@ class ClanForms {
 		if (u == null || u.equals(current)) {
 			return u;
 		}
-		String prefix = storage.publicUrl("");
-		if (!u.startsWith(prefix) || !clans.ownsPublicUpload(userId, "CLAN_LOGO", u.substring(prefix.length()))) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPLOAD", "직접 올린 로고만 쓸 수 있습니다");
-		}
+		owned.requireOwnPublic(userId, UploadPurpose.CLAN_LOGO, u, "직접 올린 로고만 쓸 수 있습니다");
 		return u;
 	}
 

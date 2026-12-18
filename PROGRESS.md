@@ -432,6 +432,7 @@
 - [x] 테스트 시간 줄이기 — 테스트 묶음(스프링 컨텍스트 약 29개)마다 Postgres · RustFS 컨테이너를 새로 띄우던 것을, 실행 전체에서 한 쌍만 띄우고 묶음마다 새 DB(`CREATE DATABASE … TEMPLATE lftall_template`, Flyway 는 틀 DB 에 한 번) · 새 버킷 두 개를 쓰게 바꿈 (`TestcontainersConfiguration`, 묶음끼리 데이터 안 섞이는 건 그대로). mock 단위 테스트 29개 (`player/PlayerWriterTest` · `posting/PostingFormsTest` · `clan/RecruitFormsTest` · `board/BoardSupportTest`), `./gradlew unitTest` = DB 없이 도는 단위 테스트만 (com.lftall 하위 패키지). 클라우드 측정: 전체 225초 → 108초, 동시 컨테이너 최대 59개 → 3개, 단위 테스트만 63개 약 6초. 운영 코드 그대로 (#221)
 - [x] 겹친 값 한 곳으로 — 입력 칸 도우미 need · max · strip · choice 6곳 → `common/Forms`, 회원 역할을 글자 대신 `User.Role` 로 (역할 변경 · 알림 기본값 · 회원 목록 · 넘겨주기 줄), 레벨 PRO · AMATEUR 검사 · 표시 → `Codes.Level`, 게임 로고 경로 → `Game.logo()`, 클랜 팀 리그 표시("배치 중") → `TeamRow.shownLeague()`, 선수 계정 확인 4곳 → `AuthSession.requirePlayer` + `ApiException.notPlayer()`. 응답 · DB · 오류 문구 그대로, 단위 테스트 +6 (`common/FormsTest` · `auth/AuthSessionTest`) (#223)
 - [x] 큰 서비스 나누기 2 — `ClanService` → + `ManagedClanService` (대신 만든 클랜) · `ClanForms` (태그 · 게임 팀 · 로고 검사, 태그 검사 중복 제거), `OrgService` → + `OrgAdminService` (회원 구단 수정 · 숨김 · 대신 만든 구단) · `OrgWriter` (저장 규칙 · 인증 신청 · 로고) · `OrgViews` (응답), `WarService` → + `WarResultService` (결과 · 자동 확정 · 판정 · 배치 · 승강) · `WarAccess` (당사자 확인 · 스크린샷). API · 응답 · 에러 코드 · SQL 그대로 (#225)
+- [x] 업로드 주인 확인 · 작은 도우미 한 곳으로 — "직접 올린 파일인가" 확인 7곳 · uploads 조회 SQL 8곳 → `upload/OwnedUploads` + `UploadRepository.ownsPublic · ownsPrivate`, 토큰 만들기 · 해시 5곳 → `auth/Tokens`, `requireLogin` 3곳 → `AuthSession.requireLogin`, 관리자 메모 정리 4곳 → `Forms.strip`, `inClanGame` 3곳 → `ClanForms`, 직접 만든 VALIDATION_FAILED 9곳 → `ApiException.invalid`, 신고 처리 동작 → `ReportAction`, 지원 질문 종류 → `QuestionType`. 응답 · 에러 코드 · 문구 · DB 그대로, 단위 테스트 +5 (`auth/TokensTest` · `upload/OwnedUploadsTest`) (#227)
 ## 진행 중
 - (없음)
 
@@ -445,6 +446,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-18
-- 한 일: ClanService · OrgService · WarService 나누기 (#225)
-- 그 전: 겹친 값 한 곳으로 — 폼 검사 도우미 · 역할 · 레벨 · 게임별 값 (#223)
-- 남은 것: 세 번째 설계 점검 후보 모두 끝남
+- 한 일: 업로드 주인 확인 · 토큰 · 작은 도우미 한 곳으로 + 신고 처리 · 질문 종류 enum (#227)
+- 그 전: ClanService · OrgService · WarService 나누기 (#225)
+- 남은 것: 네 번째 설계 점검 1~3 끝남. 4번(WarRules · RichText · ApplyQuestions 단위 테스트)은 필요하면
