@@ -27,8 +27,11 @@ import com.lftall.discord.DiscordClient;
 import com.lftall.discord.FakeDiscordClient;
 import com.lftall.discord.FakeDiscordClient.SentDm;
 
+import jakarta.servlet.http.Cookie;
+
 // 에러 → 디스코드 (#158): 500 은 #api-에러 (같은 주소 모양은 한 번) · 404 는 안 함 · 예약 작업 실패도 알림
 // 웹 보고 POST /api/client-errors → #웹-에러 (로그인 없이, IP 당 10분 5건)
+// 비회원 vid → 「비회원 · 방문자 xxxx」 (같은 vid 면 같은 4자리, vid 원문은 알림에 없음) (#233)
 @SpringBootTest(properties = { "lftall.discord.api-error-channel-id=1579000000000000011",
 		"lftall.discord.web-error-channel-id=1579000000000000012" })
 @AutoConfigureMockMvc
@@ -117,6 +120,41 @@ class ErrorAlertFlowTest {
 			assertThat(p.dm().text()).isEqualTo("🟡 낮음 · 웹 화면 에러");
 			assertThat(p.dm().body()).contains("`/players/1`", "global-error", "Chrome 131 / Windows").doesNotContain("tab=x");
 		});
+	}
+
+	@Test
+	void 비회원_웹_에러는_방문자_4자리() throws Exception {
+		String vid = "0193f5a2-7c1e-7b3a-9d2e-5f6a7b8c9d0e";
+		for (String m : List.of("guest boom A", "guest boom B")) {
+			String json = """
+					{"kind":"PAGE","message":"%s","digest":null,"path":"/","vid":"%s"}
+					""".formatted(m, vid);
+			mvc.perform(post("/api/client-errors").contentType(MediaType.APPLICATION_JSON).content(json).with(r -> {
+				r.setRemoteAddr("10.9.9.8");
+				return r;
+			})).andExpect(status().isNoContent());
+		}
+		List<SentDm> mine = waitFor("guest boom", 2);
+		assertThat(mine).hasSize(2);
+		String first = mine.get(0).dm().body();
+		assertThat(first).containsPattern("\n비회원 · 방문자 `[0-9a-f]{4}`").doesNotContain(vid);
+		String tag = first.replaceAll("(?s).*방문자 `([0-9a-f]{4})`.*", "$1");
+		assertThat(mine.get(1).dm().body()).contains("방문자 `" + tag + "`");
+	}
+
+	@Test
+	void 회원_웹_에러는_닉네임_역할_방문자는_안_붙임() throws Exception {
+		Cookie me = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
+				{"email":"err-who@lftall.gg","password":"Passw0rd!23","role":"PLAYER","nickname":"ErrWho","agreedToTerms":true}
+				""")).andExpect(status().isCreated()).andReturn().getResponse().getCookie("lftall_session");
+		mvc.perform(post("/api/client-errors").contentType(MediaType.APPLICATION_JSON).cookie(me).content("""
+				{"kind":"PAGE","message":"member boom","digest":null,"path":"/me","vid":"0193f5a2-7c1e-7b3a-9d2e-5f6a7b8c9d0f"}
+				""").with(r -> {
+			r.setRemoteAddr("10.9.9.7");
+			return r;
+		})).andExpect(status().isNoContent());
+		assertThat(waitFor("member boom", 1)).singleElement().satisfies(p -> assertThat(p.dm().body())
+				.contains("\n회원: ErrWho (선수) · `").doesNotContain("방문자", "err-who@"));
 	}
 
 	private List<SentDm> waitFor(String titlePart, int n) {
