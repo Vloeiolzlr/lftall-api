@@ -98,11 +98,33 @@ public class UploadRepository {
 	/** 새 업로드 줄 → id */
 	public UUID insert(UUID ownerUserId, UploadPurpose purpose, String key, String contentType, long sizeBytes,
 			Integer width, Integer height) {
+		return insert(ownerUserId, null, purpose, key, contentType, sizeBytes, width, height);
+	}
+
+	/** 새 업로드 줄 → id. 비회원 지원서 파일(#231)은 ownerUserId 없이 guestIpHash 로 */
+	public UUID insert(UUID ownerUserId, byte[] guestIpHash, UploadPurpose purpose, String key, String contentType,
+			long sizeBytes, Integer width, Integer height) {
 		return jdbc.queryForObject("""
-				INSERT INTO uploads (owner_user_id, purpose, storage_key, is_private, content_type, size_bytes, width, height)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+				INSERT INTO uploads (owner_user_id, guest_ip_hash, purpose, storage_key, is_private, content_type, size_bytes, width, height)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 				RETURNING id""", UUID.class,
-				ownerUserId, purpose.name(), key, purpose.isPrivate(), contentType, sizeBytes, width, height);
+				ownerUserId, guestIpHash, purpose.name(), key, purpose.isPrivate(), contentType, sizeBytes, width, height);
+	}
+
+	/** 같은 IP(해시)가 최근 10분 · 24시간에 올린 비회원 파일 수 → { 10분, 하루 } (#231) */
+	public int[] guestCounts(byte[] guestIpHash) {
+		return jdbc.queryForObject("""
+				SELECT count(*) FILTER (WHERE created_at > now() - interval '10 minutes') AS ten, count(*) AS day
+				  FROM uploads
+				 WHERE guest_ip_hash = ? AND created_at > now() - interval '1 day'""",
+				(rs, i) -> new int[] { rs.getInt("ten"), rs.getInt("day") }, guestIpHash);
+	}
+
+	/** 이틀 지난 비회원 업로드의 IP 해시를 비움 (횟수 제한에만 씀, #231) */
+	public int clearOldGuestHashes() {
+		return jdbc.update("""
+				UPDATE uploads SET guest_ip_hash = NULL
+				 WHERE guest_ip_hash IS NOT NULL AND created_at < now() - interval '2 days'""");
 	}
 
 	/** 인증 서류 저장 이름 (비공개 VERIFY_DOC 만) */
