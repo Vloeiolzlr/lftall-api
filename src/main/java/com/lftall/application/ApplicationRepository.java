@@ -20,6 +20,7 @@ import com.lftall.posting.PostingStatus;
 /**
  * applications · application_notices 표 읽기 · 쓰기 (SQL 직접). snapshot(jsonb)은 JSON 문자열로 주고받음.
  * 지원 취소 = canceled_at 을 찍음 (줄은 남김). 취소 안 한 지원만 "지원 중" — 같은 공고에 하나 (uq_applications_active)
+ * 비회원 지원(#231): player_user_id 없음 · guest = true. 같은 IP 횟수는 guest_ip_hash (하루마다 바뀌는 해시)로 셈
  */
 @Repository
 public class ApplicationRepository {
@@ -34,9 +35,13 @@ public class ApplicationRepository {
 			String position, String currentTier, String staffPosition, String staffCareer) {
 	}
 
-	/** 지원 한 줄 */
+	/** 지원 한 줄. guest = 비회원 지원 (playerUserId 없음, #231) */
 	record AppRow(UUID id, UUID postingId, UUID playerUserId, String message, String snapshotJson, ApplicationStatus status,
-			String memo, Instant appliedAt, Instant canceledAt, String answersJson, Instant answersPurgedAt) {
+			String memo, Instant appliedAt, Instant canceledAt, String answersJson, Instant answersPurgedAt, boolean guest) {
+	}
+
+	/** 같은 IP(해시)의 최근 비회원 지원 수 — 10분 · 하루 */
+	record GuestCounts(int lastTenMinutes, int lastDay) {
 	}
 
 	/** 지원자 목록 한 줄 = 지원 + 지금 연락처 */
@@ -86,6 +91,43 @@ public class ApplicationRepository {
 				INSERT INTO applications (posting_id, player_user_id, message, snapshot, answers, consented_at)
 				VALUES (?, ?, ?, ?::jsonb, ?::jsonb, CASE WHEN ?::jsonb IS NULL THEN NULL ELSE now() END)
 				RETURNING *""", this::map, postingId, playerUserId, message, snapshotJson, answersJson, answersJson);
+	}
+
+	/**
+	 * 비회원 지원 (#231). 답은 꼭 있음 (질문 없는 공고는 서비스에서 막음) → 동의 시각도 같이 찍음.
+	 * 같은 공고에 여러 번 낼 수 있음 (누군지 모르므로 uq_applications_active 에 안 걸림)
+	 */
+	public AppRow insertGuest(UUID postingId, String snapshotJson, String answersJson, byte[] ipHash) {
+		return jdbc.queryForObject("""
+				INSERT INTO applications (posting_id, player_user_id, guest, guest_ip_hash, message, snapshot, answers, consented_at)
+				VALUES (?, NULL, true, ?, '', ?::jsonb, ?::jsonb, now())
+				RETURNING *""", this::map, postingId, ipHash, snapshotJson, answersJson);
+	}
+
+	/** 같은 IP(해시)가 최근 10분 · 24시간에 낸 비회원 지원 수 */
+	public GuestCounts guestCounts(byte[] ipHash) {
+		return jdbc.queryForObject("""
+				SELECT count(*) FILTER (WHERE applied_at > now() - interval '10 minutes') AS ten,
+				       count(*) AS day
+				  FROM applications
+				 WHERE guest_ip_hash = ? AND applied_at > now() - interval '1 day'""",
+				(rs, i) -> new GuestCounts(rs.getInt("ten"), rs.getInt("day")), ipHash);
+	}
+
+	/**
+	 * 비회원이 FILE 답으로 낼 수 있는 파일인가 — 비회원이 올린(주인 없는) 지원서 파일이고, 아직 어느 지원에도 안 쓰임.
+	 * id 는 무작위라 남의 파일을 짐작해 붙이기 어렵고, 한 번 쓰이면 다른 지원에 다시 못 씀
+	 */
+	public boolean isFreeGuestFile(UUID uploadId, String url) {
+		return Boolean.TRUE.equals(jdbc.queryForObject("""
+				SELECT EXISTS (SELECT 1 FROM uploads
+				                WHERE id = ? AND owner_user_id IS NULL AND purpose = 'APPLY_FILE' AND is_private)
+				   AND NOT EXISTS (SELECT 1
+				                     FROM applications a
+				                     CROSS JOIN LATERAL jsonb_array_elements(a.answers) e
+				                    WHERE a.answers IS NOT NULL AND e->>'type' = 'FILE'
+				                      AND e->'values' @> jsonb_build_array(?::text))""",
+				Boolean.class, uploadId, url));
 	}
 
 	/**
@@ -179,7 +221,7 @@ public class ApplicationRepository {
 				SELECT a.*, u.email,
 				       (SELECT i.handle FROM user_identities i
 				        WHERE i.user_id = a.player_user_id AND i.provider = 'DISCORD' LIMIT 1) AS discord
-				FROM applications a JOIN users u ON u.id = a.player_user_id
+				FROM applications a LEFT JOIN users u ON u.id = a.player_user_id
 				WHERE a.posting_id = ? AND a.canceled_at IS NULL
 				ORDER BY a.applied_at DESC, a.id DESC""",
 				(rs, i) -> new ListRow(map(rs, i), rs.getString("email"), rs.getString("discord")), postingId);
@@ -228,7 +270,23 @@ public class ApplicationRepository {
 		return new AppRow(rs.getObject("id", UUID.class), rs.getObject("posting_id", UUID.class),
 				rs.getObject("player_user_id", UUID.class), rs.getString("message"), rs.getString("snapshot"),
 				ApplicationStatus.valueOf(rs.getString("status")), rs.getString("memo"), instant(rs, "applied_at"), instant(rs, "canceled_at"),
-				rs.getString("answers"), instant(rs, "answers_purged_at"));
+				rs.getString("answers"), instant(rs, "answers_purged_at"), rs.getBoolean("guest"));
+	}
+
+	/**
+	 * 공고 마감 90일 지난 비회원 지원은 줄째 삭제 (#231 — 답 말고 남는 게 없음). 결과 알림 기록도 같이 지워짐 (CASCADE).
+	 * 이틀 지난 비회원 지원의 IP 해시도 비움 (횟수 제한에만 씀). 지운 지원 수
+	 */
+	public int purgeOldGuests() {
+		jdbc.update("""
+				UPDATE applications SET guest_ip_hash = NULL
+				 WHERE guest_ip_hash IS NOT NULL AND applied_at < now() - interval '2 days'""");
+		return jdbc.update("""
+				DELETE FROM applications a
+				 USING postings p
+				 WHERE p.id = a.posting_id AND a.guest
+				   AND ((p.status = 'CLOSED' AND coalesce(p.closed_at, p.updated_at) < now() - interval '90 days')
+				        OR p.closes_at < now() - interval '90 days')""");
 	}
 
 	/** 공고 마감 90일 지남 · 취소한 지원의 답을 비움 (ApplyAnswerPurgeJob, #102) — 지원 줄 · 스냅샷은 남김 */
