@@ -34,7 +34,7 @@ class ApplicationNotifications {
 		this.repo = repo;
 	}
 
-	/** 새 지원자 → 구단 (POSTING) */
+	/** 새 지원자 → 구단 (POSTING). 비회원 지원(#231, 선수 계정 없음)은 닉네임 · 티어 대신 "비회원 지원" */
 	@EventListener
 	void applicationReceived(ApplicationEvents.Received e) {
 		UUID applicationId = e.applicationId();
@@ -47,7 +47,9 @@ class ApplicationNotifications {
 				"/me/org/postings/" + a.postingId() + "/applicants", "지원자 보기",
 				rd -> new Msg(rd.lang().pick("「" + a.postingTitle() + "」에 새 지원자가 있어요",
 						"New applicant for " + q(a.postingTitle())),
-						join(a.nickname(), Labels.of(a.position(), rd.lang()), Labels.of(a.tier(), rd.lang()))),
+						a.playerUserId() == null
+								? join(rd.lang().pick("비회원 지원", "Guest application"), Labels.of(a.position(), rd.lang()))
+								: join(a.nickname(), Labels.of(a.position(), rd.lang()), Labels.of(a.tier(), rd.lang()))),
 				new Extras(a.contactEmail(), null, null, null)); // 이메일은 공고 연락 이메일로 (없으면 로그인 이메일)
 	}
 
@@ -81,7 +83,7 @@ class ApplicationNotifications {
 		boolean changed = e.changed();
 		UUID actor = e.actor();
 		ApplicationCtx a = repo.application(applicationId).orElse(null);
-		if (a == null) {
+		if (a == null || a.playerUserId() == null) { // 비회원 지원은 알림 받을 계정이 없음 (#231)
 			return;
 		}
 		boolean pass = status == ApplicationStatus.PASS;

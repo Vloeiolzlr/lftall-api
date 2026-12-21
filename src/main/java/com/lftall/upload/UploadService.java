@@ -11,39 +11,63 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.lftall.common.error.ApiException;
+import com.lftall.site.VisitService;
 
 /**
  * 공용 업로드: 용도 · 크기 · 형식 확인 → 저장소에 저장 → uploads 표에 기록 → 주소 돌려줌.
  * - 공개 파일: 저장소(운영은 CDN) 주소
  * - 인증 서류: {api-url}/api/admin/uploads/{id} — 관리자만 열 수 있고, 열면 5분짜리 서명 URL 로 이동
  * - 지원서 파일: {api-url}/api/applications/files/{id} — 올린 본인 · 그 지원을 받은 구단만, 열면 5분짜리 서명 URL (#102)
+ * - 비회원 지원서 파일 (#231): 주인 없이 IP 해시만. 같은 IP 10분 10개 · 하루 50개까지
  */
 @Service
 public class UploadService {
 
 	static final Duration SIGNED_URL_TTL = Duration.ofMinutes(5);
 	private static final String APPLY_FILE_PATH = "/api/applications/files/";
+	/** 비회원 업로드 횟수 제한 — 같은 IP 10분 · 하루 (#231) */
+	static final int GUEST_TEN_MINUTES = 10;
+	static final int GUEST_DAY = 50;
 
 	private final FileStorage storage;
 	private final UploadRepository uploads;
 	private final String apiUrl;
+	private final VisitService visits;
 
-	public UploadService(FileStorage storage, UploadRepository uploads, @Value("${lftall.api-url}") String apiUrl) {
+	public UploadService(FileStorage storage, UploadRepository uploads, @Value("${lftall.api-url}") String apiUrl,
+			VisitService visits) {
 		this.storage = storage;
 		this.uploads = uploads;
 		this.apiUrl = apiUrl.replaceAll("/+$", "");
+		this.visits = visits;
 	}
 
 	public String upload(UUID ownerUserId, String purposeValue, MultipartFile file) {
-		return upload(ownerUserId, parsePurpose(purposeValue), file);
+		return upload(ownerUserId, null, parsePurpose(purposeValue), file);
 	}
 
 	/** 관리자 배너 이미지 (POST /api/admin/uploads, #49) — 용도는 BANNER 로 고정 */
 	public String uploadBanner(UUID adminUserId, MultipartFile file) {
-		return upload(adminUserId, UploadPurpose.BANNER, file);
+		return upload(adminUserId, null, UploadPurpose.BANNER, file);
 	}
 
-	private String upload(UUID ownerUserId, UploadPurpose purpose, MultipartFile file) {
+	/**
+	 * 비회원 지원서 파일 (POST /api/uploads/guest, #231) — 용도는 APPLY_FILE 만 (다른 값이면 400 INVALID_PURPOSE).
+	 * 같은 IP 10분 10개 · 하루 50개 넘으면 429 TOO_MANY_REQUESTS
+	 */
+	public String uploadGuest(String ip, String purposeValue, MultipartFile file) {
+		if (parsePurpose(purposeValue) != UploadPurpose.APPLY_FILE) {
+			throw bad("INVALID_PURPOSE", "업로드 용도(purpose)를 확인해 주세요");
+		}
+		byte[] ipHash = visits.guestIpHash(ip);
+		int[] recent = uploads.guestCounts(ipHash);
+		if (recent[0] >= GUEST_TEN_MINUTES || recent[1] >= GUEST_DAY) {
+			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "파일을 너무 많이 올렸어요. 잠시 뒤에 다시 해 주세요");
+		}
+		return upload(null, ipHash, UploadPurpose.APPLY_FILE, file);
+	}
+
+	private String upload(UUID ownerUserId, byte[] guestIpHash, UploadPurpose purpose, MultipartFile file) {
 		if (file == null || file.isEmpty()) {
 			throw bad("FILE_REQUIRED", "파일을 선택해 주세요");
 		}
@@ -65,7 +89,7 @@ public class UploadService {
 		storage.put(purpose.isPrivate(), key, bytes, type.contentType());
 		UUID id;
 		try {
-			id = uploads.insert(ownerUserId, purpose, key, type.contentType(), bytes.length,
+			id = uploads.insert(ownerUserId, guestIpHash, purpose, key, type.contentType(), bytes.length,
 					size == null ? null : size.width(), size == null ? null : size.height());
 		}
 		catch (RuntimeException e) {

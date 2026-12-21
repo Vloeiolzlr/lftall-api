@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.lftall.application.ApplicationDtos.Applied;
 import com.lftall.application.ApplicationDtos.ApplicationItem;
 import com.lftall.application.ApplicationDtos.ApplyRequest;
+import com.lftall.application.ApplicationDtos.GuestApplyRequest;
 import com.lftall.application.ApplicationDtos.MemoRequest;
 import com.lftall.application.ApplicationDtos.MyApplication;
 import com.lftall.application.ApplicationDtos.Notified;
@@ -26,11 +27,15 @@ import com.lftall.application.ApplicationDtos.StatusRequest;
 import com.lftall.auth.SessionService.AuthSession;
 import com.lftall.common.error.ApiException;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 /**
  * 선수
  * POST   /api/postings/{id}/applications     → 201 { applicationId, appliedAt } (PLAYER 만)
  * GET    /api/postings/{id}/applications/me  → MyApplication (지원 중이 아니면 404)
  * DELETE /api/postings/{id}/applications/me  → 204 (지원 취소)
+ * 비회원 (#231, 로그인 없이 — SecurityConfig 에서 열림)
+ * POST   /api/postings/{id}/applications/guest → 201 { applicationId, appliedAt } (질문 있는 공고만)
  * 구단 (공고를 올린 구단만)
  * GET    /api/org/postings/{id}/applications → ApplicationItem[] (취소 제외, 최근 지원순)
  * PATCH  /api/org/postings/{postingId}/applications/{applicationId}      → { notified }
@@ -53,6 +58,13 @@ public class ApplicationController {
 	public Applied apply(@PathVariable String id, @AuthenticationPrincipal AuthSession me,
 			@RequestBody(required = false) ApplyRequest body) {
 		return applications.apply(id, body, me);
+	}
+
+	@PostMapping("/api/postings/{id}/applications/guest")
+	@ResponseStatus(HttpStatus.CREATED)
+	public Applied applyGuest(@PathVariable String id, @RequestBody(required = false) GuestApplyRequest body,
+			HttpServletRequest req) {
+		return applications.applyGuest(id, body, req.getRemoteAddr()); // 웹 프록시 뒤 실제 IP (WebProxyClientIpFilter)
 	}
 
 	@GetMapping("/api/postings/{id}/applications/me")

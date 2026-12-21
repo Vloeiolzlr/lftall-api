@@ -25,6 +25,13 @@ public final class ApplicationDtos {
 	public record ApplyRequest(String message, List<Answer> answers, Boolean consent, String position) {
 	}
 
+	/**
+	 * POST /api/postings/{id}/applications/guest — 비회원 지원 (#231). 구단 질문 답 + 동의만.
+	 * position = 공고 포지션이 여러 개일 때 고른 것 (회원 지원과 같음). 지원 메시지는 없음
+	 */
+	public record GuestApplyRequest(List<Answer> answers, Boolean consent, String position) {
+	}
+
 	/** POST 응답 { applicationId, appliedAt } */
 	public record Applied(String applicationId, Instant appliedAt) {
 	}
@@ -49,6 +56,7 @@ public final class ApplicationDtos {
 	 * answers = 지원서 답 (질문 순서, 질문 글은 지원 당시 것 · 파일은 /api/applications/files/{id} 주소).
 	 * 공고 마감 90일 뒤 답을 지우면 answers 는 빠지고 answersPurgedAt 이 들어감 (#102)
 	 * appliedPosition = 지원 포지션 (#121, 그 전 지원은 빠짐). position 은 선수 프로필의 주 포지션
+ * guest = 비회원 지원 (#231): 프로필 · 연락처가 없어서 답(answers) · 지원 포지션 · 상태 · 메모만
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record ApplicationItem(
@@ -69,7 +77,8 @@ public final class ApplicationDtos {
 			List<Notice> notices,
 			List<StoredAnswer> answers,
 			Instant answersPurgedAt,
-			String appliedPosition) {
+			String appliedPosition,
+			Boolean guest) {       // 비회원 지원이면 true (#231) — 닉네임 ~ 디스코드 · notices 는 빠짐. 회원이면 빠짐
 	}
 
 	/** PATCH 요청 { status } */

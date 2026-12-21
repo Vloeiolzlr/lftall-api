@@ -21,6 +21,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
  * 개인정보처리방침 "지원서 답변: 공고 마감 후 90일".
  * 1) 답: 공고가 마감된 지 90일 지났거나 취소한 지원의 answers 를 비우고 answers_purged_at 을 찍음
  *    (지원 줄 · 상태 · 프로필 스냅샷은 남김 — 지원 내역 · 집계에 필요)
+ * 0) 비회원 지원 (#231): 공고 마감 90일 지나면 줄째 삭제 (답 말고 남는 게 없음). 이틀 지난 IP 해시 비움 (지원 · 업로드)
  * 2) 파일: 지원서 파일(APPLY_FILE) 중 올린 지 하루 지났고 어느 지원의 FILE 답에도 없는 것
  *    (지원하기 전 올려 둔 파일은 하루 동안 남김. 공고를 지우거나 답을 비우면 여기서 지워짐)
  *    한 건씩: 업로드 줄 잠금 · 다시 확인 → 저장소 파일 → uploads 줄 삭제. 파일 삭제가 실패하면 다음 날 다시 시도
@@ -55,9 +56,10 @@ public class ApplyAnswerPurgeJob {
 		}
 	}
 
-	/** 답을 지운 지원 수 (테스트에서 직접 부름) */
+	/** 지운 비회원 지원 + 답을 지운 지원 수 (테스트에서 직접 부름) */
 	public int purgeAnswers() {
-		return applications.purgeOldAnswers();
+		uploads.clearOldGuestHashes();
+		return applications.purgeOldGuests() + applications.purgeOldAnswers();
 	}
 
 	/** 지운 파일 수 (테스트에서 직접 부름) */

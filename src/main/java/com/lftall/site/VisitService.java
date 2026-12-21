@@ -77,6 +77,14 @@ public class VisitService {
 		return true;
 	}
 
+	/**
+	 * 비회원 지원 횟수 제한용 IP 해시 (#231). 방문 수와 같은 오늘의 무작위 값을 씀 → 그 값이 지워지면(다음 날) 되돌릴 수 없음.
+	 * 방문 해시와 섞이지 않게 앞에 "guest" 를 붙임
+	 */
+	public byte[] guestIpHash(String ip) {
+		return sha256(saltOf(LocalDate.now(OFFICE)), "guest\n" + (ip == null ? "" : ip));
+	}
+
 	/** 방문 흐름 한 줄 남김 (#173). 남긴 경우 true. 형식이 틀리면 조용히 무시 */
 	public boolean recordPageview(VisitRequest req, String userAgent, AuthSession me) {
 		if (isBot(userAgent) || req.path() == null || isAdminPath(req.path())) {
