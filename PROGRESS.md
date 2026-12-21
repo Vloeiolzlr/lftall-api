@@ -435,10 +435,12 @@
 - [x] 업로드 주인 확인 · 작은 도우미 한 곳으로 — "직접 올린 파일인가" 확인 7곳 · uploads 조회 SQL 8곳 → `upload/OwnedUploads` + `UploadRepository.ownsPublic · ownsPrivate`, 토큰 만들기 · 해시 5곳 → `auth/Tokens`, `requireLogin` 3곳 → `AuthSession.requireLogin`, 관리자 메모 정리 4곳 → `Forms.strip`, `inClanGame` 3곳 → `ClanForms`, 직접 만든 VALIDATION_FAILED 9곳 → `ApiException.invalid`, 신고 처리 동작 → `ReportAction`, 지원 질문 종류 → `QuestionType`. 응답 · 에러 코드 · 문구 · DB 그대로, 단위 테스트 +5 (`auth/TokensTest` · `upload/OwnedUploadsTest`) (#227)
 - [x] README · 그림 최신화 — 그림 3장(스택 · 서버 구조 · 프로젝트 구조)의 JPA 표기 → JdbcTemplate, 숫자(마이그레이션 52 · 테스트 252 · 패키지 21), 구조 그림에 translate · indexnow · ops, README 에 「리팩터링 · 테스트 개선」 표 · 기술 결정(JdbcTemplate · 도메인 이벤트 · AI 번역 · ShedLock) · `unitTest`. 코드 그대로 (#229)
 - [x] 비회원 지원 (공고 지원 링크) — 로그인 없이 구단 질문만 답해서 지원 `POST /api/postings/{id}/applications/guest` `{ answers, consent, position? }` → 201 `{ applicationId, appliedAt }`. 질문 없는 공고 400 `GUEST_APPLY_UNAVAILABLE`, 대신 올린 공고 409 `EXTERNAL_APPLY_ONLY`, 마감 400 `POSTING_CLOSED`, 같은 IP 10분 3번 · 하루 20번 넘으면 429 `TOO_MANY_REQUESTS`. 비회원 지원서 파일 `POST /api/uploads/guest` (purpose=APPLY_FILE 만, 같은 IP 10분 10개 · 하루 50개), FILE 답은 비회원이 올린 아직 안 쓴 파일만. 구단 지원자 목록 `ApplicationItem.guest: true` (프로필 · 연락처 · 메시지 · notices 빠짐, 답 · 지원 포지션 · 상태 · 메모만), 관리자 지원 내역 `AdminApplication.guest: true`. 새 지원 알림은 구단에 "비회원 지원", 결과 알림 · 취소 없음. IP 는 원문 없이 하루 무작위 값 해시(`VisitService.guestIpHash`), 이틀 뒤 비움. 공고 마감 90일 뒤 비회원 지원은 줄째 삭제 (`ApplyAnswerPurgeJob`). V53 (applications.player_user_id NULL 허용 · guest · guest_ip_hash, uploads.owner_user_id NULL 허용 · guest_ip_hash), `GuestApplyFlowTest` (#231, 웹 lftall-web 따로 · api 먼저 배포)
+- [x] 에러 알림에 누가 겪었는지 — #api-에러 · #웹-에러 알림 첫 줄(주소) 밑에 「회원: 닉네임 (선수) · `id`」(이름은 `common/error/AlertMembers` 가 알림 스레드에서 찾음, DB 에러 때는 안 찾음, 이메일은 절대 안 붙임) · 비회원 웹 에러는 「비회원 · 방문자 `a3f9`」(웹이 보낸 `vid` 를 방문 통계와 같은 서버 키로 섞은 값 앞 4자리, `VisitService.visitorTag` — 회원이면 vid 는 버림) · 그 밖은 「비회원」. 예약 작업은 `ErrorAlerter.job` 으로 사람 줄 없음. 묶인 10분 동안 겪은 사람 수를 footer 에 「그동안 7번 더 (회원 1명 · 방문자 2명 · 비회원 4번)」. `POST /api/client-errors` 에 `vid?` 추가 (#ISSUE)
 ## 진행 중
 - (없음)
 
 ## 다음
+- 에러 보고에 방문자 ID 웹 (lftall-web: `error-page.ts` 가 `vid` 를 같이 보냄 · 개인정보처리방침 2항 「서비스 오류 확인과 해결」 · 7항 한 문장, 시행일 2026-12-23) — 웹이 먼저 나가도 되고 api 가 먼저 나가도 됨 (vid 는 없어도 됨)
 - 비회원 지원 웹 (lftall-web: `/postings/{id}/apply` 지원 링크 · 「지원 링크 복사」 · 링크 미리보기 · 지원자 목록 「비회원으로 지원한 지원자입니다」 · 연락처 질문 경고 · 개인정보처리방침)
 - 목록 정렬 버튼 웹 (lftall-web: 선수 · 공고 · 클랜 모집 · 대회 목록, `?sort=`)
 - 배포 뒤: Bing 웹마스터 도구 → IndexNow 메뉴에서 받은 주소 확인 (#185)
@@ -449,6 +451,6 @@
 
 ## 마지막 작업
 - 날짜: 2026-12-21
-- 한 일: 비회원 지원 (공고 지원 링크) (#231)
-- 그 전: README · 그림 최신화 (#229)
+- 한 일: 에러 알림에 누가 겪었는지 (#ISSUE)
+- 그 전: 비회원 지원 (공고 지원 링크) (#231)
 - 남은 것: 네 번째 설계 점검 4번(WarRules · RichText · ApplyQuestions 단위 테스트)은 필요하면

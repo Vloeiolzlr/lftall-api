@@ -33,7 +33,7 @@ public class SchedulingConfig {
 	ThreadPoolTaskSchedulerCustomizer jobErrorAlert(ErrorAlerter alerter) {
 		return scheduler -> scheduler.setErrorHandler(e -> {
 			log.error("예약 작업 실패", e);
-			alerter.api(e, "예약 작업", null, null);
+			alerter.job(e, "예약 작업");
 		});
 	}
 
