@@ -36,7 +36,8 @@ public final class AdminApplicationDtos {
 			String status,         // REVIEW · HOLD · PASS · FAIL
 			Instant canceledAt,
 			String message,
-			Instant orgViewedAt) { // 구단이 지원자 화면에서 처음 본 시각 (#181). 없으면 아직 안 봄 (그 전 지원은 기록 없음)
+			Instant orgViewedAt,   // 구단이 지원자 화면에서 처음 본 시각 (#181). 없으면 아직 안 봄 (그 전 지원은 기록 없음)
+			Boolean guest) {       // 비회원 지원이면 true (#231) — memberId · playerId · nickname · gameTitle 빠짐. 회원이면 빠짐
 	}
 
 	/**

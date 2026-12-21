@@ -111,9 +111,9 @@ public class AdminApplicationService {
 	private AdminApplication item(Row r) {
 		Snapshot s = json.readValue(r.snapshotJson(), Snapshot.class);
 		return new AdminApplication(r.id().toString(), r.postingId().toString(), r.postingTitle(),
-				r.orgId().toString(), r.orgName(), r.memberId().toString(), s.playerId(), s.nickname(),
-				s.game() == null ? null : Game.valueOf(s.game()).label(), s.appliedPosition(), r.appliedAt(),
-				r.status(), r.canceledAt(), r.message(), r.orgViewedAt());
+				r.orgId().toString(), r.orgName(), r.memberId() == null ? null : r.memberId().toString(), s.playerId(),
+				s.nickname(), s.game() == null ? null : Game.valueOf(s.game()).label(), s.appliedPosition(), r.appliedAt(),
+				r.status(), r.canceledAt(), r.message(), r.orgViewedAt(), r.memberId() == null ? Boolean.TRUE : null);
 	}
 
 	/** 저장된 답 → 파일 주소만 관리자용으로 바꿈 */
@@ -137,7 +137,7 @@ public class AdminApplicationService {
 
 	private static Entry viewed(String action, Row r, AdminApplication item) {
 		return new Entry(action, Category.CONTENT, Tone.banner, "APPLICATION", r.id().toString(),
-				"지원서 · " + item.nickname() + " → " + r.postingTitle(), "구단 · " + r.orgName(), "members");
+				"지원서 · " + (item.nickname() == null ? "비회원" : item.nickname()) + " → " + r.postingTitle(), "구단 · " + r.orgName(), "members");
 	}
 
 }
