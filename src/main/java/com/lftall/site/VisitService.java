@@ -112,6 +112,19 @@ public class VisitService {
 		return true;
 	}
 
+	/**
+	 * 에러 알림에 붙일 비회원 방문자 표시 (#233): sha256(서버 키 + vid) 앞 2바이트 → "a3f9".
+	 * 방문 흐름에 남는 visitor 해시와 같은 값의 앞부분이라 같은 브라우저면 늘 같음. vid 원문은 어디에도 안 남김. 형식이 틀리면 null
+	 */
+	public String visitorTag(String vid) {
+		UUID id = parseUuid(vid);
+		if (id == null) {
+			return null;
+		}
+		byte[] h = sha256(visitorKey(), id.toString());
+		return String.format("%02x%02x", h[0], h[1]);
+	}
+
 	/** 정리된 경로 + 언어 */
 	record Page(String path, String locale) {
 	}
