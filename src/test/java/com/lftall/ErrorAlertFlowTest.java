@@ -31,7 +31,7 @@ import jakarta.servlet.http.Cookie;
 
 // 에러 → 디스코드 (#158): 500 은 #api-에러 (같은 주소 모양은 한 번) · 404 는 안 함 · 예약 작업 실패도 알림
 // 웹 보고 POST /api/client-errors → #웹-에러 (로그인 없이, IP 당 10분 5건)
-// 비회원 vid → 「비회원 · 방문자 xxxx」 (같은 vid 면 같은 4자리, vid 원문은 알림에 없음) (#ISSUE)
+// 비회원 vid → 「비회원 · 방문자 xxxx」 (같은 vid 면 같은 4자리, vid 원문은 알림에 없음) (#233)
 @SpringBootTest(properties = { "lftall.discord.api-error-channel-id=1579000000000000011",
 		"lftall.discord.web-error-channel-id=1579000000000000012" })
 @AutoConfigureMockMvc

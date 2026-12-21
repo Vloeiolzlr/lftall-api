@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 에러 알림에 붙일 회원 이름 (#ISSUE). "닉네임 (선수)" 처럼 이름 + 역할만 — 이메일 · 연락처는 절대 안 씀.
+ * 에러 알림에 붙일 회원 이름 (#233). "닉네임 (선수)" 처럼 이름 + 역할만 — 이메일 · 연락처는 절대 안 씀.
  * 이름: 구단 이름 → 선수 닉네임 → 가입 때 이름 (관리자 회원 목록과 같은 순서)
  * 알림 스레드에서만 부르고, 못 찾거나 DB 가 안 되면 null (알림은 회원 id 만 붙여서 보냄)
  */

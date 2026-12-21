@@ -113,7 +113,7 @@ public class VisitService {
 	}
 
 	/**
-	 * 에러 알림에 붙일 비회원 방문자 표시 (#ISSUE): sha256(서버 키 + vid) 앞 2바이트 → "a3f9".
+	 * 에러 알림에 붙일 비회원 방문자 표시 (#233): sha256(서버 키 + vid) 앞 2바이트 → "a3f9".
 	 * 방문 흐름에 남는 visitor 해시와 같은 값의 앞부분이라 같은 브라우저면 늘 같음. vid 원문은 어디에도 안 남김. 형식이 틀리면 null
 	 */
 	public String visitorTag(String vid) {
