@@ -13,6 +13,7 @@ import com.lftall.admin.AdminDtos.AdminChallenge;
 import com.lftall.admin.AdminRepository.Admin;
 import com.lftall.admin.AdminRepository.Challenge;
 import com.lftall.auth.AuthService;
+import com.lftall.auth.LoginGuard;
 import com.lftall.auth.AuthService.LoggedIn;
 import com.lftall.auth.SessionService;
 import com.lftall.auth.Tokens;
@@ -37,29 +38,34 @@ public class AdminAuthService {
 	private final SessionService sessions;
 	private final PasswordEncoder encoder;
 	private final Totp totp;
+	private final LoginGuard guard;
 	/** 없는 이메일도 비밀번호 비교 시간을 똑같이 */
 	private final String dummyHash;
 
 	public AdminAuthService(AdminRepository admins, UserRepository users, SessionService sessions,
-			PasswordEncoder encoder, Totp totp) {
+			PasswordEncoder encoder, Totp totp, LoginGuard guard) {
 		this.admins = admins;
 		this.users = users;
 		this.sessions = sessions;
 		this.encoder = encoder;
 		this.totp = totp;
+		this.guard = guard;
 		this.dummyHash = encoder.encode("dummy-password-for-timing");
 	}
 
 	@Transactional
-	public AdminChallenge login(String email, String password) {
+	public AdminChallenge login(String email, String password, String ip) {
+		guard.check(ip, email); // 일반 로그인과 같은 제한 · 같은 횟수 (#235)
 		User user = users.findByEmail(email.trim()).orElse(null);
 		String hash = (user == null || user.getPasswordHash() == null) ? dummyHash : user.getPasswordHash();
 		boolean pwOk = encoder.matches(password, hash) && user != null && user.getPasswordHash() != null;
 		Admin admin = pwOk && user.getRole() == User.Role.ADMIN ? admins.byUser(user.getId()).orElse(null) : null;
 		if (admin == null || admin.status() != AdminStatus.ACTIVE) {
+			guard.fail(ip, email, true, user != null);
 			// 일반 로그인과 같은 문구 — 관리자 계정이 있는지 드러내지 않음
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 맞지 않습니다");
 		}
+		guard.success(email);
 		AuthService.checkCanLogin(user);
 
 		String token = Tokens.newToken();
