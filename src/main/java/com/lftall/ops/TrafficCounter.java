@@ -56,6 +56,9 @@ public class TrafficCounter extends OncePerRequestFilter {
 	}
 
 	private final Map<Instant, HourStat> hours = new ConcurrentHashMap<>();
+	/** 켜진 뒤 모든 요청 · 4xx 수 (요청 급증 알림 #235 이 10분마다 차이를 봄) */
+	private final LongAdder total = new LongAdder();
+	private final LongAdder totalClientErrors = new LongAdder();
 
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest req) {
@@ -84,10 +87,12 @@ public class TrafficCounter extends OncePerRequestFilter {
 	public void record(Instant at, String method, String route, int status, long ms) {
 		HourStat h = hours.computeIfAbsent(at.truncatedTo(ChronoUnit.HOURS), k -> new HourStat());
 		h.requests.increment();
+		total.increment();
 		if (status >= 500) {
 			h.serverErrors.increment();
 		} else if (status >= 400) {
 			h.clientErrors.increment();
+			totalClientErrors.increment();
 		}
 		RouteStat r = h.routes.computeIfAbsent(method + " " + route, k -> new RouteStat());
 		r.requests.increment();
@@ -96,6 +101,11 @@ public class TrafficCounter extends OncePerRequestFilter {
 		}
 		r.totalMs.add(ms);
 		r.maxMs.accumulate(ms);
+	}
+
+	/** 켜진 뒤 요청 수 · 그중 4xx 수 */
+	public long[] totals() {
+		return new long[] { total.sum(), totalClientErrors.sum() };
 	}
 
 	/** before 보다 앞선 시간들을 꺼내고 메모리에서 지움 (before = null 이면 전부) */
