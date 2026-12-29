@@ -94,6 +94,10 @@ lftall:
     cookie-domain: ${COOKIE_DOMAIN:}       # 프론트 · API 도메인이 다르면 상위 도메인 (예: .lftall.com)
     oauth-cookie-secret: ${OAUTH_COOKIE_SECRET:}   # OAuth 중간 상태 쿠키 서명 키. 비면 켤 때마다 임의 생성 (서버 1대일 때만 OK)
     email-code: true   # 이메일 가입 · 예전 회원 로그인에 메일 6자리 코드 필요 (#104). 테스트만 false
+    login-limit:       # 로그인 시도 제한 (#235). 10분 안에 이만큼 틀리면 15분 429 TOO_MANY_LOGINS
+      ip: 20           # 같은 IP
+      email: 10        # 같은 이메일 (없는 이메일도 셈)
+      burst-alert: 50  # 서버 전체 실패가 10분에 이만큼이면 #보안-알림
   # 관리자 (6-1). 첫 SUPER 계정: 관리자가 한 명도 없을 때 켜지면 이 값으로 만듦 (이미 있으면 무시)
   admin:
     totp-key: ${ADMIN_TOTP_KEY:lftall-local-totp-key}   # 2단계 인증 비밀 키를 암호화하는 키. 운영은 꼭 긴 임의 값으로
@@ -113,6 +117,7 @@ lftall:
     notice-channel-id: ${DISCORD_NOTICE_CHANNEL_ID:}   # 공식 서버 #📣-공지 채널. 비면 안 올림 (봇에 메시지 보내기 · 링크 첨부 권한)
     api-error-channel-id: ${DISCORD_API_ERROR_CHANNEL_ID:}   # 비공개 #api-에러 채널 (#158). api 500 · 예약 작업 실패. 비면 안 보냄
     web-error-channel-id: ${DISCORD_WEB_ERROR_CHANNEL_ID:}   # 비공개 #웹-에러 채널 (#158). 웹 화면 에러 (브라우저 보고). 비면 안 보냄
+    security-channel-id: ${DISCORD_SECURITY_CHANNEL_ID:}   # 비공개 #보안-알림 채널 (#235). 로그인 차단 · 관리자 로그인 실패 · 요청 급증. 비면 안 보냄
   mail:
     enabled: ${MAIL_ENABLED:true}
     from: ${MAIL_FROM:LFTALL <no-reply@lftall.com>}
