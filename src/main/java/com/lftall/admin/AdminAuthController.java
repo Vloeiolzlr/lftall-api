@@ -38,8 +38,8 @@ public class AdminAuthController {
 	}
 
 	@PostMapping("/login")
-	public AdminChallenge login(@Valid @RequestBody AdminLoginBody body) {
-		return auth.login(body.email(), body.password());
+	public AdminChallenge login(@Valid @RequestBody AdminLoginBody body, HttpServletRequest req) {
+		return auth.login(body.email(), body.password(), req.getRemoteAddr());
 	}
 
 	@PostMapping("/verify")

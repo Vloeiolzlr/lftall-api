@@ -33,12 +33,14 @@ public class AuthService {
 	private final PlayerService players;
 	private final EmailCodeService codes;
 	private final OAuthSignupService signups;
+	private final LoginGuard guard;
 	/** 없는 이메일도 비밀번호 비교 시간을 똑같이 써서, 응답 시간으로 가입 여부를 못 알아내게 */
 	private final String dummyHash;
 
 	public AuthService(UserRepository users, SessionService sessions, PasswordEncoder encoder, AccountRepository accounts,
-			PlayerService players, EmailCodeService codes, OAuthSignupService signups) {
+			PlayerService players, EmailCodeService codes, OAuthSignupService signups, LoginGuard guard) {
 		this.signups = signups;
+		this.guard = guard;
 		this.users = users;
 		this.sessions = sessions;
 		this.encoder = encoder;
@@ -156,14 +158,17 @@ public class AuthService {
 
 	@Transactional
 	public LoggedIn login(String email, String password, String emailCode, String userAgent, String ip) {
+		guard.check(ip, email); // 10분에 IP 20번 · 이메일 10번 틀리면 15분 429 (#235)
 		User user = users.findByEmail(email.trim()).orElse(null);
 		String hash = (user == null || user.getPasswordHash() == null) ? dummyHash : user.getPasswordHash();
 		boolean ok = encoder.matches(password, hash) && user != null && user.getPasswordHash() != null
 				&& user.getRole() != User.Role.ADMIN; // 관리자는 2단계 인증이 있는 /api/auth/admin/login 으로만 (#37)
 		if (!ok) {
+			guard.fail(ip, email, false, user != null);
 			// 이메일이 없는지 · 비밀번호가 틀렸는지 · 소셜 전용인지 · 관리자인지 구분하지 않음
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 맞지 않습니다");
 		}
+		guard.success(email);
 		checkCanLogin(user);
 		if (codes.required() && !verified(user.getId())) {
 			// 인증 전에 가입한 이메일 회원 (#104) — 코드 메일을 보내고 403, 코드와 같이 다시 로그인하면 인증 · 로그인
